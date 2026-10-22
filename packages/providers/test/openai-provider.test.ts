@@ -3,10 +3,10 @@
 
 import { afterEach, describe, expect, it } from 'vitest';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
-import { OpenAICompatibleProvider, errorForStatus, serverErrorHint } from '@blackbear/core';
-import type { OpenAICompatibleOptions, ProviderChunk } from '@blackbear/core';
 import { sse, startFakeServer, textChunks } from './fake-openai-server.js';
 import type { FakeServer, Handler } from './fake-openai-server.js';
+import { OpenAICompatibleProvider, errorForStatus, serverErrorHint } from '@blackbear/providers';
+import type { OpenAICompatibleOptions, ProviderChunk } from '@blackbear/providers';
 
 let server: FakeServer | undefined;
 afterEach(async () => {

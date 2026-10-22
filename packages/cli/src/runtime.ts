@@ -21,10 +21,10 @@ import type {
   UserConfig,
   UserConfigLoad,
 } from '@blackbear/policy';
-import { MockProvider, OpenAICompatibleProvider } from '@blackbear/core';
-import type { LlmProvider } from '@blackbear/core';
 import type { GlobalOptions } from './args.js';
 import type { Io } from './io.js';
+import { MockProvider, OpenAICompatibleProvider } from '@blackbear/providers';
+import type { LlmProvider } from '@blackbear/providers';
 
 export interface Runtime {
   admin: AdminPolicyLoad;

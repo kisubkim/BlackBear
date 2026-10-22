@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main } from '../src/main.js';
 import type { MainDeps } from '../src/main.js';
 import type { Io } from '../src/io.js';
-import { startFakeServer } from '../../core/test/fake-openai-server.js';
-import type { FakeServer } from '../../core/test/fake-openai-server.js';
+import { startFakeServer } from '../../providers/test/fake-openai-server.js';
+import type { FakeServer } from '../../providers/test/fake-openai-server.js';
 
 interface Captured {
   io: Io;

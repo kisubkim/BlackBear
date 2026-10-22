@@ -13,9 +13,8 @@ import { HARD_MAX_ITERATIONS, recordAudit } from '@blackbear/policy';
 import type { EffectivePolicy } from '@blackbear/policy';
 import type { Conversation } from './conversation.js';
 import type { EventDispatcher, TurnStatus } from './events.js';
-import type { ToolCall, ToolSpec } from './messages.js';
-import type { LlmProvider, Usage } from './provider.js';
 import type { ToolRegistry } from './tools.js';
+import type { LlmProvider, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
 
 export interface AgentOptions {
   provider: LlmProvider;

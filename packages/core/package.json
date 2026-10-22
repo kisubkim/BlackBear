@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@blackbear/policy": "0.1.0",
+    "@blackbear/providers": "0.1.0",
     "@blackbear/shared": "0.1.0",
     "@blackbear/telemetry": "0.1.0"
   }

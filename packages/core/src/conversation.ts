@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import type { ChatMessage } from './messages.js';
+import type { ChatMessage } from '@blackbear/providers';
 
 function sizeOf(message: ChatMessage): number {
   let size = message.content.length;

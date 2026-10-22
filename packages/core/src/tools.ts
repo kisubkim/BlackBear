@@ -6,7 +6,7 @@ import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { evaluateToolPermission } from '@blackbear/policy';
 import type { EffectivePolicy, ToolCapability, ToolDecision, ToolTrust } from '@blackbear/policy';
-import type { ToolSpec } from './messages.js';
+import type { ToolSpec } from '@blackbear/providers';
 
 export interface ToolContext {
   signal: AbortSignal;

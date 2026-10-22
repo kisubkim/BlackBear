@@ -4,7 +4,7 @@
 import { BlackbearError, ErrorCode, scrubString, withDeadline } from '@blackbear/shared';
 import { Logger } from '@blackbear/telemetry';
 import type { DeadlineSignal } from '@blackbear/shared';
-import type { ChatMessage, ToolCall } from '../messages.js';
+import type { ChatMessage, ToolCall } from './messages.js';
 import type {
   ChatRequest,
   FinishReason,
@@ -12,7 +12,7 @@ import type {
   ModelInfo,
   ProviderChunk,
   Usage,
-} from '../provider.js';
+} from './provider.js';
 import { readSseData } from './sse.js';
 
 export interface OpenAICompatibleOptions {

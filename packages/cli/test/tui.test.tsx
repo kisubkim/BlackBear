@@ -3,18 +3,12 @@
 
 import { describe, expect, it } from 'vitest';
 import { render } from 'ink-testing-library';
-import {
-  Agent,
-  Conversation,
-  EventDispatcher,
-  MockProvider,
-  ToolRegistry,
-  builtinTools,
-} from '@blackbear/core';
-import type { MockTurn } from '@blackbear/core';
+import { Agent, Conversation, EventDispatcher, ToolRegistry, builtinTools } from '@blackbear/core';
 import { App } from '../src/tui/App.js';
 import type { ActiveTurn } from '../src/tui/App.js';
 import { policyFrom } from '../../policy/test/helpers.js';
+import { MockProvider } from '@blackbear/providers';
+import type { MockTurn } from '@blackbear/providers';
 
 const ENTER = '\r';
 const ESC = '\u001B';

@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { BlackbearError, ErrorCode, sleep } from '@blackbear/shared';
-import type { ChatMessage, ToolCall } from '../messages.js';
-import type { ChatRequest, LlmProvider, ModelInfo, ProviderChunk } from '../provider.js';
+import type { ChatMessage, ToolCall } from './messages.js';
+import type { ChatRequest, LlmProvider, ModelInfo, ProviderChunk } from './provider.js';
 
 export interface MockTurn {
   /** Text streamed back word by word. */

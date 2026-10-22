@@ -1,0 +1,26 @@
+{
+  "name": "@blackbear/providers",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Blackbear LLM 프로바이더 추상화와 OpenAI 호환·Mock 구현",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@blackbear/shared": "0.1.0",
+    "@blackbear/telemetry": "0.1.0"
+  }
+}
