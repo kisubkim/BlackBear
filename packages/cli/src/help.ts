@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 const GLOBAL = `전역 옵션:
   -c, --config <path>    사용자 설정 파일 경로 (기본: ~/.blackbear/config.json, 환경 변수 BLACKBEAR_CONFIG)
   -m, --model <id>       모델 ID 지정 (설정 파일 값보다 우선)

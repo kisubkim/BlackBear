@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { redact } from './redact.js';

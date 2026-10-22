@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 /**
  * Stable error codes. Codes are part of the public contract: logs, exit
  * reporting and tests match on them, so never rename an existing code.

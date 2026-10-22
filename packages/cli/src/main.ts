@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { BlackbearError, ErrorCode, formatError, toBlackbearError } from '@blackbear/shared';
 import { parseCli } from './args.js';
 import { helpText } from './help.js';

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
 import { DEFAULT_MAX_ITERATIONS, HARD_MAX_ITERATIONS } from './schema.js';

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { describe, expect, it } from 'vitest';
 import { BlackbearError, ErrorCode, Logger, MemorySink } from '@blackbear/shared';
 import {

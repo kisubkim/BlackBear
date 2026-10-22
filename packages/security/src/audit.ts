@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import type { Logger, WritableLevel } from '@blackbear/shared';
 import type { EndpointDenyReason } from './endpoint.js';
 import type { SourceStatus } from './policy.js';

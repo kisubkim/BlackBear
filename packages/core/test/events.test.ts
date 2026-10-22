@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { describe, expect, it, vi } from 'vitest';
 import { Conversation, EventDispatcher } from '@blackbear/core';
 import type { AgentEvent } from '@blackbear/core';

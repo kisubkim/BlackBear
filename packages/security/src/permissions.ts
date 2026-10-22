@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import type { EffectivePolicy } from './policy.js';
 
 export type ToolTrust = 'builtin' | 'untrusted';

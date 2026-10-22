@@ -6,6 +6,20 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-23 · Phase 1.5 정합화·컴플라이언스 기반
+
+- 수행: Claude Code (모델: Claude Opus 5.5), 사람의 지시
+- 사람의 결정
+  - 권리자: **Kisub Kim** (`COPYRIGHT`, 소스 헤더).
+  - Git 초기화와 최소 Node 버전은 AI 판단에 위임 → `main` 기준 커밋 + `phase-1.5` 작업 브랜치, 최소 Node 22.13(개발 권장 24).
+- 산출
+  - `tools/compliance` 워크스페이스(라이선스 검사·고지 파일 생성, Node 표준 라이브러리만 사용), `license-policy.json`, `tools/compliance/notice-overrides/yoga-layout.txt`
+  - ESLint 저작권 헤더 규칙·의존 방향 규칙, 전체 파일 헤더 적용
+  - `.gitattributes`, `.nvmrc`, `engines` 상향, `doctor`의 Node 최소 버전 갱신
+  - 패키지 재배치 계획 확정(ARCHITECTURE §10.1, 실행은 Phase 2)
+- 의존성 변경: 없음(검사 도구는 추가 의존성 없이 구현).
+- 확인 필요: `license-policy.json`의 검토 기록(ISC, BlueOak-1.0.0, CC0-1.0) 권리자 확인, `yoga-layout` 보충 고지 원문 대조.
+
 ## 2026-10-23 · Phase 0 기초 설계 문서
 
 - 수행: Claude Code (모델: Claude Opus 5.5), 사람의 지시·검토

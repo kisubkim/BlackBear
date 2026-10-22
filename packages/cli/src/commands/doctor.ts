@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { isBlackbearError, toBlackbearError } from '@blackbear/shared';
 import type { BlackbearError } from '@blackbear/shared';
 import { ExitCode } from '../io.js';
@@ -14,7 +17,7 @@ interface Check {
   detail: string;
 }
 
-const MIN_NODE: readonly [number, number] = [20, 11];
+const MIN_NODE: readonly [number, number] = [22, 13];
 const CONNECT_TIMEOUT_MS = 5_000;
 
 function nodeVersionOk(version: string): boolean {

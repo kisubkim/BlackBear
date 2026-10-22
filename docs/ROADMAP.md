@@ -8,7 +8,7 @@
 | ---- | -------------------------- | ------------------------------------------------ |
 | 0    | 기초 설계 문서             | 완료(이 문서)                                    |
 | 1    | 최소 동작 CLI              | 프로토타입 있음(설계 이전 작성) → 1.5에서 정합화 |
-| 1.5  | 정합화·컴플라이언스 기반   | 예정                                             |
+| 1.5  | 정합화·컴플라이언스 기반   | 완료(2026-10-23, `phase-1.5` 브랜치)             |
 | 2    | 대화 경험·세션             | 예정                                             |
 | 3    | 읽기 도구·승인 엔진        | 예정                                             |
 | 4    | 쓰기 도구·diff 승인·모드   | 예정                                             |
@@ -29,8 +29,18 @@
 - ESLint로 의존 방향 강제(`core` → `ink/react/tui/cli` 금지)
 - 패키지 재배치 계획 확정(`security` → `policy`, `telemetry` 분리)
 - Git 저장소 초기화(사람이 원격 저장소·권한 결정)
+- 최소 Node 버전 확정: 22.13 (Node 20 지원 종료, `node:sqlite` 플래그 없는 최소 버전)
 
 완료 기준: 라이선스 검사가 금지 라이선스 주입 시 실패하는 테스트, 의존 방향 위반 시 린트 실패.
+
+결과(2026-10-23)
+
+- 헤더: ESLint `blackbear/copyright-header` 규칙(자동 수정), 소스·테스트·설정 파일 전체 적용
+- 라이선스: `tools/compliance` + `license-policy.json`, `npm run license:check`(validate에 포함), `npm run notices`, `npm run sbom`
+- 의존 방향: `eslint.config.js`의 `BOUNDARIES` 표
+- 재배치 계획: [ARCHITECTURE §10.1](ARCHITECTURE.md#101-패키지-재배치-계획-phase-15에서-확정-phase-2-시작-시-실행)
+- 완료 기준 테스트: `tools/compliance/test/license-check.test.ts`(GPL 주입 시 종료 코드 1), `tools/compliance/test/lint-rules.test.ts`(의존 방향 위반 시 `no-restricted-imports`)
+- Git: `main`에 기준 커밋, 작업은 `phase-1.5` 브랜치. 원격 저장소는 미설정
 
 ## Phase 2 - 대화 경험·세션
 

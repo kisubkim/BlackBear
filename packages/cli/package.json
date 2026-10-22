@@ -12,7 +12,7 @@
     "dist"
   ],
   "engines": {
-    "node": ">=20.11"
+    "node": ">=22.13"
   },
   "dependencies": {
     "@blackbear/core": "0.1.0",

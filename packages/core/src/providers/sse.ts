@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 
 /** Upper bound for a single buffered SSE event, to cap memory on a misbehaving server. */

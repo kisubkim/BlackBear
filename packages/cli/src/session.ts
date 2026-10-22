@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { Agent, Conversation, EventDispatcher, ToolRegistry, builtinTools } from '@blackbear/core';
 import type { ProviderSetup, Runtime } from './runtime.js';
 

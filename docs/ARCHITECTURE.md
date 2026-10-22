@@ -183,15 +183,35 @@ CREATE TABLE approvals (session_id TEXT, seq INTEGER, tool TEXT, decision TEXT, 
 
 Phase 1 코드는 이 문서보다 먼저 작성되었습니다(경위는 [DEVELOPMENT_HISTORY](DEVELOPMENT_HISTORY.md)). 유지할 부분과 고칠 부분은 다음과 같습니다.
 
-| 영역                  | 현재                                          | 목표                                                              | 조치 시점                            |
-| --------------------- | --------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ |
-| 패키지 구성           | shared/security/core/cli 4개                  | §2 구성                                                           | Phase 2 초 리팩터링                  |
-| 코어-UI 분리          | 지켜짐(core는 Ink 미의존)                     | 린트 규칙으로 강제                                                | Phase 2                              |
-| 정책 스키마           | v1: 엔드포인트·모델·도구·반복                 | v2: 모델 프로필, 도구/모델 트래픽 분리, MCP, 민감 파일, 승인 규칙 | Phase 2                              |
-| 승인 엔진             | 없음(정책 허용/거부만)                        | allow/deny/ask + `ApprovalPort`                                   | Phase 3                              |
-| `read_file` 도구      | 작업 디렉터리 제한만, **민감 파일 차단 없음** | 민감 파일 차단 목록 + 비밀값 검출                                 | Phase 3 전까지 관리자 허용 금지 권고 |
-| 네트워크 집행         | 앱 수준 검사만                                | OS 어댑터 + 수준 표시                                             | Phase 5                              |
-| 관측                  | 자체 Logger(JSON Lines)                       | Logger 유지 + OTel 브리지, 보존 기간                              | Phase 6                              |
-| 관리자 정책 위치 보호 | 파일 존재만 확인                              | 설치 프로그램이 ACL 설정, 신뢰 조건 검사(§SECURITY 3.4)           | Phase 7                              |
-| 입력 편집기           | `ink-text-input`(한 줄)                       | 자체 여러 줄 편집기                                               | Phase 2                              |
-| 단축 실행 파일        | 미등록(문서만)                                | `bb` 충돌 검사 설치                                               | Phase 8                              |
+| 영역                      | 현재                                                                              | 목표                                                              | 조치 시점                            |
+| ------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ |
+| 패키지 구성               | shared/security/core/cli 4개 + tools/compliance                                   | §2 구성 (재배치 계획은 §10.1)                                     | Phase 2 시작 시                      |
+| 코어-UI 분리              | **ESLint `no-restricted-imports`로 강제됨**(Phase 1.5)                            | -                                                                 | 완료                                 |
+| 정책 스키마               | v1: 엔드포인트·모델·도구·반복                                                     | v2: 모델 프로필, 도구/모델 트래픽 분리, MCP, 민감 파일, 승인 규칙 | Phase 2                              |
+| 승인 엔진                 | 없음(정책 허용/거부만)                                                            | allow/deny/ask + `ApprovalPort`                                   | Phase 3                              |
+| `read_file` 도구          | 작업 디렉터리 제한만, **민감 파일 차단 없음**                                     | 민감 파일 차단 목록 + 비밀값 검출                                 | Phase 3 전까지 관리자 허용 금지 권고 |
+| 네트워크 집행             | 앱 수준 검사만                                                                    | OS 어댑터 + 수준 표시                                             | Phase 5                              |
+| 관측                      | 자체 Logger(JSON Lines)                                                           | Logger 유지 + OTel 브리지, 보존 기간                              | Phase 6                              |
+| 관리자 정책 위치 보호     | 파일 존재만 확인                                                                  | 설치 프로그램이 ACL 설정, 신뢰 조건 검사(§SECURITY 3.4)           | Phase 7                              |
+| 입력 편집기               | `ink-text-input`(한 줄)                                                           | 자체 여러 줄 편집기                                               | Phase 2                              |
+| 단축 실행 파일            | 미등록(문서만)                                                                    | `bb` 충돌 검사 설치                                               | Phase 8                              |
+| 저작권 헤더·라이선스 검사 | **적용됨**(Phase 1.5): 헤더 린트 규칙, `npm run license:check`, `npm run notices` | -                                                                 | 완료                                 |
+
+### 10.1 패키지 재배치 계획 (Phase 1.5에서 확정, Phase 2 시작 시 실행)
+
+| 현재 위치                                            | 목표 패키지                                   | 비고                                                                                    |
+| ---------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `shared/src/{errors,ids,abort,redact}.ts`            | `shared`                                      | 그대로                                                                                  |
+| `shared/src/logger.ts`                               | `telemetry`                                   | OTel 브리지(Phase 6)와 함께 둠. `redact`는 shared에 남겨 telemetry가 사용               |
+| `security/src/*`                                     | `policy` (패키지 이름 변경)                   | 감사 이벤트 **타입**과 `recordAudit`은 policy, 기록 수단(`Logger.security`)은 telemetry |
+| `core/src/messages.ts`, `provider.ts`, `providers/*` | `providers`                                   | 메시지·도구 스펙 타입은 LLM 프로토콜 타입이므로 providers가 소유, core가 의존           |
+| `core/src/tools.ts`                                  | `tools`                                       | 승인 엔진 도입(Phase 3) 전 이동                                                         |
+| `core/src/{agent,events,conversation}.ts`            | `core` (`conversation` → `core/src/context/`) |                                                                                         |
+| `cli/src/tui/*`                                      | `tui`                                         | `cli`는 조립·명령만                                                                     |
+| (신규)                                               | `session`, `sandbox`                          | 해당 단계(Phase 2, 5)에서 생성. 빈 패키지를 미리 만들지 않음                            |
+
+실행 원칙
+
+- 한 번에 한 패키지씩 옮기고, 이동마다 `npm run validate`를 통과시킨 뒤 커밋합니다.
+- 내부 저장소이므로 호환용 재수출(re-export)은 두지 않고 import를 직접 고칩니다.
+- 이동과 동시에 `eslint.config.js`의 `BOUNDARIES` 표를 §2.1 목표 방향으로 갱신합니다.

@@ -12,7 +12,7 @@ Windows 11·Linux·WSL에서 동작하는 인라인 터미널 코딩 에이전�
 | 영역        | 선택                                                       | 라이선스     | 이유                                                                |
 | ----------- | ---------------------------------------------------------- | ------------ | ------------------------------------------------------------------- |
 | 언어        | TypeScript(strict, `noUncheckedIndexedAccess`)             | Apache-2.0   | 타입 안전, 생태계                                                   |
-| 런타임      | Node.js LTS(현재 22/24, 최소 20.11)                        | MIT 등       | 크로스 플랫폼, 내장 `fetch`·`AbortSignal`·`node:sqlite`             |
+| 런타임      | Node.js LTS(최소 22.13, 개발 권장 24 - `.nvmrc`)           | MIT 등       | 크로스 플랫폼, 내장 `fetch`·`AbortSignal`·`node:sqlite`             |
 | 모노레포    | npm workspaces + TS project references                     | -            | 추가 도구 없음                                                      |
 | TUI         | Ink 6 + React 19                                           | MIT          | 인라인 렌더링, `<Static>` 스크롤백, 검증된 사용 사례(여러 코딩 CLI) |
 | 입력 편집기 | 자체 구현(Phase 2)                                         | -            | `ink-text-input`은 한 줄·IME 처리 한계                              |
@@ -37,7 +37,7 @@ Windows 11·Linux·WSL에서 동작하는 인라인 터미널 코딩 에이전�
 | 안정성    | Node 22.13+/23.4+ 플래그 없이 사용 가능하나 **실험적 경고** 출력(2026-10 Node 24.14 확인) | 성숙                                                        |
 | 최소 Node | 22.13                                                                                     | 20                                                          |
 
-결정: `SessionStore` 인터페이스 뒤에 `node:sqlite` 구현을 기본으로 두고, 최소 Node 버전을 22.13으로 올릴지 Phase 2 시작 시 확정합니다. 실험 경고·API 변경이 문제가 되면 `better-sqlite3`로 교체합니다.
+결정: `SessionStore` 인터페이스 뒤에 `node:sqlite` 구현을 기본으로 둡니다. 최소 Node 버전은 Phase 1.5에서 **22.13으로 확정**했습니다(Node 20은 2026-04 지원 종료, `engines`와 `.npmrc`의 `engine-strict`로 강제). 실험 경고·API 변경이 문제가 되면 `better-sqlite3`로 교체합니다.
 
 ## 고려한 대안
 

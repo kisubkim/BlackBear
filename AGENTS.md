@@ -24,7 +24,10 @@ npm install && npm run build      # tsc -b
 npm test                          # Vitest (빌드·LLM 서버 불필요)
 npx vitest run <파일>             # 파일 하나
 npx vitest run -t "<이름>"        # 테스트 하나
-npm run validate                  # typecheck(테스트 포함) + lint + format:check + test
+npm run validate                  # typecheck(테스트 포함) + lint + format:check + test + license:check
+npm run license:check             # 의존성 라이선스 검사 (license-policy.json)
+npm run notices                   # THIRD_PARTY_NOTICES.txt 생성
+npx eslint --fix <파일>           # 저작권 헤더 자동 삽입
 npm run -s blackbear -- <args>    # CLI 실행 (npx blackbear 금지: 공개 레지스트리로 조회됨)
 ```
 
@@ -32,7 +35,8 @@ npm run -s blackbear -- <args>    # CLI 실행 (npx blackbear 금지: 공개 레
 
 ## 4. 코드 규칙
 
-- TypeScript strict. 상대 import는 `.js` 확장자(NodeNext ESM).
+- TypeScript strict. 상대 import는 `.js` 확장자(NodeNext ESM). Node 22.13 이상.
+- 모든 소스·테스트·설정 파일 맨 위에 저작권 헤더 2줄(린트로 강제).
 - 코드 주석은 영어, UI 문구·문서·커밋 메시지는 한국어.
 - `core`는 `tui`/`cli`/`ink`/`react`를 import하지 않습니다. 조립은 `cli`에서만.
 - 모듈 간 통신은 타입이 정해진 도메인 이벤트 또는 포트 인터페이스로.

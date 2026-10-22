@@ -34,7 +34,7 @@ Phase 1에서 동작하는 기능:
 
 ## 요구 사항
 
-- Node.js 20.11 이상 (개발·검증: Node 24)
+- Node.js 22.13 이상 (개발 권장: Node 24, `.nvmrc`). Node 20은 2026-04에 지원 종료
 - npm 10 이상
 
 ## 설치
@@ -178,6 +178,8 @@ npm test               # Vitest (빌드 불필요, 실서버 불필요)
 npm run typecheck      # 소스 + 테스트 타입 검사
 npm run lint           # ESLint
 npm run format:check   # Prettier
+npm run license:check  # 의존성 라이선스 검사 (license-policy.json)
+npm run notices        # THIRD_PARTY_NOTICES.txt 생성
 npm run validate       # 위 전부
 npx vitest run packages/core/test/agent.test.ts   # 파일 하나
 npx vitest run -t "max iteration"                 # 이름으로 하나

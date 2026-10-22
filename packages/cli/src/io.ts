@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { readFileSync } from 'node:fs';
 import { ErrorCode } from '@blackbear/shared';
 import type { BlackbearError } from '@blackbear/shared';

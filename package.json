@@ -9,10 +9,11 @@
     "packages/shared",
     "packages/security",
     "packages/core",
-    "packages/cli"
+    "packages/cli",
+    "tools/compliance"
   ],
   "engines": {
-    "node": ">=20.11"
+    "node": ">=22.13"
   },
   "scripts": {
     "blackbear": "node packages/cli/dist/bin.js",
@@ -24,7 +25,10 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "validate": "npm run typecheck && npm run lint && npm run format:check && npm test"
+    "validate": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run license:check",
+    "license:check": "node tools/compliance/dist/license-check.js",
+    "notices": "node tools/compliance/dist/notices.js",
+    "sbom": "npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

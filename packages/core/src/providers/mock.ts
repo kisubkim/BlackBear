@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import { BlackbearError, ErrorCode, sleep } from '@blackbear/shared';
 import type { ChatMessage, ToolCall } from '../messages.js';
 import type { ChatRequest, LlmProvider, ModelInfo, ProviderChunk } from '../provider.js';

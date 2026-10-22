@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
 import type { ErrorCode } from '@blackbear/shared';
 import type { ToolDenyReason } from '@blackbear/security';
 import type { Usage } from './provider.js';

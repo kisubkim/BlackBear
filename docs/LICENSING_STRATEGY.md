@@ -8,7 +8,7 @@
 - Blackbear 원저작 소스는 **독점(proprietary), All Rights Reserved**입니다. MIT·Apache-2.0 등 공개 라이선스를 부여하지 않습니다.
 - 저장소 루트 [`COPYRIGHT`](../COPYRIGHT) 파일에 권리 고지를 둡니다.
 - `package.json`의 `license`는 `UNLICENSED`(npm 규약상 "사용 허락 없음")이고 모든 패키지는 `"private": true`입니다.
-- 소스 파일 헤더(도입 예정, Phase 1.5): `// Copyright (c) 2026 <권리자>. All Rights Reserved.` + `// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary`
+- 소스 파일 헤더(Phase 1.5부터 적용): `// Copyright (c) 2026 Kisub Kim. All Rights Reserved.` + `// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary`. ESLint 규칙 `blackbear/copyright-header`가 누락을 오류로 보고하고 `eslint --fix`로 삽입합니다.
 - 저작권 고지만으로 법적 소유권이 성립하거나 증명되는 것은 아닙니다. 소유권은 저작 사실, 고용·용역 계약, 기여 기록 등으로 판단됩니다. 기여 기록은 Git 이력과 [DEVELOPMENT_HISTORY](DEVELOPMENT_HISTORY.md)로 남깁니다.
 
 ## 2. AI 보조 개발
@@ -60,6 +60,14 @@
 ## 5. SBOM과 자동 검사
 
 - 도구: npm 내장 `npm sbom --sbom-format cyclonedx`(npm 10+, 추가 의존성 불필요).
-- 검사 스크립트(Phase 1.5): SBOM의 라이선스를 §4 표와 대조해 금지·불명이면 실패, 검토 목록이면 승인 기록(`docs/license-approvals.json`)과 대조.
-- 배포 산출물에 `THIRD_PARTY_NOTICES.txt`(각 의존성의 저작권·라이선스 원문) 생성·동봉.
+- 정책 파일: 저장소 루트 `license-policy.json` (허용·검토 기록·검토 필요·금지 목록, 패키지별 예외 승인).
+- 검사: `npm run license:check` (`npm run validate`에 포함). `npm sbom`을 배포 의존성(`--omit dev`)과 전체로 두 번 생성해 비교합니다.
+  - 배포 의존성: 허용 또는 검토 완료여야 통과. 검토 필요·불명은 `packageExceptions`에 승인 기록이 있을 때만 통과.
+  - 개발 전용 의존성: 금지만 실패, 나머지는 경고(배포물에 포함되지 않으므로).
+  - 금지 라이선스는 예외 승인으로도 통과하지 않습니다.
+  - SPDX 식: `OR`은 가장 좋은 선택지, `AND`는 가장 나쁜 쪽, `WITH`(예외 조항)는 항상 사람 검토.
+  - 자체 패키지(`@blackbear/*`)가 모두 `private: true`·`UNLICENSED`인지도 확인합니다.
+- 고지 파일: `npm run notices` → `THIRD_PARTY_NOTICES.txt`(배포 의존성의 LICENSE·NOTICE 원문). 라이선스 파일이 없는 패키지는 `tools/compliance/notice-overrides/<패키지>.txt`로 보충합니다(현재 `yoga-layout`, 원문 대조 필요).
+- SBOM 파일: `npm run sbom` → `sbom.cdx.json`. 생성물은 커밋하지 않습니다(`.gitignore`).
+- `license-policy.json`의 검토 기록(ISC, BlueOak-1.0.0, CC0-1.0)은 AI 초안이며 권리자 확인이 필요합니다.
 - 새 의존성 추가 시 PR/작업 기록에 **필요한 이유, 대안, 라이선스, 유지보수 상태**를 적습니다([AGENTS.md](../AGENTS.md) 규칙).
