@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { describe, expect, it } from 'vitest';
-import { BlackbearError, ErrorCode, Logger, MemorySink } from '@blackbear/shared';
+import { BlackbearError, ErrorCode } from '@blackbear/shared';
+import { Logger, MemorySink } from '@blackbear/telemetry';
 import {
   Agent,
   Conversation,

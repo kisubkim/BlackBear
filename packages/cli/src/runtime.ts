@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { join, resolve } from 'node:path';
-import { BlackbearError, ErrorCode, FileSink, Logger } from '@blackbear/shared';
+import { BlackbearError, ErrorCode } from '@blackbear/shared';
+import { FileSink, Logger } from '@blackbear/telemetry';
 import {
   ENDPOINT_REASON_TEXT,
   defaultUserConfigPath,

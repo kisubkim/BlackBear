@@ -5,5 +5,15 @@
     "outDir": "dist"
   },
   "include": ["src"],
-  "references": [{ "path": "../shared" }, { "path": "../policy" }]
+  "references": [
+    {
+      "path": "../shared"
+    },
+    {
+      "path": "../policy"
+    },
+    {
+      "path": "../telemetry"
+    }
+  ]
 }

@@ -4,11 +4,11 @@
 import {
   BlackbearError,
   ErrorCode,
-  Logger,
   newOperationId,
   toBlackbearError,
   withDeadline,
 } from '@blackbear/shared';
+import { Logger } from '@blackbear/telemetry';
 import { HARD_MAX_ITERATIONS, recordAudit } from '@blackbear/policy';
 import type { EffectivePolicy } from '@blackbear/policy';
 import type { Conversation } from './conversation.js';

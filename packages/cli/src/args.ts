@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { parseArgs } from 'node:util';
-import { isLogLevel } from '@blackbear/shared';
-import type { LogLevel } from '@blackbear/shared';
+import { isLogLevel } from '@blackbear/telemetry';
+import type { LogLevel } from '@blackbear/telemetry';
 
 export interface GlobalOptions {
   /** Path to the user config file (overrides BLACKBEAR_CONFIG and the default). */

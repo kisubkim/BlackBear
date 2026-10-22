@@ -18,6 +18,7 @@
     "@blackbear/core": "0.1.0",
     "@blackbear/policy": "0.1.0",
     "@blackbear/shared": "0.1.0",
+    "@blackbear/telemetry": "0.1.0",
     "ink": "^6.3.1",
     "ink-text-input": "^6.0.0",
     "react": "^19.1.1"

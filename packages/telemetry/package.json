@@ -1,0 +1,25 @@
+{
+  "name": "@blackbear/telemetry",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Blackbear 구조화 로그·감사 기록·(향후) OpenTelemetry",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@blackbear/shared": "0.1.0"
+  }
+}

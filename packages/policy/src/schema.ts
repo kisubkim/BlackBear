@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { z } from 'zod';
-import { LOG_LEVELS } from '@blackbear/shared';
+import { LOG_LEVELS } from '@blackbear/telemetry';
 
 /** Hard ceiling on agent iterations; no configuration can exceed it. */
 export const HARD_MAX_ITERATIONS = 50;

@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { BlackbearError, ErrorCode, Logger, scrubString, withDeadline } from '@blackbear/shared';
+import { BlackbearError, ErrorCode, scrubString, withDeadline } from '@blackbear/shared';
+import { Logger } from '@blackbear/telemetry';
 import type { DeadlineSignal } from '@blackbear/shared';
 import type { ChatMessage, ToolCall } from '../messages.js';
 import type {
