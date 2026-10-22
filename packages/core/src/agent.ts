@@ -9,8 +9,8 @@ import {
   toBlackbearError,
   withDeadline,
 } from '@blackbear/shared';
-import { HARD_MAX_ITERATIONS, recordAudit } from '@blackbear/security';
-import type { EffectivePolicy } from '@blackbear/security';
+import { HARD_MAX_ITERATIONS, recordAudit } from '@blackbear/policy';
+import type { EffectivePolicy } from '@blackbear/policy';
 import type { Conversation } from './conversation.js';
 import type { EventDispatcher, TurnStatus } from './events.js';
 import type { ToolCall, ToolSpec } from './messages.js';

@@ -23,8 +23,8 @@ describe('dependency direction (ARCHITECTURE §2.1)', () => {
     ['packages/core/src/probe.ts', "import { useState } from 'react';"],
     ['packages/core/src/probe.ts', "import { main } from '@blackbear/cli';"],
     ['packages/core/src/probe.ts', "import { main } from '../../cli/src/main.js';"],
-    ['packages/security/src/probe.ts', "import { Agent } from '@blackbear/core';"],
-    ['packages/shared/src/probe.ts', "import { parseEndpoint } from '@blackbear/security';"],
+    ['packages/policy/src/probe.ts', "import { Agent } from '@blackbear/core';"],
+    ['packages/shared/src/probe.ts', "import { parseEndpoint } from '@blackbear/policy';"],
     ['packages/cli/src/probe.ts', "import { runLicenseCheck } from '@blackbear/compliance';"],
     ['tools/compliance/src/probe.ts', "import { Logger } from '@blackbear/shared';"],
   ])('%s rejects %s', async (file, code) => {
@@ -35,7 +35,7 @@ describe('dependency direction (ARCHITECTURE §2.1)', () => {
 
   it.each([
     ['packages/core/src/probe.ts', "import { Logger } from '@blackbear/shared';"],
-    ['packages/core/src/probe.ts', "import { parseEndpoint } from '@blackbear/security';"],
+    ['packages/core/src/probe.ts', "import { parseEndpoint } from '@blackbear/policy';"],
     ['packages/cli/src/probe.ts', "import { render } from 'ink';"],
     ['packages/core/src/providers/probe.ts', "import { readSseData } from './sse.js';"],
   ])('%s allows %s', async (file, code) => {

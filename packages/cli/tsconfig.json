@@ -6,5 +6,5 @@
     "jsx": "react-jsx"
   },
   "include": ["src"],
-  "references": [{ "path": "../shared" }, { "path": "../security" }, { "path": "../core" }]
+  "references": [{ "path": "../shared" }, { "path": "../policy" }, { "path": "../core" }]
 }

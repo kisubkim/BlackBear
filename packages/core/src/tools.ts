@@ -4,8 +4,8 @@
 import { realpath, stat, open } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
-import { evaluateToolPermission } from '@blackbear/security';
-import type { EffectivePolicy, ToolCapability, ToolDecision, ToolTrust } from '@blackbear/security';
+import { evaluateToolPermission } from '@blackbear/policy';
+import type { EffectivePolicy, ToolCapability, ToolDecision, ToolTrust } from '@blackbear/policy';
 import type { ToolSpec } from './messages.js';
 
 export interface ToolContext {

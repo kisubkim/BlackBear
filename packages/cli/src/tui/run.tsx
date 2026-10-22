@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { render } from 'ink';
-import { formatEndpoint } from '@blackbear/security';
+import { formatEndpoint } from '@blackbear/policy';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { ExitCode, cliVersion } from '../io.js';
 import { createProvider } from '../runtime.js';

@@ -7,7 +7,7 @@
   "type": "module",
   "workspaces": [
     "packages/shared",
-    "packages/security",
+    "packages/policy",
     "packages/core",
     "packages/cli",
     "tools/compliance"

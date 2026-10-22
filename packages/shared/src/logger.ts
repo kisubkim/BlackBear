@@ -114,7 +114,7 @@ export class Logger {
     this.emit(level, 'diagnostic', event, fields);
   }
 
-  /** Low-level entry point for typed security audit events (see @blackbear/security). */
+  /** Low-level entry point for typed security audit events (see @blackbear/policy). */
   security(level: WritableLevel, event: string, fields: LogFields = {}): void {
     if (this.level === 'silent') return;
     this.emit(level, 'security', event, fields);

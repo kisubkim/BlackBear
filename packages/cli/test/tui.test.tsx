@@ -14,7 +14,7 @@ import {
 import type { MockTurn } from '@blackbear/core';
 import { App } from '../src/tui/App.js';
 import type { ActiveTurn } from '../src/tui/App.js';
-import { policyFrom } from '../../security/test/helpers.js';
+import { policyFrom } from '../../policy/test/helpers.js';
 
 const ENTER = '\r';
 const ESC = '\u001B';

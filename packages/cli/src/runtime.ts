@@ -13,13 +13,13 @@ import {
   recordAudit,
   resolvePolicy,
   userHomeDir,
-} from '@blackbear/security';
+} from '@blackbear/policy';
 import type {
   AdminPolicyLoad,
   EffectivePolicy,
   UserConfig,
   UserConfigLoad,
-} from '@blackbear/security';
+} from '@blackbear/policy';
 import { MockProvider, OpenAICompatibleProvider } from '@blackbear/core';
 import type { LlmProvider } from '@blackbear/core';
 import type { GlobalOptions } from './args.js';

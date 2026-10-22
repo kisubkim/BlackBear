@@ -5,7 +5,7 @@
       "path": "packages/shared"
     },
     {
-      "path": "packages/security"
+      "path": "packages/policy"
     },
     {
       "path": "packages/core"

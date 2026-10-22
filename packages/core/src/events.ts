@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import type { ErrorCode } from '@blackbear/shared';
-import type { ToolDenyReason } from '@blackbear/security';
+import type { ToolDenyReason } from '@blackbear/policy';
 import type { Usage } from './provider.js';
 
 export type TurnStatus = 'completed' | 'cancelled' | 'timeout' | 'max_iterations' | 'error';

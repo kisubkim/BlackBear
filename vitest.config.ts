@@ -12,7 +12,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@blackbear/shared': pkg('shared'),
-      '@blackbear/security': pkg('security'),
+      '@blackbear/policy': pkg('policy'),
       '@blackbear/core': pkg('core'),
     },
   },

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { AdminPolicySchema, UserConfigSchema, resolvePolicy } from '@blackbear/security';
-import type { EffectivePolicy } from '@blackbear/security';
+import { AdminPolicySchema, UserConfigSchema, resolvePolicy } from '@blackbear/policy';
+import type { EffectivePolicy } from '@blackbear/policy';
 
 export function policyFrom(admin: unknown, user: unknown = {}): EffectivePolicy {
   return resolvePolicy({

@@ -16,7 +16,7 @@ import {
   loadAdminPolicy,
   loadUserConfig,
   resolvePolicy,
-} from '@blackbear/security';
+} from '@blackbear/policy';
 import { policyFrom } from './helpers.js';
 
 const ADMIN = {

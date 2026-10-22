@@ -45,13 +45,13 @@ const UI_LIBS = ['ink', 'ink-*', 'react', 'react/*'];
  */
 const BOUNDARIES = {
   shared: ['@blackbear/*', ...UI_LIBS],
-  security: ['@blackbear/core', '@blackbear/cli', '@blackbear/compliance', ...UI_LIBS],
+  policy: ['@blackbear/core', '@blackbear/cli', '@blackbear/compliance', ...UI_LIBS],
   core: ['@blackbear/cli', '@blackbear/compliance', ...UI_LIBS],
   cli: ['@blackbear/compliance'],
 };
 
 const crossPackageRelative = {
-  regex: '^(\\.\\./)+(?:packages/|tools/)?(shared|security|core|cli|compliance)/',
+  regex: '^(\\.\\./)+(?:packages/|tools/)?(shared|policy|core|cli|compliance)/',
   message: '다른 패키지는 상대 경로가 아니라 @blackbear/* 패키지 이름으로 import하세요.',
 };
 

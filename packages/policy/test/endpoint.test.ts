@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { describe, expect, it } from 'vitest';
-import { evaluateEndpoint, parseEndpoint } from '@blackbear/security';
-import type { EndpointPolicy, NormalizedEndpoint } from '@blackbear/security';
+import { evaluateEndpoint, parseEndpoint } from '@blackbear/policy';
+import type { EndpointPolicy, NormalizedEndpoint } from '@blackbear/policy';
 
 function rule(url: string): NormalizedEndpoint {
   const parsed = parseEndpoint(url);

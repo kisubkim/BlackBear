@@ -12,8 +12,8 @@ import {
   builtinTools,
 } from '@blackbear/core';
 import type { AgentEvent, LlmProvider, MockTurn, Tool } from '@blackbear/core';
-import type { EffectivePolicy } from '@blackbear/security';
-import { policyFrom } from '../../security/test/helpers.js';
+import type { EffectivePolicy } from '@blackbear/policy';
+import { policyFrom } from '../../policy/test/helpers.js';
 
 const ADMIN = {
   schemaVersion: 1,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { formatError } from '@blackbear/shared';
-import { TOOL_REASON_TEXT } from '@blackbear/security';
+import { TOOL_REASON_TEXT } from '@blackbear/policy';
 import { ExitCode, exitCodeFor } from '../io.js';
 import { createProvider } from '../runtime.js';
 import type { Runtime, RuntimeDeps } from '../runtime.js';

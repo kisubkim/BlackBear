@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Box, Static, Text, useApp, useInput } from 'ink';
 import TextInput from 'ink-text-input';
-import { TOOL_REASON_TEXT } from '@blackbear/security';
+import { TOOL_REASON_TEXT } from '@blackbear/policy';
 import type { Agent, EventDispatcher } from '@blackbear/core';
 
 export interface ActiveTurn {
