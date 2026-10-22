@@ -60,7 +60,7 @@ Ctrl+C로 취소할 수 있습니다.`,
 blackbear sessions delete <ID>
 blackbear sessions delete --all
 
-대화 세션은 ~/.blackbear/sessions.db(로컬 SQLite)에 저장됩니다. 대화 내용이 들어 있으므로
+대화 세션은 ~/.blackbear/sessions/sessions.db(로컬 SQLite)에 저장됩니다. 대화 내용이 들어 있으므로
 보존 기간(session.retentionDays, 관리자 상한 적용)이 지나면 자동 삭제됩니다.
 관리자 정책 session.persistence=false 또는 사용자 설정 session.enabled=false면 저장하지 않습니다.`,
 };

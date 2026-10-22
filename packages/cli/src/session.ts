@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { chmodSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
 import { isAgentMode, userHomeDir } from '@blackbear/policy';
@@ -14,8 +15,13 @@ export const DEFAULT_SYSTEM_PROMPT =
   '당신은 Blackbear, 사내 개발자를 돕는 터미널 코딩 어시스턴트입니다. 간결하고 정확하게 답하세요. ' +
   '제공된 도구만 사용할 수 있으며, 셸 명령은 실행할 수 없습니다.';
 
+/** Dedicated owner-only directory: the database and its WAL files hold conversation content. */
+export function sessionDir(runtime: Runtime): string {
+  return join(userHomeDir(runtime.io.env), 'sessions');
+}
+
 export function sessionDbPath(runtime: Runtime): string {
-  return join(userHomeDir(runtime.io.env), 'sessions.db');
+  return join(sessionDir(runtime), 'sessions.db');
 }
 
 /**
@@ -24,6 +30,9 @@ export function sessionDbPath(runtime: Runtime): string {
  */
 export async function openSessionStore(runtime: Runtime): Promise<SessionStore | null> {
   if (!runtime.policy.session.persistence) return null;
+  const dir = sessionDir(runtime);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  if (process.platform !== 'win32') chmodSync(dir, 0o700); // ours alone, so safe to tighten
   const store = await SessionStore.open({ path: sessionDbPath(runtime), cwd: runtime.io.cwd });
   const purged = store.purgeOlderThan(runtime.policy.session.retentionDays);
   if (purged > 0) runtime.logger.info('session.purged', { data: { count: purged } });

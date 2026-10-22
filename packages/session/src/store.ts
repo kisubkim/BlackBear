@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
@@ -110,14 +110,13 @@ export class SessionStore {
     try {
       // Imported lazily so the CLI pays for SQLite only when sessions are used.
       const { DatabaseSync: Database } = await import('node:sqlite');
-      if (options.path !== ':memory:') mkdirSync(dirname(options.path), { recursive: true });
+      const onDisk = options.path !== ':memory:';
+      if (onDisk) mkdirSync(dirname(options.path), { recursive: true, mode: 0o700 });
       db = new Database(options.path);
-      if (options.path !== ':memory:' && process.platform !== 'win32') {
-        chmodSync(options.path, 0o600);
-      }
       db.exec('PRAGMA busy_timeout = 2000; PRAGMA foreign_keys = ON;');
-      if (options.path !== ':memory:') db.exec('PRAGMA journal_mode = WAL;');
+      if (onDisk) db.exec('PRAGMA journal_mode = WAL;');
       migrate(db);
+      if (onDisk) restrictFiles(options.path);
     } catch (err) {
       if (err instanceof BlackbearError) throw err;
       throw storageError(err, '데이터베이스를 열 수 없습니다');
@@ -311,6 +310,19 @@ function toMessage(r: MessageRow): ChatMessage {
       };
     default:
       throw storageError(null, `알 수 없는 메시지 역할: ${r.role}`);
+  }
+}
+
+/**
+ * Owner-only permissions on POSIX for the database and its WAL side files.
+ * WAL files created later inherit the umask, so callers should also keep the
+ * database in a dedicated owner-only directory. Windows relies on the
+ * user-profile ACL.
+ */
+function restrictFiles(path: string): void {
+  if (process.platform === 'win32') return;
+  for (const p of [path, `${path}-wal`, `${path}-shm`]) {
+    if (existsSync(p)) chmodSync(p, 0o600);
   }
 }
 
