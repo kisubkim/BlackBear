@@ -18,6 +18,9 @@ describe('parseCli', () => {
     [['config', 'show'], { name: 'config-show' }],
     [['policy', 'show'], { name: 'policy-show' }],
     [['ask', '안녕', '하세요'], { name: 'ask', prompt: '안녕 하세요' }],
+    [['sessions', 'list'], { name: 'sessions-list' }],
+    [['sessions', 'delete', 'abcd1234'], { name: 'sessions-delete', id: 'abcd1234' }],
+    [['sessions', 'delete', '--all'], { name: 'sessions-delete' }],
   ])('%j -> %j', (argv, command) => {
     expect(parseCli(argv)).toMatchObject({ ok: true, command });
   });
@@ -54,6 +57,9 @@ describe('parseCli', () => {
         baseUrl: 'http://h:1/v1',
         logLevel: 'debug',
         config: 'x.json',
+        continueLatest: false,
+        ephemeral: false,
+        all: false,
       },
     });
   });
@@ -70,9 +76,28 @@ describe('parseCli', () => {
     [['--unknown'], '잘못된 옵션'],
     [['--model'], '잘못된 옵션'],
     [['--log-level', 'loud'], '--log-level 값이 올바르지 않습니다'],
+    [['sessions'], 'sessions 하위 명령이 필요'],
+    [['sessions', 'delete'], 'ID 또는 --all이 필요'],
+    [['sessions', 'delete', 'ab12', '--all'], '함께 쓸 수 없습니다'],
+    [['--resume', 'ab12', '--continue'], '--resume과 --continue'],
+    [['--continue', '--ephemeral'], '--ephemeral은'],
   ])('rejects %j', (argv, message) => {
     const result = parseCli(argv);
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.message).toContain(message);
+  });
+
+  it('parses session options for interactive and ask', () => {
+    expect(parseCli(['-r', 'ab12cd'])).toMatchObject({
+      ok: true,
+      command: { name: 'interactive' },
+      options: { resume: 'ab12cd', continueLatest: false },
+    });
+    expect(parseCli(['ask', '--continue', 'hi'])).toMatchObject({
+      ok: true,
+      command: { name: 'ask', prompt: 'hi' },
+      options: { continueLatest: true },
+    });
+    expect(parseCli(['--ephemeral'])).toMatchObject({ ok: true, options: { ephemeral: true } });
   });
 });

@@ -12,12 +12,18 @@ import { ask } from './commands/ask.js';
 import { doctor } from './commands/doctor.js';
 import { modelList } from './commands/model-list.js';
 import { configShow, policyShow } from './commands/show.js';
+import { sessionsDelete, sessionsList } from './commands/sessions.js';
+import type { SessionOptions } from './session.js';
 
 export interface MainDeps extends RuntimeDeps {
   /** Cancels long-running commands (wired to SIGINT by bin.ts). */
   signal?: AbortSignal;
   /** Injected to keep Ink out of unit tests that never start the TUI. */
-  runInteractive?: (runtime: Runtime, deps: RuntimeDeps) => Promise<number>;
+  runInteractive?: (
+    runtime: Runtime,
+    deps: RuntimeDeps,
+    sessionOptions: SessionOptions,
+  ) => Promise<number>;
 }
 
 /** CLI entry point. Never throws: every failure becomes a message on stderr and an exit code. */
@@ -29,6 +35,11 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
     return ExitCode.Usage;
   }
   const { command, options } = parsed;
+  const sessionOptions: SessionOptions = {
+    resume: options.resume,
+    continueLatest: options.continueLatest,
+    ephemeral: options.ephemeral,
+  };
 
   let runtime: Runtime | undefined;
   try {
@@ -53,16 +64,21 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         return policyShow(runtime, options.json);
       case 'model-list':
         return await modelList(runtime, options.json, deps);
+      case 'sessions-list':
+        return await sessionsList(runtime, options.all, options.json);
+      case 'sessions-delete':
+        return await sessionsDelete(runtime, command.id);
       case 'ask':
         return await ask(
           runtime,
           command.prompt,
           deps.signal ?? new AbortController().signal,
           deps,
+          sessionOptions,
         );
       case 'interactive': {
         const run = deps.runInteractive ?? (await import('./interactive.js')).runInteractive;
-        return await run(runtime, deps);
+        return await run(runtime, deps, sessionOptions);
       }
     }
   } catch (err) {

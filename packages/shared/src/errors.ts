@@ -41,6 +41,10 @@ export const ErrorCode = {
   ToolNotFound: 'BB_TOOL_NOT_FOUND',
   ToolArgsInvalid: 'BB_TOOL_ARGS_INVALID',
   ToolFailed: 'BB_TOOL_FAILED',
+
+  SessionStoreFailed: 'BB_SESSION_STORE_FAILED',
+  SessionNotFound: 'BB_SESSION_NOT_FOUND',
+  SessionDisabled: 'BB_SESSION_DISABLED',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

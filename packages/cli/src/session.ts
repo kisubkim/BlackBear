@@ -1,21 +1,113 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { join } from 'node:path';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
-import type { ProviderSetup, Runtime } from './runtime.js';
+import { isAgentMode, userHomeDir } from '@blackbear/policy';
+import { SessionStore } from '@blackbear/session';
+import type { LoadedSession, SessionSummary } from '@blackbear/session';
+import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
+import type { ProviderSetup, Runtime } from './runtime.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
   '당신은 Blackbear, 사내 개발자를 돕는 터미널 코딩 어시스턴트입니다. 간결하고 정확하게 답하세요. ' +
   '제공된 도구만 사용할 수 있으며, 셸 명령은 실행할 수 없습니다.';
 
+export function sessionDbPath(runtime: Runtime): string {
+  return join(userHomeDir(runtime.io.env), 'sessions.db');
+}
+
+/**
+ * Opens the session store if the effective policy allows persistence, and
+ * applies the retention period. Returns null when persistence is off.
+ */
+export async function openSessionStore(runtime: Runtime): Promise<SessionStore | null> {
+  if (!runtime.policy.session.persistence) return null;
+  const store = await SessionStore.open({ path: sessionDbPath(runtime), cwd: runtime.io.cwd });
+  const purged = store.purgeOlderThan(runtime.policy.session.retentionDays);
+  if (purged > 0) runtime.logger.info('session.purged', { data: { count: purged } });
+  return store;
+}
+
+/**
+ * Saves the conversation after every turn and switches between sessions.
+ * A session row is created lazily on the first save, so starting and quitting
+ * without typing leaves nothing behind.
+ */
+export class SessionRecorder {
+  private id: string | undefined;
+  /** Called when saving fails; the conversation itself continues. */
+  onError: (error: BlackbearError) => void = () => undefined;
+
+  constructor(
+    readonly store: SessionStore,
+    private readonly agent: Agent,
+    private readonly runtime: Runtime,
+  ) {}
+
+  get currentId(): string | undefined {
+    return this.id;
+  }
+
+  save(): void {
+    const meta = { model: this.agent.model, mode: this.agent.mode };
+    try {
+      if (this.agent.conversation.length === 0) return;
+      this.id ??= this.store.create(meta);
+      this.store.sync(this.id, this.agent.conversation.messages, meta);
+    } catch (err) {
+      const error = toBlackbearError(err, ErrorCode.SessionStoreFailed);
+      this.runtime.logger.error('session.save_failed', { code: error.code });
+      this.onError(error);
+    }
+  }
+
+  /** Loads a saved session into the agent; later saves append to it. */
+  resume(idOrPrefix: string): LoadedSession {
+    const loaded = this.store.load(idOrPrefix);
+    this.agent.conversation.replace(loaded.messages);
+    if (isAgentMode(loaded.summary.mode)) this.agent.setMode(loaded.summary.mode);
+    this.id = loaded.summary.id;
+    this.runtime.logger.info('session.resumed', {
+      data: { messages: loaded.messages.length },
+    });
+    return loaded;
+  }
+
+  /** Starts a fresh conversation (the previous one stays saved). */
+  startNew(): void {
+    this.agent.conversation.clear();
+    this.id = undefined;
+  }
+
+  list(all = false): SessionSummary[] {
+    return this.store.list({ scope: all ? 'all' : 'workspace', limit: 20 });
+  }
+}
+
+export interface SessionOptions {
+  resume?: string | undefined;
+  continueLatest?: boolean;
+  ephemeral?: boolean;
+}
+
 export interface Session {
   agent: Agent;
   events: EventDispatcher;
   model: string;
+  /** Null when persistence is disabled by policy, config or `--ephemeral`. */
+  recorder: SessionRecorder | null;
+  /** Set when an earlier session was restored. */
+  resumed?: LoadedSession;
+  close(): void;
 }
 
-export function createSession(runtime: Runtime, setup: ProviderSetup): Session {
+export async function createSession(
+  runtime: Runtime,
+  setup: ProviderSetup,
+  options: SessionOptions = {},
+): Promise<Session> {
   const { config, policy, logger } = runtime;
   const events = new EventDispatcher((_error, event) => {
     logger.error('events.handler_failed', { data: { eventType: event.type } });
@@ -37,5 +129,46 @@ export function createSession(runtime: Runtime, setup: ProviderSetup): Session {
     temperature: config.provider.temperature,
     maxTokens: config.provider.maxTokens,
   });
-  return { agent, events, model };
+
+  const wantsResume = options.resume !== undefined || options.continueLatest === true;
+  const store = options.ephemeral ? null : await openSessionStore(runtime);
+  if (!store) {
+    if (wantsResume) {
+      throw new BlackbearError(
+        ErrorCode.SessionDisabled,
+        '세션 저장이 꺼져 있어 이전 세션을 불러올 수 없습니다(관리자 정책 또는 설정).',
+      );
+    }
+    return { agent, events, model, recorder: null, close: () => undefined };
+  }
+
+  const recorder = new SessionRecorder(store, agent, runtime);
+  let resumed: LoadedSession | undefined;
+  try {
+    if (options.resume !== undefined) {
+      resumed = recorder.resume(options.resume);
+    } else if (options.continueLatest) {
+      const latest = store.latest();
+      if (!latest) {
+        throw new BlackbearError(
+          ErrorCode.SessionNotFound,
+          '이 작업 폴더에 이어갈 세션이 없습니다.',
+        );
+      }
+      resumed = recorder.resume(latest);
+    }
+  } catch (err) {
+    store.close();
+    throw err;
+  }
+  events.on('turn_end', () => recorder.save());
+
+  return {
+    agent,
+    events,
+    model,
+    recorder,
+    ...(resumed ? { resumed } : {}),
+    close: () => store.close(),
+  };
 }

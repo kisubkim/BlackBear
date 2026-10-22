@@ -14,6 +14,14 @@ export interface GlobalOptions {
   baseUrl?: string;
   logLevel?: LogLevel;
   json: boolean;
+  /** Session ID (or unique prefix) to resume. */
+  resume?: string;
+  /** Resume the latest session of this workspace. */
+  continueLatest: boolean;
+  /** Do not store this conversation. */
+  ephemeral: boolean;
+  /** `sessions list/delete`: all workspaces / all sessions. */
+  all: boolean;
 }
 
 export type Command =
@@ -24,12 +32,14 @@ export type Command =
   | { name: 'model-list' }
   | { name: 'config-show' }
   | { name: 'policy-show' }
-  | { name: 'ask'; prompt: string };
+  | { name: 'ask'; prompt: string }
+  | { name: 'sessions-list' }
+  | { name: 'sessions-delete'; id?: string };
 
 export type ParseResult =
   { ok: true; command: Command; options: GlobalOptions } | { ok: false; message: string };
 
-export const COMMAND_TOPICS = ['doctor', 'model', 'config', 'policy', 'ask'] as const;
+export const COMMAND_TOPICS = ['doctor', 'model', 'config', 'policy', 'ask', 'sessions'] as const;
 
 const OPTIONS = {
   help: { type: 'boolean', short: 'h' },
@@ -40,6 +50,10 @@ const OPTIONS = {
   'base-url': { type: 'string' },
   'log-level': { type: 'string' },
   json: { type: 'boolean' },
+  resume: { type: 'string', short: 'r' },
+  continue: { type: 'boolean' },
+  ephemeral: { type: 'boolean' },
+  all: { type: 'boolean' },
 } as const;
 
 function fail(message: string): ParseResult {
@@ -59,7 +73,20 @@ export function parseCli(argv: readonly string[]): ParseResult {
   }
   const { values, positionals } = parsed;
 
-  const options: GlobalOptions = { mock: values.mock ?? false, json: values.json ?? false };
+  const options: GlobalOptions = {
+    mock: values.mock ?? false,
+    json: values.json ?? false,
+    continueLatest: values.continue ?? false,
+    ephemeral: values.ephemeral ?? false,
+    all: values.all ?? false,
+  };
+  if (values.resume !== undefined) options.resume = values.resume;
+  if (options.resume !== undefined && options.continueLatest) {
+    return fail('--resume과 --continue는 함께 쓸 수 없습니다');
+  }
+  if (options.ephemeral && (options.resume !== undefined || options.continueLatest)) {
+    return fail('--ephemeral은 --resume/--continue와 함께 쓸 수 없습니다');
+  }
   if (values.config !== undefined) options.config = values.config;
   if (values.model !== undefined) options.model = values.model;
   if (values['base-url'] !== undefined) options.baseUrl = values['base-url'];
@@ -110,6 +137,24 @@ export function parseCli(argv: readonly string[]): ParseResult {
         sub === undefined
           ? 'policy 하위 명령이 필요합니다: show'
           : `알 수 없는 policy 하위 명령: ${sub}`,
+      );
+    case 'sessions':
+      if (sub === 'list') return noExtra(2, { name: 'sessions-list' });
+      if (sub === 'delete') {
+        const id = rest[0];
+        if (id === undefined && !options.all) {
+          return fail('삭제할 세션 ID 또는 --all이 필요합니다: blackbear sessions delete <ID>');
+        }
+        if (id !== undefined && options.all) return fail('세션 ID와 --all은 함께 쓸 수 없습니다');
+        return noExtra(
+          3,
+          id === undefined ? { name: 'sessions-delete' } : { name: 'sessions-delete', id },
+        );
+      }
+      return fail(
+        sub === undefined
+          ? 'sessions 하위 명령이 필요합니다: list, delete'
+          : `알 수 없는 sessions 하위 명령: ${sub}`,
       );
     case 'ask': {
       const prompt = [sub, ...rest]

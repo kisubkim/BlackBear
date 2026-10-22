@@ -255,3 +255,114 @@ describe('main: mock conversation and show commands', () => {
     expect(c.err()).toContain('[BB_CLI_NOT_TTY]');
   });
 });
+
+describe('main: sessions (save → restart → restore)', () => {
+  async function chatServer(): Promise<{ deps: MainDeps; config: string }> {
+    server = await startFakeServer();
+    const deps = adminPolicy({
+      schemaVersion: 2,
+      network: { model: { allow: [{ url: server.baseUrl }] } },
+      modelProfiles: { 'test-model': {} },
+    });
+    const config = writeJson('config.json', {
+      provider: { baseUrl: server.baseUrl, model: 'test-model' },
+    });
+    return { deps, config };
+  }
+
+  type Body = { messages: { role: string; content: string }[] };
+
+  it('restores a saved conversation in a new process with --continue', async () => {
+    const { deps, config } = await chatServer();
+    const first = capture();
+    expect(await main(['ask', '-c', config, '첫 번째 질문'], first.io, deps)).toBe(0);
+    const id = /\[세션\] ([0-9a-f]{12})/.exec(first.err())?.[1];
+    expect(id).toBeDefined();
+
+    // A fresh main() call stands in for restarting the CLI.
+    const second = capture();
+    expect(await main(['ask', '-c', config, '--continue', '두 번째 질문'], second.io, deps)).toBe(
+      0,
+    );
+    const sent = (server?.requests.at(-1)?.body as Body).messages.map(
+      (m) => `${m.role}:${m.content}`,
+    );
+    expect(sent).toEqual([
+      expect.stringMatching(/^system:/),
+      'user:첫 번째 질문',
+      'assistant:vLLM says: 첫 번째 질문',
+      'user:두 번째 질문',
+    ]);
+    expect(second.err()).toContain(`[세션] ${id}`);
+
+    const list = capture();
+    expect(await main(['sessions', 'list', '--json'], list.io, deps)).toBe(0);
+    const sessions = JSON.parse(list.out()) as {
+      id: string;
+      messageCount: number;
+      title: string;
+    }[];
+    expect(sessions).toEqual([
+      expect.objectContaining({ id, messageCount: 4, title: '첫 번째 질문' }),
+    ]);
+  });
+
+  it('resumes by id prefix and deletes sessions', async () => {
+    const { deps, config } = await chatServer();
+    const first = capture();
+    await main(['ask', '-c', config, 'hello'], first.io, deps);
+    const id = /\[세션\] ([0-9a-f]{12})/.exec(first.err())?.[1] as string;
+
+    const resumed = capture();
+    expect(await main(['ask', '-c', config, '-r', id.slice(0, 6), 'again'], resumed.io, deps)).toBe(
+      0,
+    );
+    expect((server?.requests.at(-1)?.body as Body).messages).toHaveLength(4);
+
+    const del = capture();
+    expect(await main(['sessions', 'delete', id], del.io, deps)).toBe(0);
+    const missing = capture();
+    expect(await main(['ask', '-c', config, '-r', id, 'x'], missing.io, deps)).toBe(1);
+    expect(missing.err()).toContain('BB_SESSION_NOT_FOUND');
+  });
+
+  it('does not store anything with --ephemeral', async () => {
+    const { deps, config } = await chatServer();
+    const c = capture();
+    expect(await main(['ask', '-c', config, '--ephemeral', 'secret'], c.io, deps)).toBe(0);
+    expect(c.err()).not.toContain('[세션]');
+    const list = capture();
+    await main(['sessions', 'list', '--json'], list.io, deps);
+    expect(JSON.parse(list.out())).toEqual([]);
+  });
+
+  it('refuses to store or resume when the admin disables persistence', async () => {
+    server = await startFakeServer();
+    const deps = adminPolicy({
+      schemaVersion: 2,
+      network: { model: { allow: [{ url: server.baseUrl }] } },
+      modelProfiles: { '*': {} },
+      session: { persistence: false },
+    });
+    const c = capture();
+    expect(await main(['ask', '--base-url', server.baseUrl, '-m', 'm', 'hi'], c.io, deps)).toBe(0);
+    expect(c.err()).not.toContain('[세션]');
+    const resume = capture();
+    expect(
+      await main(
+        ['ask', '--base-url', server.baseUrl, '-m', 'm', '--continue', 'x'],
+        resume.io,
+        deps,
+      ),
+    ).toBe(1);
+    expect(resume.err()).toContain('BB_SESSION_DISABLED');
+    const list = capture();
+    expect(await main(['sessions', 'list'], list.io, deps)).toBe(1);
+  });
+
+  it('reports --continue without any saved session', async () => {
+    const c = capture();
+    expect(await main(['ask', '--mock', '--continue', 'x'], c.io, noAdmin)).toBe(1);
+    expect(c.err()).toContain('이어갈 세션이 없습니다');
+  });
+});

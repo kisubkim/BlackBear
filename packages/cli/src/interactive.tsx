@@ -8,10 +8,15 @@ import { ExitCode, cliVersion } from './io.js';
 import { createProvider } from './runtime.js';
 import type { Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
+import type { SessionOptions } from './session.js';
 import { App } from '@blackbear/tui';
 import type { ActiveTurn } from '@blackbear/tui';
 
-export async function runInteractive(runtime: Runtime, deps: RuntimeDeps = {}): Promise<number> {
+export async function runInteractive(
+  runtime: Runtime,
+  deps: RuntimeDeps = {},
+  sessionOptions: SessionOptions = {},
+): Promise<number> {
   const { io, policy, logger } = runtime;
   if (!io.stdinIsTty) {
     throw new BlackbearError(
@@ -21,7 +26,7 @@ export async function runInteractive(runtime: Runtime, deps: RuntimeDeps = {}): 
   }
   // Provider/policy failures surface here, before the TUI takes over the terminal.
   const setup = createProvider(runtime, deps);
-  const session = createSession(runtime, setup);
+  const session = await createSession(runtime, setup, sessionOptions);
   const active: ActiveTurn = { controller: null };
 
   const endpoints = policy.network.allowedEndpoints.map(formatEndpoint);
@@ -56,6 +61,7 @@ export async function runInteractive(runtime: Runtime, deps: RuntimeDeps = {}): 
     process.off('SIGTERM', shutdown);
     process.off('SIGHUP', shutdown);
     active.controller?.abort();
+    session.close();
     logger.info('tui.exit');
   }
   return ExitCode.Ok;

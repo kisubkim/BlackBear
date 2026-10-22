@@ -7,6 +7,7 @@ import { ExitCode, exitCodeFor } from '../io.js';
 import { createProvider } from '../runtime.js';
 import type { Runtime, RuntimeDeps } from '../runtime.js';
 import { createSession } from '../session.js';
+import type { SessionOptions } from '../session.js';
 
 /** One-shot, non-interactive turn: answer on stdout, tool events and errors on stderr. */
 export async function ask(
@@ -14,9 +15,14 @@ export async function ask(
   prompt: string,
   signal: AbortSignal,
   deps: RuntimeDeps = {},
+  sessionOptions: SessionOptions = {},
 ): Promise<number> {
   const { io } = runtime;
-  const session = createSession(runtime, createProvider(runtime, deps));
+  const session = await createSession(runtime, createProvider(runtime, deps), sessionOptions);
+  if (session.recorder) {
+    session.recorder.onError = (e) =>
+      io.stderr.write(`[세션] 저장 실패: [${e.code}] ${e.message}\n`);
+  }
   const { events } = session;
 
   events.on('assistant_delta', (e) => io.stdout.write(e.delta));
@@ -36,7 +42,9 @@ export async function ask(
     ),
   );
 
-  const result = await session.agent.runTurn(prompt, signal);
+  const result = await session.agent.runTurn(prompt, signal).finally(() => session.close());
+  const savedId = session.recorder?.currentId;
+  if (savedId) io.stderr.write(`[세션] ${savedId} (이어가기: blackbear --resume ${savedId})\n`);
   if (result.status === 'completed') return ExitCode.Ok;
   if (result.error) {
     if (result.text !== '') io.stdout.write('\n');

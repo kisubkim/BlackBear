@@ -4,6 +4,9 @@
 
 import { main } from './main.js';
 import { processIo } from './io.js';
+import { suppressSqliteExperimentalWarning } from './warnings.js';
+
+suppressSqliteExperimentalWarning();
 
 // Ctrl+C outside the TUI (e.g. during `blackbear ask`): first press cancels the
 // running operation gracefully, a second press exits immediately.

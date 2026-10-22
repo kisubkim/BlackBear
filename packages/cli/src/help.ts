@@ -6,6 +6,9 @@ const GLOBAL = `전역 옵션:
   -m, --model <id>       모델 ID 지정 (설정 파일 값보다 우선)
       --base-url <url>   LLM 서버 base URL 지정 (관리자 허용 목록 검사 대상)
       --mock             내장 Mock 프로바이더 사용 (네트워크 없음)
+  -r, --resume <ID>      저장된 세션 이어가기 (ID 앞 4자 이상)
+      --continue         이 작업 폴더의 가장 최근 세션 이어가기
+      --ephemeral        이번 대화를 저장하지 않음
       --log-level <lv>   로그 수준: debug | info | warn | error | silent
       --json             show/list 명령 결과를 JSON으로 출력
   -h, --help             도움말
@@ -16,6 +19,8 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
 사용법:
   blackbear [옵션]                 대화형 TUI 시작
   blackbear ask "<질문>" [옵션]     한 번 질문하고 응답을 표준 출력으로 스트리밍
+  blackbear sessions list [--all]  저장된 세션 목록 (기본: 현재 작업 폴더)
+  blackbear sessions delete <ID>   세션 삭제 (--all: 전체 삭제)
   blackbear doctor                 설정·정책·서버 연결 진단
   blackbear model list             허용된 LLM 서버의 모델 목록
   blackbear config show            적용 중인 사용자 설정 표시
@@ -24,11 +29,7 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
 
 ${GLOBAL}
 
-대화형 모드 단축키:
-  Enter        전송
-  Esc          진행 중인 응답 취소
-  Ctrl+C       응답 중이면 취소, 대기 중이면 종료
-  /help /clear /exit
+대화형 모드: TUI 안에서 /help 를 입력하면 단축키와 슬래시 명령을 볼 수 있습니다.
 
 종료 코드: 0 성공, 1 실행 오류, 2 사용법 오류, 3 설정·정책 거부, 130 사용자 취소`;
 
@@ -49,11 +50,19 @@ API 키 값은 저장·표시하지 않으며, 키를 담은 환경 변수 이�
   policy: `blackbear policy show [--json]
 
 관리자 정책과 사용자 설정을 우선순위대로 합친 최종 정책을 표시합니다.
-우선순위: 내장 잠금 > 관리자 정책 > 사용자 설정(축소만 가능) > 기본 거부`,
-  ask: `blackbear ask "<질문>" [--mock] [-m <모델>]
+우선순위: 내장 잠금 > 관리자 정책 > 모델 프로필 > 에이전트 모드 > 사용자 설정(축소만 가능) > 기본 거부`,
+  ask: `blackbear ask "<질문>" [--mock] [-m <모델>] [--resume <ID> | --continue] [--ephemeral]
 
 대화형 TUI 없이 한 번 질문하고 응답을 스트리밍합니다. 도구 이벤트와 오류는 표준 오류로 출력합니다.
+대화는 세션으로 저장되며(정책이 허용할 때), --resume/--continue로 이어갈 수 있습니다.
 Ctrl+C로 취소할 수 있습니다.`,
+  sessions: `blackbear sessions list [--all] [--json]
+blackbear sessions delete <ID>
+blackbear sessions delete --all
+
+대화 세션은 ~/.blackbear/sessions.db(로컬 SQLite)에 저장됩니다. 대화 내용이 들어 있으므로
+보존 기간(session.retentionDays, 관리자 상한 적용)이 지나면 자동 삭제됩니다.
+관리자 정책 session.persistence=false 또는 사용자 설정 session.enabled=false면 저장하지 않습니다.`,
 };
 
 export function helpText(topic?: string): string {

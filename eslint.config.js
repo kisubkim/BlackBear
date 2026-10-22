@@ -46,8 +46,22 @@ const UI_LIBS = ['ink', 'ink-*', 'react', 'react/*'];
 // Layers from the bottom up; a package may only import packages listed *before* it.
 // FORBIDDEN_EXTRA removes lower layers that must stay independent: providers only
 // receive an endpoint guard function and never import the policy engine.
-const LAYERS = ['shared', 'telemetry', 'policy', 'providers', 'tools', 'core', 'tui', 'cli'];
-const FORBIDDEN_EXTRA = { providers: ['policy'] };
+const LAYERS = [
+  'shared',
+  'telemetry',
+  'policy',
+  'providers',
+  'tools',
+  'session',
+  'core',
+  'tui',
+  'cli',
+];
+const FORBIDDEN_EXTRA = {
+  providers: ['policy'],
+  // Storage only: retention and persistence decisions are passed in by the caller.
+  session: ['telemetry', 'policy', 'tools'],
+};
 
 const BOUNDARIES = Object.fromEntries(
   LAYERS.map((pkg, i) => {

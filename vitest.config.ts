@@ -14,6 +14,7 @@ export default defineConfig({
       '@blackbear/shared': pkg('shared'),
       '@blackbear/policy': pkg('policy'),
       '@blackbear/core': pkg('core'),
+      '@blackbear/session': pkg('session'),
       '@blackbear/tui': pkg('tui'),
       '@blackbear/tools': pkg('tools'),
       '@blackbear/providers': pkg('providers'),
