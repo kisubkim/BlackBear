@@ -4,7 +4,8 @@
 import type { ChatMessage } from '@blackbear/providers';
 
 // Hangul, kana, CJK ideographs: tokenizers typically spend about one token per character.
-const WIDE = /[ᄀ-ᇿ぀-ヿ㄰-㆏㐀-䶿一-鿿가-힣豈-﫿]/u;
+const WIDE =
+  /[\u1100-\u11ff\u3040-\u30ff\u3130-\u318f\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7a3\uf900-\ufaff]/u;
 /** Average characters per token for other text (code, English). */
 const CHARS_PER_TOKEN = 3.5;
 /** Role markers and separators added by chat templates. */

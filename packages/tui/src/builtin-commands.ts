@@ -1,0 +1,225 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+import type { Agent } from '@blackbear/core';
+import {
+  AGENT_MODES,
+  MODE_AVAILABLE_FROM,
+  MODE_LABEL,
+  availableModes,
+  isAgentMode,
+  modeRank,
+} from '@blackbear/policy';
+import type { ChatMessage } from '@blackbear/providers';
+import type { LoadedSession, SessionSummary } from '@blackbear/session';
+import { CommandRegistry } from './commands.js';
+import type { SlashCommand } from './commands.js';
+
+/** Session operations the TUI needs; implemented by the CLI's SessionRecorder. */
+export interface SessionPort {
+  readonly currentId: string | undefined;
+  list(all?: boolean): SessionSummary[];
+  resume(idOrPrefix: string): LoadedSession;
+  startNew(): void;
+}
+
+export interface ModelChoice {
+  id: string;
+  /** False when the admin policy has no profile for this model. */
+  allowed: boolean;
+}
+
+/** Model operations; the implementation enforces the policy and audits changes. */
+export interface ModelPort {
+  list(): Promise<ModelChoice[]>;
+  select(id: string): { ok: true } | { ok: false; reason: string };
+}
+
+export interface AppContext {
+  agent: Agent;
+  sessions: SessionPort | null;
+  models: ModelPort;
+  /** Prints a restored conversation into the scrollback. */
+  showHistory(messages: readonly ChatMessage[]): void;
+}
+
+export const KEY_HELP = [
+  '단축키',
+  '  Enter            전송          Alt+Enter · Ctrl+J · 줄 끝 \\ + Enter   줄바꿈',
+  '  ↑/↓              줄 이동, 첫/마지막 줄에서는 입력 기록',
+  '  Ctrl+A/E, Home/End  줄 처음/끝   Ctrl+←/→  단어 이동',
+  '  Ctrl+U/K         줄 앞/뒤 지우기   Ctrl+W  단어 지우기',
+  '  Tab              슬래시 명령 자동 완성   Shift+Tab  모드 전환',
+  '  Esc              응답 취소 / 입력 지우기   Ctrl+C  응답 취소 → 입력 지우기 → 종료',
+].join('\n');
+
+function formatTime(d: Date): string {
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const help: SlashCommand<AppContext> = {
+  name: 'help',
+  aliases: ['?'],
+  description: '단축키와 명령 목록',
+  run: (_args, _ctx, io) => {
+    const commands = registry
+      .list()
+      .map((c) => `  /${`${c.name}${c.args ? ` ${c.args}` : ''}`.padEnd(18)} ${c.description}`)
+      .join('\n');
+    io.print('info', `${KEY_HELP}\n\n명령\n${commands}`);
+  },
+};
+
+const newConversation: SlashCommand<AppContext> = {
+  name: 'new',
+  aliases: ['clear'],
+  description: '새 대화 시작 (이전 대화는 세션으로 남음)',
+  run: (_args, ctx, io) => {
+    if (ctx.sessions) ctx.sessions.startNew();
+    else ctx.agent.conversation.clear();
+    io.print(
+      'info',
+      ctx.sessions
+        ? '새 대화를 시작합니다. 이전 대화는 /sessions에서 볼 수 있습니다.'
+        : '대화 기록을 초기화했습니다.',
+    );
+  },
+};
+
+const model: SlashCommand<AppContext> = {
+  name: 'model',
+  args: '[모델 ID]',
+  description: '모델 목록 보기 / 바꾸기 (정책이 허용한 모델만)',
+  run: async (args, ctx, io) => {
+    if (args === '') {
+      let choices: readonly { id: string; allowed: boolean }[];
+      try {
+        choices = await ctx.models.list();
+      } catch (err) {
+        io.print(
+          'error',
+          `모델 목록을 가져오지 못했습니다: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        return;
+      }
+      const lines = choices.map(
+        (c) =>
+          `  ${c.id === ctx.agent.model ? '*' : ' '} ${c.id}${c.allowed ? '' : '  (정책상 사용 불가)'}`,
+      );
+      io.print(
+        'info',
+        `현재 모델: ${ctx.agent.model}\n${lines.join('\n') || '  (서버 모델 없음)'}`,
+      );
+      return;
+    }
+    const result = ctx.models.select(args);
+    if (!result.ok) {
+      io.print('error', result.reason);
+      return;
+    }
+    io.print('info', `모델을 ${args}(으)로 바꿨습니다. 모드: ${MODE_LABEL[ctx.agent.mode]}`);
+  },
+};
+
+const mode: SlashCommand<AppContext> = {
+  name: 'mode',
+  args: '[ask|plan|architect|code|debug]',
+  description: '에이전트 모드 보기 / 바꾸기',
+  run: (args, ctx, io) => {
+    const available = availableModes(ctx.agent.profile);
+    if (args === '') {
+      const ceiling = modeRank(ctx.agent.profile.maxMode);
+      const lines = AGENT_MODES.map((m) => {
+        const mark = m === ctx.agent.mode ? '*' : ' ';
+        const note = available.includes(m)
+          ? ''
+          : modeRank(m) > ceiling
+            ? '  (이 모델의 보안 프로필 상한 초과)'
+            : `  (${MODE_AVAILABLE_FROM[m]}부터)`;
+        return `  ${mark} ${MODE_LABEL[m]}${note}`;
+      });
+      io.print('info', `에이전트 모드\n${lines.join('\n')}`);
+      return;
+    }
+    const requested = args.toLowerCase();
+    if (!isAgentMode(requested)) {
+      io.print('error', `알 수 없는 모드입니다: ${args}`);
+      return;
+    }
+    if (!available.includes(requested)) {
+      io.print(
+        'error',
+        `${MODE_LABEL[requested]} 모드는 아직 사용할 수 없습니다 (${MODE_AVAILABLE_FROM[requested]} 예정 또는 모델 프로필 상한 ${ctx.agent.profile.maxMode}).`,
+      );
+      return;
+    }
+    io.print('info', `모드: ${MODE_LABEL[ctx.agent.setMode(requested)]}`);
+  },
+};
+
+const sessions: SlashCommand<AppContext> = {
+  name: 'sessions',
+  args: '[all]',
+  description: '저장된 세션 목록',
+  run: (args, ctx, io) => {
+    if (!ctx.sessions) {
+      io.print('info', '세션 저장이 꺼져 있습니다(정책·설정 또는 --ephemeral).');
+      return;
+    }
+    const list = ctx.sessions.list(args === 'all');
+    if (list.length === 0) {
+      io.print('info', '저장된 세션이 없습니다.');
+      return;
+    }
+    const lines = list.map(
+      (s) =>
+        `  ${s.id === ctx.sessions?.currentId ? '*' : ' '} ${s.id}  ${formatTime(s.updatedAt)}  ${String(s.messageCount).padStart(3)}개  ${s.title}`,
+    );
+    io.print('info', `세션 (이어가기: /resume <ID 앞 4자 이상>)\n${lines.join('\n')}`);
+  },
+};
+
+const resume: SlashCommand<AppContext> = {
+  name: 'resume',
+  args: '<세션 ID>',
+  description: '저장된 세션 이어가기',
+  run: (args, ctx, io) => {
+    if (!ctx.sessions) {
+      io.print('info', '세션 저장이 꺼져 있어 이어갈 수 없습니다.');
+      return;
+    }
+    if (args === '') {
+      io.print('error', '세션 ID가 필요합니다. /sessions로 목록을 보세요.');
+      return;
+    }
+    try {
+      const loaded = ctx.sessions.resume(args);
+      io.print('info', `세션 ${loaded.summary.id}을(를) 이어갑니다: ${loaded.summary.title}`);
+      ctx.showHistory(loaded.messages);
+    } catch (err) {
+      io.print('error', err instanceof Error ? err.message : String(err));
+    }
+  },
+};
+
+const exit: SlashCommand<AppContext> = {
+  name: 'exit',
+  aliases: ['quit'],
+  description: '종료',
+  run: (_args, _ctx, io) => io.exit(),
+};
+
+const registry = new CommandRegistry<AppContext>([
+  help,
+  newConversation,
+  model,
+  mode,
+  sessions,
+  resume,
+  exit,
+]);
+
+export function builtinCommands(): CommandRegistry<AppContext> {
+  return registry;
+}

@@ -2,3 +2,9 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 export * from './App.js';
+export * from './builtin-commands.js';
+export * from './commands.js';
+export * from './editor.js';
+export * from './keys.js';
+export * from './key-source.js';
+export * from './width.js';

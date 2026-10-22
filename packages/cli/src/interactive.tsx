@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { PassThrough } from 'node:stream';
 import { render } from 'ink';
 import { formatEndpoint } from '@blackbear/policy';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
@@ -9,7 +10,8 @@ import { createProvider } from './runtime.js';
 import type { Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
 import type { SessionOptions } from './session.js';
-import { App } from '@blackbear/tui';
+import { createModelPort } from './model-port.js';
+import { App, createTerminalKeySource } from '@blackbear/tui';
 import type { ActiveTurn } from '@blackbear/tui';
 
 export async function runInteractive(
@@ -35,7 +37,15 @@ export async function runInteractive(
     `모델: ${session.model} · 서버: ${setup.provider.label} · 최대 반복: ${session.agent.maxIterations}` +
     ` · 허용 엔드포인트 ${endpoints.length}개 · 셸 실행 비활성화`;
 
-  logger.info('tui.start', { data: { provider: setup.provider.id } });
+  logger.info('tui.start', {
+    data: { provider: setup.provider.id, resumed: Boolean(session.resumed) },
+  });
+  // This is the only reader of the terminal; Ink gets a dummy stdin so keys are never parsed twice.
+  const keys = createTerminalKeySource(process.stdin, process.stdout);
+  const notices: string[] = [];
+  if (session.recorder) {
+    session.recorder.onError = (e) => notices.push(`[${e.code}] ${e.message}`);
+  }
   const instance = render(
     <App
       agent={session.agent}
@@ -43,8 +53,12 @@ export async function runInteractive(
       title={title}
       subtitle={subtitle}
       active={active}
+      keys={keys}
+      sessions={session.recorder}
+      models={createModelPort(runtime, setup, session.agent)}
+      initialMessages={session.resumed?.messages ?? []}
     />,
-    { exitOnCtrlC: false },
+    { exitOnCtrlC: false, stdin: new PassThrough() as unknown as NodeJS.ReadStream },
   );
 
   // Graceful shutdown on external signals: cancel the running turn, then unmount.
@@ -61,8 +75,13 @@ export async function runInteractive(
     process.off('SIGTERM', shutdown);
     process.off('SIGHUP', shutdown);
     active.controller?.abort();
+    keys.dispose();
     session.close();
     logger.info('tui.exit');
   }
+  // Session save failures are reported after the UI is gone so they stay visible.
+  for (const n of notices) io.stderr.write(`세션 저장 실패: ${n}\n`);
+  const savedId = session.recorder?.currentId;
+  if (savedId) io.stderr.write(`세션 ${savedId} (이어가기: blackbear --resume ${savedId})\n`);
   return ExitCode.Ok;
 }

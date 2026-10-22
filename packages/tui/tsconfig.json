@@ -12,6 +12,12 @@
     },
     {
       "path": "../core"
+    },
+    {
+      "path": "../providers"
+    },
+    {
+      "path": "../session"
     }
   ]
 }

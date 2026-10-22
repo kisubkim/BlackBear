@@ -1,11 +1,37 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Box, Static, Text, useApp, useInput } from 'ink';
-import TextInput from 'ink-text-input';
-import { TOOL_REASON_TEXT } from '@blackbear/policy';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Box, Static, Text, useApp } from 'ink';
+import { MODE_LABEL, TOOL_REASON_TEXT, availableModes } from '@blackbear/policy';
 import type { Agent, EventDispatcher } from '@blackbear/core';
+import type { ChatMessage } from '@blackbear/providers';
+import { builtinCommands } from './builtin-commands.js';
+import type { AppContext, ModelPort, SessionPort } from './builtin-commands.js';
+import { completeSlash, parseSlash } from './commands.js';
+import type { CommandIo, CommandRegistry, OutputKind } from './commands.js';
+import {
+  EMPTY_EDITOR,
+  InputHistory,
+  backspace,
+  continuationNewline,
+  deleteForward,
+  deleteToLineEnd,
+  deleteToLineStart,
+  deleteWordBefore,
+  insert,
+  lineEnd,
+  lineStart,
+  moveHorizontal,
+  moveVertical,
+  setText,
+  wordLeft,
+  wordRight,
+} from './editor.js';
+import type { EditorState } from './editor.js';
+import { EditorView } from './EditorView.js';
+import type { Key } from './keys.js';
+import type { KeySource } from './key-source.js';
 
 export interface ActiveTurn {
   controller: AbortController | null;
@@ -18,11 +44,17 @@ export interface AppProps {
   subtitle: string;
   /** Shared with the process signal handlers so SIGTERM can cancel the running turn. */
   active: ActiveTurn;
+  keys: KeySource;
+  sessions: SessionPort | null;
+  models: ModelPort;
+  /** Conversation restored with --resume/--continue, shown at start. */
+  initialMessages?: readonly ChatMessage[];
+  commands?: CommandRegistry<AppContext>;
   /** Interval for flushing streamed text to the screen. */
   flushMs?: number;
 }
 
-type LineKind = 'banner' | 'user' | 'assistant' | 'tool' | 'error' | 'info';
+type LineKind = 'banner' | OutputKind;
 
 interface Line {
   id: number;
@@ -30,8 +62,7 @@ interface Line {
   text: string;
 }
 
-const HELP =
-  '명령: /help 도움말 · /clear 대화 초기화 · /exit 종료 | Esc: 응답 취소 · Ctrl+C: 취소 또는 종료';
+const RESTORE_SHOWN = 20;
 
 function LineView({ line }: { line: Line }) {
   switch (line.kind) {
@@ -57,19 +88,60 @@ function LineView({ line }: { line: Line }) {
   }
 }
 
-export function App({ agent, events, title, subtitle, active, flushMs = 40 }: AppProps) {
+/** Scrollback lines for a restored conversation (tool output is summarized, not reprinted). */
+export function transcriptLines(
+  messages: readonly ChatMessage[],
+): { kind: OutputKind; text: string }[] {
+  const out: { kind: OutputKind; text: string }[] = [];
+  const shown = messages.slice(-RESTORE_SHOWN);
+  if (messages.length > shown.length) {
+    out.push({ kind: 'info', text: `(이전 메시지 ${messages.length - shown.length}개 생략)` });
+  }
+  for (const m of shown) {
+    if (m.role === 'user') out.push({ kind: 'user', text: m.content });
+    else if (m.role === 'assistant') {
+      if (m.content.trim() !== '') out.push({ kind: 'assistant', text: m.content.trimEnd() });
+      for (const c of m.toolCalls ?? []) out.push({ kind: 'tool', text: `⚙ ${c.name}` });
+    }
+  }
+  return out;
+}
+
+export function App(props: AppProps) {
+  const { agent, events, title, subtitle, active, keys, sessions, models, flushMs = 40 } = props;
   const { exit } = useApp();
+  const commands = useMemo(() => props.commands ?? builtinCommands(), [props.commands]);
   const nextId = useRef(1);
-  const [lines, setLines] = useState<Line[]>(() => [
-    { id: 0, kind: 'banner', text: `${title}\n${subtitle}\n${HELP}` },
-  ]);
+  const [lines, setLines] = useState<Line[]>(() => {
+    const initial: Line[] = [
+      {
+        id: 0,
+        kind: 'banner',
+        text: `${title}\n${subtitle}\n/help 단축키·명령 · Alt+Enter 줄바꿈 · Esc 취소`,
+      },
+    ];
+    for (const l of transcriptLines(props.initialMessages ?? [])) {
+      initial.push({ id: nextId.current++, ...l });
+    }
+    return initial;
+  });
   const [streaming, setStreaming] = useState('');
   const [busy, setBusy] = useState(false);
-  const [input, setInput] = useState('');
+  const [editor, setEditor] = useState<EditorState>(EMPTY_EDITOR);
+  // Bumped after commands that change model/mode/session, to refresh the status line.
+  const [, setRevision] = useState(0);
   const buffer = useRef('');
+  const editorRef = useRef<EditorState>(EMPTY_EDITOR);
+  const busyRef = useRef(false);
+  const history = useRef(new InputHistory());
 
   const push = useCallback((kind: LineKind, text: string) => {
     setLines((prev) => [...prev, { id: nextId.current++, kind, text }]);
+  }, []);
+
+  const edit = useCallback((next: EditorState) => {
+    editorRef.current = next;
+    setEditor(next);
   }, []);
 
   useEffect(() => {
@@ -125,72 +197,188 @@ export function App({ agent, events, title, subtitle, active, flushMs = 40 }: Ap
     return () => clearInterval(timer);
   }, [busy, flushMs]);
 
-  const cancel = useCallback(() => {
-    active.controller?.abort();
-  }, [active]);
+  const cancel = useCallback(() => active.controller?.abort(), [active]);
 
-  useInput((ch, key) => {
-    if (key.ctrl && ch === 'c') {
-      if (busy) cancel();
-      else exit();
+  const commandIo: CommandIo = useMemo(() => ({ print: push, exit }), [push, exit]);
+  const context: AppContext = useMemo(
+    () => ({
+      agent,
+      sessions,
+      models,
+      showHistory: (messages) => {
+        for (const l of transcriptLines(messages)) push(l.kind, l.text);
+      },
+    }),
+    [agent, sessions, models, push],
+  );
+
+  const submit = useCallback(() => {
+    const text = editorRef.current.text;
+    if (text.trim() === '') return;
+    if (busyRef.current) {
+      push('info', '응답이 끝난 뒤 전송할 수 있습니다 (Esc: 응답 취소).');
       return;
     }
-    if (key.escape && busy) cancel();
-  });
+    history.current.push(text);
+    edit(EMPTY_EDITOR);
 
-  const submit = useCallback(
-    (value: string) => {
-      const text = value.trim();
-      setInput('');
-      if (text === '' || busy) return;
-      if (text === '/exit' || text === '/quit') {
-        exit();
-        return;
+    const parsed = parseSlash(text);
+    if (parsed) {
+      void commands.dispatch(parsed, context, commandIo).finally(() => setRevision((r) => r + 1));
+      return;
+    }
+    push('user', text);
+    const controller = new AbortController();
+    active.controller = controller;
+    busyRef.current = true;
+    setBusy(true);
+    void agent.runTurn(text, controller.signal).finally(() => {
+      if (active.controller === controller) active.controller = null;
+      busyRef.current = false;
+      setBusy(false);
+      setRevision((r) => r + 1);
+    });
+  }, [active, agent, commandIo, commands, context, edit, push]);
+
+  const cycleMode = useCallback(() => {
+    const modes = availableModes(agent.profile);
+    if (modes.length <= 1) {
+      push('info', `사용 가능한 모드: ${MODE_LABEL[agent.mode]} (다른 모드는 이후 단계에서 제공)`);
+      return;
+    }
+    const next = modes[(modes.indexOf(agent.mode) + 1) % modes.length] ?? 'ask';
+    push('info', `모드: ${MODE_LABEL[agent.setMode(next)]}`);
+    setRevision((r) => r + 1);
+  }, [agent, push]);
+
+  const handleKey = useCallback(
+    (key: Key) => {
+      const state = editorRef.current;
+      switch (key.type) {
+        case 'text':
+        case 'paste':
+          edit(insert(state, key.text));
+          return;
+        case 'newline':
+          edit(insert(state, '\n'));
+          return;
+        case 'enter': {
+          const continued = continuationNewline(state);
+          if (continued) edit(continued);
+          else submit();
+          return;
+        }
+        case 'backspace':
+          edit(backspace(state));
+          return;
+        case 'delete':
+          edit(deleteForward(state));
+          return;
+        case 'delete-word':
+          edit(deleteWordBefore(state));
+          return;
+        case 'tab': {
+          const completed = completeSlash(commands, state.text);
+          if (completed) edit(setText(completed));
+          return;
+        }
+        case 'shift-tab':
+          cycleMode();
+          return;
+        case 'escape':
+          if (busyRef.current) cancel();
+          else edit(EMPTY_EDITOR);
+          return;
+        case 'move':
+          switch (key.to) {
+            case 'up':
+            case 'down': {
+              const moved = moveVertical(state, key.to === 'up' ? -1 : 1);
+              if (moved) {
+                edit(moved);
+                return;
+              }
+              const recalled =
+                key.to === 'up' ? history.current.previous(state.text) : history.current.next();
+              if (recalled !== null) edit(setText(recalled));
+              return;
+            }
+            case 'left':
+              edit(moveHorizontal(state, -1));
+              return;
+            case 'right':
+              edit(moveHorizontal(state, 1));
+              return;
+            case 'home':
+              edit(lineStart(state));
+              return;
+            case 'end':
+              edit(lineEnd(state));
+              return;
+            case 'word-left':
+              edit(wordLeft(state));
+              return;
+            case 'word-right':
+              edit(wordRight(state));
+              return;
+          }
+          return;
+        case 'ctrl':
+          switch (key.key) {
+            case 'a':
+              edit(lineStart(state));
+              return;
+            case 'e':
+              edit(lineEnd(state));
+              return;
+            case 'u':
+              edit(deleteToLineStart(state));
+              return;
+            case 'k':
+              edit(deleteToLineEnd(state));
+              return;
+            case 'c':
+              if (busyRef.current) cancel();
+              else if (state.text !== '') edit(EMPTY_EDITOR);
+              else exit();
+              return;
+            case 'd':
+              if (state.text === '' && !busyRef.current) exit();
+              else edit(deleteForward(state));
+              return;
+            default:
+              return;
+          }
+        case 'unknown':
+          return;
       }
-      if (text === '/help') {
-        push('info', HELP);
-        return;
-      }
-      if (text === '/clear') {
-        agent.conversation.clear();
-        push('info', '대화 기록을 초기화했습니다.');
-        return;
-      }
-      if (text.startsWith('/')) {
-        push('error', `알 수 없는 명령입니다: ${text}`);
-        return;
-      }
-      push('user', text);
-      const controller = new AbortController();
-      active.controller = controller;
-      setBusy(true);
-      void agent.runTurn(text, controller.signal).finally(() => {
-        if (active.controller === controller) active.controller = null;
-        setBusy(false);
-      });
     },
-    [agent, active, busy, exit, push],
+    [cancel, commands, cycleMode, edit, exit, submit],
   );
+
+  useEffect(
+    () =>
+      keys.subscribe((batch) => {
+        for (const key of batch) handleKey(key);
+      }),
+    [keys, handleKey],
+  );
+
+  const suggestions = /^\/\S*$/.test(editor.text) ? commands.complete(editor.text.slice(1)) : [];
+  const sessionLabel = sessions ? (sessions.currentId ?? '새 대화(첫 응답 후 저장)') : '저장 안 함';
 
   return (
     <Box flexDirection="column">
       <Static items={lines}>{(line) => <LineView key={line.id} line={line} />}</Static>
       {busy && streaming !== '' ? <Text>{streaming}</Text> : null}
-      {busy ? (
-        <Text dimColor>… 응답 생성 중 (Esc 또는 Ctrl+C로 취소)</Text>
-      ) : (
-        <Box>
-          <Text color="green" bold>
-            {'› '}
-          </Text>
-          <TextInput
-            value={input}
-            onChange={setInput}
-            onSubmit={submit}
-            placeholder="메시지를 입력하세요"
-          />
-        </Box>
-      )}
+      {busy ? <Text dimColor>… 응답 생성 중 (Esc 또는 Ctrl+C로 취소)</Text> : null}
+      <EditorView state={editor} placeholder="메시지를 입력하세요 (/help)" dimmed={busy} />
+      {suggestions.length > 0 ? (
+        <Text dimColor>{suggestions.map((s) => `/${s}`).join('  ')}</Text>
+      ) : null}
+      <Text dimColor>
+        {`${MODE_LABEL[agent.mode].split(' ')[0]} · ${agent.model} · 세션 ${sessionLabel}`}
+      </Text>
     </Box>
   );
 }
