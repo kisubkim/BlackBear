@@ -26,19 +26,26 @@
 
 ## 2. 통제 현황표
 
-| 통제                                     | 목표 수준        | 현재 수준 | 테스트 | 비고                                  |
-| ---------------------------------------- | ---------------- | --------- | ------ | ------------------------------------- |
-| LLM 엔드포인트 허용 목록(모델 트래픽)    | L1 + (관리형) L3 | L1        | 있음   | 요청마다 재검사, 리다이렉트 거부      |
-| 정책 없음/무효 시 전체 거부              | L1               | L1        | 있음   |                                       |
-| 사용자 설정이 관리자 제한을 못 넓힘      | L1               | L1        | 있음   |                                       |
-| 셸 실행 금지                             | L1(도구 부재)    | L1        | 있음   | 실행 도구 자체가 없음                 |
-| 자식 프로세스 네트워크 제한(도구 트래픽) | L2               | L0        | 없음   | 셸 도구 도입 전 필수                  |
-| 민감 도구 승인                           | L1               | L0        | 없음   | Phase 3                               |
-| 민감 파일 읽기 차단                      | L1               | L0        | 없음   | `read_file`은 관리자 허용 시에만 활성 |
-| 로그 마스킹                              | L1               | L1        | 있음   |                                       |
-| 감사 이벤트                              | L1               | L1        | 일부   | 무결성(변조 방지) 없음                |
-| 관리자 정책 파일 보호                    | L3(OS ACL)       | 미검증    | 없음   | 설치 프로그램 필요                    |
-| 서명된 관리자 정책                       | L1               | L0        | 없음   | 향후 기업판                           |
+Phase 2 종료 시점(2026-10-23) 기준입니다.
+
+| 통제                                     | 목표 수준        | 현재 수준                           | 테스트                 | 비고                                                  |
+| ---------------------------------------- | ---------------- | ----------------------------------- | ---------------------- | ----------------------------------------------------- |
+| LLM 엔드포인트 허용 목록(모델 트래픽)    | L1 + (관리형) L3 | L1                                  | 있음                   | 요청마다 재검사, 리다이렉트 거부                      |
+| 정책 없음/무효 시 전체 거부              | L1               | L1                                  | 있음                   |                                                       |
+| 사용자 설정이 관리자 제한을 못 넓힘      | L1               | L1                                  | 있음(속성 테스트 포함) |                                                       |
+| v1 → v2 정책 변환이 넓어지지 않음        | L1               | L1                                  | 있음(속성 테스트)      | 모든 모델 최대 모드 ask                               |
+| 모델 허용 목록·모델 보안 프로필          | L1               | L1                                  | 있음                   | 프로필 없는 모델 사용 불가, `/model` 전환도 검사·감사 |
+| 에이전트 모드에 따른 도구 범주 제한      | L1               | L1                                  | 있음                   | 이 빌드는 Ask만 제공                                  |
+| 셸 실행 금지                             | L1(도구 부재)    | L1                                  | 있음                   | 실행 도구 자체가 없음, `shell.exec` 능력은 항상 거부  |
+| 자식 프로세스 네트워크 제한(도구 트래픽) | L2               | L0                                  | 없음                   | 정책 값은 `deny-all`만 허용, 셸 도구 도입 전 필수     |
+| 민감 도구 승인                           | L1               | L0                                  | 없음                   | Phase 3                                               |
+| 민감 파일 읽기 차단                      | L1               | L0                                  | 없음                   | `read_file`은 관리자 허용 시에만 활성                 |
+| 로그 마스킹                              | L1               | L1                                  | 있음                   |                                                       |
+| 세션 저장 관리자 비활성화·보존 기간      | L1               | L1                                  | 있음                   | 저장 거부·자동 삭제                                   |
+| 세션 DB 파일 보호                        | L3(OS 권한)      | POSIX 0700/0600, Windows 프로필 ACL | 일부                   | 평문 저장, 암호화 없음                                |
+| 감사 이벤트                              | L1               | L1                                  | 일부                   | 무결성(변조 방지) 없음                                |
+| 관리자 정책 파일 보호                    | L3(OS ACL)       | 미검증                              | 없음                   | 설치 프로그램 필요                                    |
+| 서명된 관리자 정책                       | L1               | L0                                  | 없음                   | 향후 기업판                                           |
 
 ## 3. 정책 모델
 
@@ -60,38 +67,69 @@
 - 결정은 결정적(deterministic)입니다. 입력 목록은 정규화·정렬 후 평가합니다.
 - 관리자 정책이 _존재하지만 무효_(스키마 위반, 서명 불일치, 만료)면 기본 거부로 동작하고 감사 이벤트를 남깁니다.
 
-### 3.2 정책 스키마 v2 (초안)
+### 3.2 정책 스키마 v2
+
+원칙: **집행하는 항목만 스키마에 둡니다.** 정책 파일에 적었는데 실제로는 지켜지지 않는 항목이 있으면 관리자가 보호받는다고 오해하기 때문입니다. 알 수 없는 키는 오류(=기본 거부)이므로, 미래 항목을 미리 적은 정책은 거부됩니다.
+
+구현된 v2 (Phase 2, `packages/policy/src/schema.ts`)
 
 ```jsonc
 {
   "schemaVersion": 2,
   "network": {
-    "model":  { "allow": [{ "url": "https://llm.corp.local/v1" }], "deny": ["*.openai.com"] , "requireTls": true },
-    "tools":  { "mode": "deny-all" | "allowlist", "allow": [{ "host": "registry.corp.local", "ports": [443] }] },
-    "telemetry": { "allow": [{ "url": "https://otel.corp.local:4318" }] }
+    "model": {
+      "allow": [{ "url": "https://llm.corp.local/v1" }],
+      "deny": ["openai.com"],
+      "requireTls": true,
+    },
+    "tools": { "mode": "deny-all" }, // 자식 프로세스: OS 어댑터 전까지 deny-all만
   },
   "modelProfiles": {
+    // 모델 허용 목록 겸 프로필
     "Qwen/Qwen2.5-Coder-32B-Instruct": {
-      "maxMode": "code", "tools": ["fs.read", "fs.write", "search", "git.read"],
-      "dataClasses": ["internal"], "allowSecretsInContext": false
+      "maxMode": "code",
+      "tools": ["current_time", "read_file"],
+      "maxIterations": 8,
     },
-    "*": { "maxMode": "ask", "tools": ["fs.read"] }
+    "*": { "maxMode": "ask", "tools": [] }, // 그 밖의 모든 모델(생략하면 목록 밖 모델 사용 불가)
   },
-  "tools": {
-    "approval": { "fs.write": "ask", "git.write": "ask", "shell.exec": "ask", "fs.read": "allow" },
-    "shell": { "enabled": false, "requireEnforcement": "L2" },
-    "mcp": { "servers": [] }
-  },
-  "files": {
-    "deny": ["**/.env*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/.ssh/**", "**/.aws/**",
-             "**/.git-credentials", "**/.npmrc", "**/kubeconfig*", "**/.kube/**"]
-  },
-  "logging": { "minRetentionDays": 7, "maxRetentionDays": 90, "allowOtlpExport": false },
-  "agent": { "maxIterations": 8 }
+  "tools": { "allowed": ["current_time"], "shell": "disabled", "untrusted": "disabled" },
+  "session": { "persistence": true, "maxRetentionDays": 30 },
+  "agent": { "maxIterations": 8 },
 }
 ```
 
-v1(Phase 1 구현)과의 호환: v1 파일은 v2로 변환해 읽되, v1에 없는 항목은 **가장 제한적인 값**으로 채웁니다.
+- 프로필의 `tools`는 전역 `tools.allowed`의 부분집합으로 잘리고, `maxIterations`는 전역 상한으로 잘립니다(벗어난 항목은 `notes`에 기록).
+- `maxMode`가 높아도 이 빌드에 구현되지 않은 모드는 쓸 수 없습니다(`IMPLEMENTED_MODES`).
+
+v1 호환: v1 파일은 v2로 변환합니다. 모델 목록이 없으면 `"*"` 프로필, 있으면 모델별 프로필을 만들고 모두 `maxMode: "ask"`로 둡니다. 변환 결과가 v1보다 넓어지지 않고, 엔드포인트·모델 허용은 v1과 같음을 시드 고정 속성 테스트(`packages/policy/test/v1-conversion.property.test.ts`)로 검증합니다. 이 테스트는 변환 코드에 결함을 일부러 넣었을 때 실패하는 것도 확인했습니다.
+
+이후 단계에서 추가할 항목(추가 시 해당 단계의 집행·테스트와 함께)
+
+```jsonc
+{
+  "network": {
+    "tools": { "mode": "allowlist", "allow": [{ "host": "registry.corp.local", "ports": [443] }] }, // Phase 5
+    "telemetry": { "allow": [{ "url": "https://otel.corp.local:4318" }] },
+  }, // Phase 6
+  "modelProfiles": { "<id>": { "dataClasses": ["internal"], "allowSecretsInContext": false } }, // Phase 3
+  "tools": {
+    "approval": { "fs.write": "ask", "git.write": "ask", "shell.exec": "ask" }, // Phase 3
+    "mcp": { "servers": [] },
+  }, // Phase 7
+  "files": {
+    "deny": [
+      "**/.env*",
+      "**/*.pem",
+      "**/id_rsa*",
+      "**/.ssh/**",
+      "**/.aws/**",
+      "**/.git-credentials",
+    ],
+  }, // Phase 3
+  "logging": { "maxRetentionDays": 90, "allowOtlpExport": false }, // Phase 6
+}
+```
 
 ### 3.3 모델 트래픽과 도구 트래픽의 분리
 

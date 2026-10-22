@@ -15,35 +15,41 @@
 
 요구된 14개 모듈과 패키지 배치입니다. 패키지는 npm workspaces(`packages/*`)이며, 모듈 수만큼 패키지를 만들지 않고 변경 이유가 같은 모듈을 묶습니다.
 
-| #   | 모듈                        | 패키지(목표)           | 핵심 인터페이스                     | Phase 1 현재 위치                               |
-| --- | --------------------------- | ---------------------- | ----------------------------------- | ----------------------------------------------- |
-| 1   | CLI 부트스트랩·명령 라우팅  | `cli`                  | `parseCli`, `main(argv, io, deps)`  | `cli/src/args.ts`, `main.ts`                    |
-| 2   | 터미널 UI·입력 편집기       | `tui`                  | `UiPort`(이벤트 구독, 승인 응답)    | `cli/src/tui/*`                                 |
-| 3   | 에이전트 코어·실행 루프     | `core`                 | `Agent.runTurn`, `AgentEvent`       | `core/src/agent.ts`                             |
-| 4   | 대화·컨텍스트 관리          | `core` (`context/`)    | `ContextManager`, `Conversation`    | `core/src/conversation.ts`                      |
-| 5   | LLM 프로바이더 추상화       | `providers`            | `LlmProvider`                       | `core/src/provider.ts`                          |
-| 6   | vLLM/OpenAI 호환 프로바이더 | `providers`            | `OpenAICompatibleProvider`          | `core/src/providers/*`                          |
-| 7   | 파일·셸·검색·Git 도구       | `tools`                | `Tool`, `ToolRegistry`              | `core/src/tools.ts`(읽기 도구 2개)              |
-| 8   | 권한·승인 엔진              | `policy` (`approval/`) | `ApprovalEngine`, `ApprovalPort`    | 없음                                            |
-| 9   | 보안 정책 엔진              | `policy`               | `resolvePolicy`, `evaluate*`        | `security/src/*`                                |
-| 10  | 네트워크 정책·집행 어댑터   | `sandbox`              | `EnforcementAdapter`                | 없음(앱 수준 검사만)                            |
-| 11  | 세션 영속화                 | `session`              | `SessionStore`                      | 없음                                            |
-| 12  | 로그·지표·분산 추적         | `telemetry`            | `Logger`, `Telemetry`, `AuditSink`  | `shared/src/logger.ts`, `security/src/audit.ts` |
-| 13  | 기업 정책 연동              | `policy` (`sources/`)  | `PolicySource`(파일/서명 파일/원격) | `security/src/loader.ts`(파일만)                |
-| 14  | 진단·문제 해결              | `cli` (`diagnostics/`) | `DiagnosticCheck`                   | `cli/src/commands/doctor.ts`                    |
+| #   | 모듈                        | 패키지                 | 핵심 인터페이스                                    | 상태(Phase 2 종료 시점)                    |
+| --- | --------------------------- | ---------------------- | -------------------------------------------------- | ------------------------------------------ |
+| 1   | CLI 부트스트랩·명령 라우팅  | `cli`                  | `parseCli`, `main(argv, io, deps)`                 | 구현                                       |
+| 2   | 터미널 UI·입력 편집기       | `tui`                  | `App`, `KeySource`, `SessionPort`, `ModelPort`     | 구현(여러 줄 편집기, 키 파서, 슬래시 명령) |
+| 3   | 에이전트 코어·실행 루프     | `core`                 | `Agent.runTurn`, `AgentEvent`                      | 구현(모델·모드 전환 포함)                  |
+| 4   | 대화·컨텍스트 관리          | `core` (`context/`)    | `ContextManager`, `Conversation`, `TokenEstimator` | 구현(토큰 예산, 요약 압축은 미구현)        |
+| 5   | LLM 프로바이더 추상화       | `providers`            | `LlmProvider`                                      | 구현                                       |
+| 6   | vLLM/OpenAI 호환 프로바이더 | `providers`            | `OpenAICompatibleProvider`                         | 구현                                       |
+| 7   | 파일·셸·검색·Git 도구       | `tools`                | `Tool`, `ToolRegistry`                             | 읽기 도구 2개(Phase 3에서 확장)            |
+| 8   | 권한·승인 엔진              | `policy` (`approval/`) | `ApprovalEngine`, `ApprovalPort`                   | 없음(Phase 3)                              |
+| 9   | 보안 정책 엔진              | `policy`               | `resolvePolicy`, `evaluate*`, `modelProfileFor`    | 구현(스키마 v2, 모델 프로필, 모드)         |
+| 10  | 네트워크 정책·집행 어댑터   | `sandbox`              | `EnforcementAdapter`                               | 없음(앱 수준 검사만, Phase 5)              |
+| 11  | 세션 영속화                 | `session`              | `SessionStore`                                     | 구현(node:sqlite)                          |
+| 12  | 로그·지표·분산 추적         | `telemetry`            | `Logger` (향후 `Telemetry`)                        | 로그 구현, OTel은 Phase 6                  |
+| 13  | 기업 정책 연동              | `policy` (`sources/`)  | `PolicySource`(파일/서명 파일/원격)                | 파일 로더만(Phase 7)                       |
+| 14  | 진단·문제 해결              | `cli`                  | `doctor`                                           | 구현                                       |
 
-### 2.1 패키지 의존 방향 (목표)
+### 2.1 패키지 의존 방향
+
+아래 계층에서 위 계층으로만 의존합니다(왼쪽이 아래). `eslint.config.js`의 `LAYERS`가 강제하며,
+위반은 `tools/compliance/test/lint-rules.test.ts`로 검증합니다.
 
 ```
-cli ─► tui ─► core ─► providers ─► policy ─► telemetry ─► shared
-  │            │  └─► tools ─────► sandbox ─┘
-  │            └─► session
-  └─► (모든 패키지를 조립하는 유일한 곳)
+shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄ tui ◄ cli
+                       ▲         │                  │
+                       └── 금지 ─┘    session은 providers·shared만 사용
 ```
+
+- `providers`는 `policy`를 import하지 않습니다. 엔드포인트 검사는 `guard` 함수로 주입받습니다.
+- `session`은 저장만 담당합니다. 보존 기간·저장 여부는 호출자(`cli`)가 정책에서 읽어 넘깁니다.
+- `sandbox`(Phase 5)는 `tools` 아래 계층으로 추가합니다.
 
 규칙
 
-- `core`는 `tui`, `cli`, `ink`, `react`에 의존하지 않습니다(ESLint `no-restricted-imports`로 강제 예정).
+- `core`는 `tui`, `cli`, `ink`, `react`에 의존하지 않습니다(ESLint `no-restricted-imports`로 강제).
 - `policy`는 네트워크·파일 I/O를 하지 않는 순수 함수 중심(로더만 파일 읽기).
 - `sandbox`만 OS별 코드를 가집니다. OS 분기는 어댑터 선택 한 곳에서만 합니다.
 - 조립(composition root)은 `cli`에서만 합니다. 다른 패키지는 생성자 주입으로 의존성을 받습니다.
@@ -110,27 +116,33 @@ cli ─► tui ─► core ─► providers ─► policy ─► telemetry ─�
 ## 5. 대화·컨텍스트 관리
 
 - `Conversation`: 메시지 기록(시스템 프롬프트 분리). 반복 단위 체크포인트·롤백.
-- `ContextManager`: 토큰 예산 안에서 요청 메시지 구성.
-  - Phase 1: 문자 수 근사, 사용자 메시지 경계 단위로 앞에서 잘라냄.
-  - Phase 2: 서버 토크나이저 사용 가능 시 `/tokenize`(vLLM) 활용, 불가 시 근사. 오래된 교환은 모델 요약으로 압축(요약 요청도 같은 정책 적용).
+- `ContextManager`: 예산 안에서 요청 메시지 구성. 사용자 메시지 경계 단위로 앞에서부터 잘라내므로 도구 호출과 결과가 분리되지 않습니다.
+  - `provider.contextTokens`가 있으면 토큰 예산: 창 크기 − 출력 예약(`maxTokens` 또는 창의 1/4, 최대 1024) − 도구 정의.
+  - 토큰 수는 근사(한글·CJK 1자=1토큰, 그 외 3.5자=1토큰 + 메시지당 4)로 시작해, 서버가 응답에 담아 보내는 `usage.prompt_tokens`로 보정 비율을 갱신합니다(평활화, 0.5~3배로 제한).
+  - vLLM `/tokenize`는 쓰지 않습니다: 서버 루트 경로라 `/v1` 허용 목록 밖이고, 턴마다 요청이 하나 더 늘어납니다.
+  - `contextTokens`가 없으면 문자 예산(`agent.maxContextChars`).
+  - 잘라냈으면 `context_trimmed` 이벤트로 화면에 알립니다(턴당 1회).
+  - 오래된 교환의 요약 압축은 미구현입니다(요약 요청도 같은 정책을 적용해야 하므로 Phase 3 이후 검토).
 - 파일 내용을 컨텍스트에 넣기 전 민감 파일 검사·비밀값 검출(§SECURITY 5).
 
 ## 6. 세션 영속화
 
-- 저장소: SQLite. 1안 `node:sqlite`(Node 내장, 네이티브 빌드 불필요), 2안 `better-sqlite3`(MIT, 네이티브 애드온). `SessionStore` 인터페이스 뒤에 숨겨 교체 가능하게 합니다. 근거는 ADR 0001.
-- 위치: `~/.blackbear/sessions.db` (권한 0600 / Windows는 사용자 프로필 ACL).
-- 스키마(초안):
+- 저장소: `node:sqlite`(Node 내장, 네이티브 빌드 불필요). `SessionStore` 클래스 뒤에 있어 `better-sqlite3`로 교체할 수 있습니다. 근거는 ADR 0001. 실험 기능 경고는 실행 진입점(`cli/src/warnings.ts`)에서 해당 경고만 걸러냅니다.
+- 위치: `~/.blackbear/sessions/sessions.db`. 전용 폴더를 POSIX에서 0700, DB·WAL 파일을 0600으로 제한합니다. Windows는 사용자 프로필 ACL을 따릅니다.
+- 스키마 버전은 `PRAGMA user_version`으로 관리합니다(현재 1). 더 새로운 버전의 DB를 열면 거부합니다.
 
 ```sql
-CREATE TABLE sessions (id TEXT PRIMARY KEY, created_at INTEGER, updated_at INTEGER,
-  cwd_hash TEXT, title TEXT, model TEXT, mode TEXT, schema_version INTEGER);
-CREATE TABLE messages (session_id TEXT, seq INTEGER, role TEXT, content TEXT,
-  tool_calls TEXT, created_at INTEGER, PRIMARY KEY (session_id, seq));
-CREATE TABLE approvals (session_id TEXT, seq INTEGER, tool TEXT, decision TEXT, scope TEXT, created_at INTEGER);
+CREATE TABLE sessions (id TEXT PRIMARY KEY, title TEXT, created_at INTEGER, updated_at INTEGER,
+  model TEXT, mode TEXT, cwd_hash TEXT, cwd_label TEXT);
+CREATE TABLE messages (session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE, seq INTEGER,
+  role TEXT, content TEXT, tool_calls TEXT, tool_call_id TEXT, name TEXT, created_at INTEGER,
+  PRIMARY KEY (session_id, seq));
 ```
 
-- 세션 DB에는 **대화 내용이 들어갑니다**(복원을 위해 필요). 로그·텔레메트리와 달리 로컬 사용자 데이터로 취급하고, 보존 기간(`session.retentionDays`)·삭제 명령·관리자 비활성화 옵션을 둡니다. 저장 시 암호화(DPAPI/libsecret)는 P2.
-- `cwd`는 원문 대신 해시 + 표시용 basename을 저장합니다.
+- 승인 기록 테이블은 승인 엔진(Phase 3)과 함께 추가합니다.
+- 저장 시점: 턴 종료마다 `SessionRecorder.save()`(cli). 실패한 반복은 턴 안에서 롤백되므로 직전 저장 이후 기록은 덧붙기만 합니다. 그래서 새 메시지만 추가(append)합니다. 세션 행은 첫 저장 때 만들어 빈 세션이 남지 않습니다.
+- 세션 DB에는 **대화 내용이 들어갑니다**(복원을 위해 필요). 로그·텔레메트리와 달리 로컬 사용자 데이터로 취급하고, 보존 기간(`session.retentionDays`, 관리자 상한)·삭제 명령·관리자 비활성화(`session.persistence`)·`--ephemeral`을 둡니다. 파일 암호화(DPAPI/libsecret)는 P2.
+- `cwd`는 원문 대신 SHA-256 해시 앞 32자리와 표시용 폴더 이름을 저장합니다.
 
 ## 7. 관측성
 
@@ -157,7 +169,14 @@ CREATE TABLE approvals (session_id TEXT, seq INTEGER, tool TEXT, decision TEXT, 
 | Windows               | 조건부       | Windows Terminal 양호. 레거시 conhost는 ANSI·raw mode 제약                                           |
 | 키 조합               | 터미널 한계  | Shift+Enter/Ctrl+Enter는 다수 터미널에서 Enter와 구분 불가 → 줄바꿈 키 설계 필요                     |
 
-결론: **Ink를 유지**하고, 입력 편집기·키 입력 파서(bracketed paste 포함)를 자체 구현합니다. UI는 `UiPort` 뒤에 두어 렌더러 교체 비용을 제한합니다.
+결론: **Ink를 유지**하고, 입력 편집기·키 입력 파서(bracketed paste 포함)를 자체 구현합니다(Phase 2에서 구현).
+
+구현 방식(Phase 2)
+
+- **키 입력은 Ink를 거치지 않습니다.** Ink에는 더미 stdin을 넘기고, `createTerminalKeySource`가 raw mode로 stdin을 직접 읽어 `KeyParser`로 해석합니다. Ink의 `useInput`은 Alt+Enter, bracketed paste, Windows Home/End 변형을 구분하지 못하기 때문입니다.
+- `KeyParser`는 순수·상태 보존 파서입니다. 청크로 나뉘어 들어온 이스케이프 시퀀스와 붙여넣기를 처리하고, bracketed paste를 지원하지 않는 터미널에서는 줄바꿈을 포함한 한 청크를 붙여넣기로 간주합니다.
+- 편집기 모델(`editor.ts`)은 불변 순수 함수입니다. 커서는 코드 포인트 단위이고 상하 이동은 표시 폭(한글 2칸) 기준이라 터미널 없이 테스트됩니다.
+- 슬래시 명령은 `CommandRegistry`(데이터 + 핸들러)로 정의합니다. 세션·모델 조작은 `SessionPort`·`ModelPort`로 주입되어 `tui`가 `cli`를 모릅니다.
 
 대안(필요 시 재검토): `log-update`/`ansi-escapes` 기반 자체 렌더러(MIT, 제어력 높음·작업량 큼), `terminal-kit`(MIT, 무거움), `blessed` 계열(MIT, 유지보수 정체·전체 화면 지향), OpenTUI(MIT, 네이티브 코어·Node/Windows 성숙도 미검증). 재평가 기준은 [ADR 0001](ADR/0001-technology-stack.md).
 
@@ -170,7 +189,10 @@ CREATE TABLE approvals (session_id TEXT, seq INTEGER, tool TEXT, decision TEXT, 
 [동적]   입력 편집기(여러 줄) · 슬래시 명령 자동완성
 ```
 
-단축키(초안): Enter 전송 · Ctrl+J 또는 Alt+Enter 줄바꿈 · Esc 응답 취소 · Ctrl+C 취소/종료 · Shift+Tab 모드 순환 · ↑/↓ 입력 기록 · Ctrl+O 도구 상세 펼치기.
+단축키(구현): Enter 전송 · Alt+Enter / Ctrl+J / 줄 끝 `\` 줄바꿈 · ↑/↓ 줄 이동 후 입력 기록 · Home/End, Ctrl+A/E · Ctrl+←/→ 단어 이동 · Ctrl+U/K/W 지우기 · Tab 명령 자동 완성 · Shift+Tab 모드 순환 · Esc 응답 취소/입력 지우기 · Ctrl+C 취소 → 지우기 → 종료.
+예정: Ctrl+O 도구 상세 펼치기(Phase 3, 도구 출력이 생길 때).
+
+슬래시 명령(구현): `/help` `/new`(`/clear`) `/model` `/mode` `/sessions` `/resume` `/exit`(`/quit`).
 
 ## 9. 오류 처리
 
@@ -179,39 +201,38 @@ CREATE TABLE approvals (session_id TEXT, seq INTEGER, tool TEXT, decision TEXT, 
 - 외부 시스템 문구(서버 오류 메시지)는 마스킹·길이 제한 후 `hint`로만 전달하고 로그에 쓰지 않습니다.
 - 종료 코드: 0 성공, 1 실행 오류, 2 사용법, 3 설정·정책 거부, 130 취소.
 
-## 10. 현재 구현(Phase 1 프로토타입)과 목표 설계의 차이
+## 10. 현재 구현과 목표 설계의 차이
 
-Phase 1 코드는 이 문서보다 먼저 작성되었습니다(경위는 [DEVELOPMENT_HISTORY](DEVELOPMENT_HISTORY.md)). 유지할 부분과 고칠 부분은 다음과 같습니다.
+Phase 1 코드는 이 문서보다 먼저 작성되었습니다(경위는 [DEVELOPMENT_HISTORY](DEVELOPMENT_HISTORY.md)).
+Phase 1.5와 Phase 2에서 대부분을 맞췄고, 남은 차이는 다음과 같습니다.
 
-| 영역                      | 현재                                                                              | 목표                                                              | 조치 시점                            |
-| ------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------ |
-| 패키지 구성               | shared/security/core/cli 4개 + tools/compliance                                   | §2 구성 (재배치 계획은 §10.1)                                     | Phase 2 시작 시                      |
-| 코어-UI 분리              | **ESLint `no-restricted-imports`로 강제됨**(Phase 1.5)                            | -                                                                 | 완료                                 |
-| 정책 스키마               | v1: 엔드포인트·모델·도구·반복                                                     | v2: 모델 프로필, 도구/모델 트래픽 분리, MCP, 민감 파일, 승인 규칙 | Phase 2                              |
-| 승인 엔진                 | 없음(정책 허용/거부만)                                                            | allow/deny/ask + `ApprovalPort`                                   | Phase 3                              |
-| `read_file` 도구          | 작업 디렉터리 제한만, **민감 파일 차단 없음**                                     | 민감 파일 차단 목록 + 비밀값 검출                                 | Phase 3 전까지 관리자 허용 금지 권고 |
-| 네트워크 집행             | 앱 수준 검사만                                                                    | OS 어댑터 + 수준 표시                                             | Phase 5                              |
-| 관측                      | 자체 Logger(JSON Lines)                                                           | Logger 유지 + OTel 브리지, 보존 기간                              | Phase 6                              |
-| 관리자 정책 위치 보호     | 파일 존재만 확인                                                                  | 설치 프로그램이 ACL 설정, 신뢰 조건 검사(§SECURITY 3.4)           | Phase 7                              |
-| 입력 편집기               | `ink-text-input`(한 줄)                                                           | 자체 여러 줄 편집기                                               | Phase 2                              |
-| 단축 실행 파일            | 미등록(문서만)                                                                    | `bb` 충돌 검사 설치                                               | Phase 8                              |
-| 저작권 헤더·라이선스 검사 | **적용됨**(Phase 1.5): 헤더 린트 규칙, `npm run license:check`, `npm run notices` | -                                                                 | 완료                                 |
+| 영역                      | 현재                                                                | 목표                                                    | 조치 시점                            |
+| ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------ |
+| 패키지 구성               | **§2 구성으로 재배치 완료**(Phase 2)                                | -                                                       | 완료                                 |
+| 코어-UI 분리              | **ESLint로 강제**(Phase 1.5, Phase 2에서 계층 규칙으로 확장)        | -                                                       | 완료                                 |
+| 정책 스키마               | **v2**: 모델/도구 트래픽 분리, 모델 프로필, 세션 정책. v1 자동 변환 | 민감 파일, 승인 규칙, MCP, 텔레메트리 전송 항목 추가    | 각 기능 단계(3·6·7)                  |
+| 입력 편집기               | **자체 여러 줄 편집기**(Phase 2)                                    | -                                                       | 완료                                 |
+| 세션                      | **SQLite 저장·복원·보존 기간**(Phase 2), 평문 저장                  | 파일 암호화(DPAPI/libsecret)                            | P2                                   |
+| 컨텍스트                  | **토큰 예산 + 사용량 보정**(Phase 2)                                | 오래된 교환 요약 압축                                   | Phase 3 이후                         |
+| 에이전트 모드             | Ask만 사용 가능                                                     | Plan·Architect·Code(Phase 4), Debug(Phase 5)            | Phase 4·5                            |
+| 승인 엔진                 | 없음(정책 허용/거부만)                                              | allow/deny/ask + `ApprovalPort`                         | Phase 3                              |
+| `read_file` 도구          | 작업 디렉터리 제한만, **민감 파일 차단 없음**                       | 민감 파일 차단 목록 + 비밀값 검출                       | Phase 3 전까지 관리자 허용 금지 권고 |
+| 네트워크 집행             | 앱 수준 검사만                                                      | OS 어댑터 + 수준 표시                                   | Phase 5                              |
+| 관측                      | 자체 Logger(JSON Lines), 로그 보존 기간 없음                        | OTel 브리지, 로그 보존 기간·회전                        | Phase 6                              |
+| 관리자 정책 위치 보호     | 파일 존재만 확인                                                    | 설치 프로그램이 ACL 설정, 신뢰 조건 검사(§SECURITY 3.4) | Phase 7                              |
+| 단축 실행 파일            | 미등록(문서만)                                                      | `bb` 충돌 검사 설치                                     | Phase 8                              |
+| 저작권 헤더·라이선스 검사 | **적용됨**(Phase 1.5)                                               | -                                                       | 완료                                 |
 
-### 10.1 패키지 재배치 계획 (Phase 1.5에서 확정, Phase 2 시작 시 실행)
+### 10.1 패키지 재배치 (Phase 1.5에서 계획, Phase 2에서 완료)
 
-| 현재 위치                                            | 목표 패키지                                   | 비고                                                                                    |
-| ---------------------------------------------------- | --------------------------------------------- | --------------------------------------------------------------------------------------- |
-| `shared/src/{errors,ids,abort,redact}.ts`            | `shared`                                      | 그대로                                                                                  |
-| `shared/src/logger.ts`                               | `telemetry`                                   | OTel 브리지(Phase 6)와 함께 둠. `redact`는 shared에 남겨 telemetry가 사용               |
-| `security/src/*`                                     | `policy` (패키지 이름 변경)                   | 감사 이벤트 **타입**과 `recordAudit`은 policy, 기록 수단(`Logger.security`)은 telemetry |
-| `core/src/messages.ts`, `provider.ts`, `providers/*` | `providers`                                   | 메시지·도구 스펙 타입은 LLM 프로토콜 타입이므로 providers가 소유, core가 의존           |
-| `core/src/tools.ts`                                  | `tools`                                       | 승인 엔진 도입(Phase 3) 전 이동                                                         |
-| `core/src/{agent,events,conversation}.ts`            | `core` (`conversation` → `core/src/context/`) |                                                                                         |
-| `cli/src/tui/*`                                      | `tui`                                         | `cli`는 조립·명령만                                                                     |
-| (신규)                                               | `session`, `sandbox`                          | 해당 단계(Phase 2, 5)에서 생성. 빈 패키지를 미리 만들지 않음                            |
+| 이전 위치                                            | 현재 패키지         | 비고                                                                              |
+| ---------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------- |
+| `shared/src/logger.ts`                               | `telemetry`         | `redact`는 shared에 남아 telemetry가 사용                                         |
+| `security/src/*`                                     | `policy`            | 감사 이벤트 타입·`recordAudit`은 policy, 기록 수단(`Logger.security`)은 telemetry |
+| `core/src/messages.ts`, `provider.ts`, `providers/*` | `providers`         | 메시지·도구 스펙은 LLM 프로토콜 타입                                              |
+| `core/src/tools.ts`                                  | `tools`             |                                                                                   |
+| `core/src/conversation.ts`                           | `core/src/context/` | ContextManager·토큰 추정과 함께                                                   |
+| `cli/src/tui/App.tsx`                                | `tui`               | TUI 실행·조립 코드는 `cli/src/interactive.tsx`                                    |
+| (신규)                                               | `session`           | `sandbox`는 Phase 5에서 생성                                                      |
 
-실행 원칙
-
-- 한 번에 한 패키지씩 옮기고, 이동마다 `npm run validate`를 통과시킨 뒤 커밋합니다.
-- 내부 저장소이므로 호환용 재수출(re-export)은 두지 않고 import를 직접 고칩니다.
-- 이동과 동시에 `eslint.config.js`의 `BOUNDARIES` 표를 §2.1 목표 방향으로 갱신합니다.
+한 패키지씩 옮기고 이동마다 `npm run validate`를 통과시킨 뒤 커밋했습니다(커밋 `1977305`~`af5729c`). 호환용 재수출은 두지 않았습니다.

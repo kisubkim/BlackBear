@@ -6,6 +6,23 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-23 · Phase 2 대화 경험·세션
+
+- 수행: Claude Code (모델: Claude Opus 5.5), 사람의 지시("phase-1.5 병합 후 Phase 2 진행")
+- 사람의 결정: `phase-1.5`를 `main`에 병합. 그 밖의 설계 판단은 AI에 위임.
+- AI가 내린 주요 판단(검토 후 되돌릴 수 있음)
+  - 패키지 재배치를 계획(ARCHITECTURE §10.1)대로 6개 커밋으로 나눠 수행, 이동마다 검증.
+  - 정책 v2에는 집행되는 항목만 포함. v1은 자동 변환(모든 모델 최대 모드 ask).
+  - 토큰 예산은 vLLM `/tokenize` 대신 근사 + 서버 사용량 보정(허용 목록 경로·추가 요청 문제).
+  - 키 입력은 Ink `useInput` 대신 원시 stdin 파서(Alt+Enter·bracketed paste·Windows 시퀀스 구분 목적).
+  - 세션 DB는 전용 폴더(POSIX 0700)에 두고 작업 폴더 경로는 해시로 저장. 세션 행은 첫 저장 시 생성.
+  - Plan·Architect·Code·Debug 모드는 해당 안전장치(승인·쓰기 도구·OS 격리) 전까지 비활성.
+- 산출: `telemetry`·`providers`·`tools`·`session`·`tui` 패키지, 정책 v2·모델 프로필·모드, ContextManager, SessionStore와 CLI 세션 명령, 여러 줄 편집기·키 파서·슬래시 명령, 수동 점검표.
+- 검증: `npm run validate` 통과(테스트 305개), Windows ConPTY 실제 프로세스 구동(여러 줄 입력·슬래시 명령·종료·`--continue` 복원).
+- 의존성 변경: `ink-text-input` 제거. 새 외부 의존성 없음(`node:sqlite`는 Node 내장).
+- 작업 중 발견·수정: 파일 편집 도구가 유니코드 이스케이프를 실제 문자로 바꿔 저장한 사례 2건(정규식) 수정, WAL 보조 파일 권한 문제를 전용 폴더 방식으로 해결.
+- 남은 일: 수동 점검표(사람의 IME·창 크기·Linux 터미널), 실제 vLLM 서버 검증.
+
 ## 2026-10-23 · Phase 1.5 정합화·컴플라이언스 기반
 
 - 수행: Claude Code (모델: Claude Opus 5.5), 사람의 지시

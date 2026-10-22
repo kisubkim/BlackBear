@@ -42,20 +42,20 @@
 
 ### 4.1 현재 의존성 (2026-10-23 조사)
 
-런타임(프로덕션) 외부 의존성(설치된 것): 45개. MIT 42, ISC 1(`signal-exit`), `(MIT OR CC0-1.0)` 2(`type-fest`). 선택적 의존성 3개(`react-devtools-core`, `bufferutil`, `utf-8-validate`)는 설치되지 않음. GPL 계열 없음.
-개발 의존성 포함 전체: MIT 157, Apache-2.0 14, ISC 8, BSD-2-Clause 6, BSD-3-Clause 2, `(MIT OR CC0-1.0)` 2, BlueOak-1.0.0 1(`minimatch`, 개발 도구 전용).
+런타임(프로덕션) 외부 의존성: 43개(Phase 2에서 `ink-text-input` 제거 후, `npm run notices` 기준). 금지·불명 라이선스 0건. 선택적 의존성(`react-devtools-core` 등)은 설치되지 않음. GPL 계열 없음.
+개발 의존성 포함 전체: 외부 188개 - 허용 179, 검토 완료 9(ISC·BlueOak-1.0.0 등), 검토 필요·불명·금지 0 (`npm run license:check`, 2026-10-23).
 
-| 직접 의존성                                       | 용도                                | 라이선스   |
-| ------------------------------------------------- | ----------------------------------- | ---------- |
-| `ink`                                             | TUI 렌더러                          | MIT        |
-| `react`                                           | Ink 컴포넌트 모델                   | MIT        |
-| `ink-text-input`                                  | 입력(임시, 자체 편집기로 교체 예정) | MIT        |
-| `zod`                                             | 설정·정책 검증                      | MIT        |
-| `typescript` (dev)                                | 컴파일러                            | Apache-2.0 |
-| `vitest` (dev)                                    | 테스트                              | MIT        |
-| `eslint`, `@eslint/js`, `typescript-eslint` (dev) | 린트                                | MIT        |
-| `prettier` (dev)                                  | 포맷                                | MIT        |
-| `ink-testing-library` (dev)                       | TUI 테스트                          | MIT        |
+| 직접 의존성                                       | 용도                                 | 라이선스           |
+| ------------------------------------------------- | ------------------------------------ | ------------------ |
+| `ink`                                             | TUI 렌더러                           | MIT                |
+| `react`                                           | Ink 컴포넌트 모델                    | MIT                |
+| `node:sqlite` (Node 내장)                         | 세션 저장(Phase 2), 외부 의존성 아님 | (Node.js 라이선스) |
+| `zod`                                             | 설정·정책 검증                       | MIT                |
+| `typescript` (dev)                                | 컴파일러                             | Apache-2.0         |
+| `vitest` (dev)                                    | 테스트                               | MIT                |
+| `eslint`, `@eslint/js`, `typescript-eslint` (dev) | 린트                                 | MIT                |
+| `prettier` (dev)                                  | 포맷                                 | MIT                |
+| `ink-testing-library` (dev)                       | TUI 테스트                           | MIT                |
 
 ## 5. SBOM과 자동 검사
 
