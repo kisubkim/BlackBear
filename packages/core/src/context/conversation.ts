@@ -3,12 +3,24 @@
 
 import type { ChatMessage } from '@blackbear/providers';
 
-function sizeOf(message: ChatMessage): number {
+/** Size of one message in some unit (characters, estimated tokens, ...). */
+export type MessageMeasure = (message: ChatMessage) => number;
+
+export const charSize: MessageMeasure = (message) => {
   let size = message.content.length;
   if (message.role === 'assistant' && message.toolCalls) {
     for (const call of message.toolCalls) size += call.name.length + call.arguments.length;
   }
   return size;
+};
+
+export interface ContextWindow {
+  /** System prompt (if any) followed by the kept history. */
+  messages: ChatMessage[];
+  /** History messages left out because they did not fit. */
+  droppedMessages: number;
+  /** Total size of `messages` in the measure's unit. */
+  size: number;
 }
 
 /**
@@ -19,6 +31,10 @@ export class Conversation {
   private readonly history: ChatMessage[] = [];
 
   constructor(private readonly systemPrompt?: string) {}
+
+  get system(): string | undefined {
+    return this.systemPrompt;
+  }
 
   get messages(): readonly ChatMessage[] {
     return this.history;
@@ -32,6 +48,12 @@ export class Conversation {
     this.history.push(message);
   }
 
+  /** Replaces the history, e.g. when a saved session is restored. */
+  replace(messages: readonly ChatMessage[]): void {
+    this.history.length = 0;
+    this.history.push(...messages);
+  }
+
   /** Drops everything after `length` (used to roll back a failed iteration). */
   truncate(length: number): void {
     this.history.length = Math.min(length, this.history.length);
@@ -42,15 +64,16 @@ export class Conversation {
   }
 
   /**
-   * Messages to send, trimmed to roughly `maxChars`. Trimming cuts only at
-   * user-message boundaries so assistant tool calls are never separated from
-   * their tool results; the latest user turn is always kept.
+   * Messages to send, trimmed to `budget` (in `measure` units). Trimming cuts
+   * only at user-message boundaries so assistant tool calls are never separated
+   * from their tool results; the latest user turn is always kept.
    */
-  contextWindow(maxChars: number): ChatMessage[] {
+  window(budget: number, measure: MessageMeasure = charSize): ContextWindow {
     const system: ChatMessage[] = this.systemPrompt
       ? [{ role: 'system', content: this.systemPrompt }]
       : [];
-    const budget = maxChars - (this.systemPrompt?.length ?? 0);
+    const systemSize = system.reduce((sum, m) => sum + measure(m), 0);
+    const available = budget - systemSize;
 
     // Walk backwards one exchange (a user message and everything after it) at a time.
     let from = this.history.length;
@@ -58,14 +81,18 @@ export class Conversation {
     let pending = 0;
     for (let i = this.history.length - 1; i >= 0; i--) {
       const message = this.history[i] as ChatMessage;
-      pending += sizeOf(message);
+      pending += measure(message);
       if (message.role !== 'user') continue;
       const keepsAtLeastOne = from < this.history.length;
-      if (keepsAtLeastOne && used + pending > budget) break;
+      if (keepsAtLeastOne && used + pending > available) break;
       used += pending;
       pending = 0;
       from = i;
     }
-    return [...system, ...this.history.slice(from)];
+    return {
+      messages: [...system, ...this.history.slice(from)],
+      droppedMessages: from,
+      size: systemSize + used,
+    };
   }
 }

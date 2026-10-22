@@ -23,6 +23,9 @@ export async function ask(
   events.on('assistant_message', (e) => {
     if (e.text !== '' && !e.text.endsWith('\n')) io.stdout.write('\n');
   });
+  events.on('context_trimmed', (e) =>
+    io.stderr.write(`[컨텍스트] 오래된 메시지 ${e.droppedMessages}개 제외\n`),
+  );
   events.on('tool_call', (e) => io.stderr.write(`[도구] ${e.toolName} 실행\n`));
   events.on('tool_result', (e) =>
     io.stderr.write(`[도구] ${e.toolName} ${e.ok ? '완료' : '실패'} (${e.summary})\n`),

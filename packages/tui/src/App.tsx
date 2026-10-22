@@ -95,6 +95,12 @@ export function App({ agent, events, title, subtitle, active, flushMs = 40 }: Ap
           `⛔ ${e.toolName} 거부됨: ${e.reason === 'unknown_tool' ? '알 수 없는 도구' : TOOL_REASON_TEXT[e.reason]}`,
         ),
       ),
+      events.on('context_trimmed', (e) =>
+        push(
+          'info',
+          `  오래된 메시지 ${e.droppedMessages}개를 이번 요청의 컨텍스트에서 제외했습니다 (약 ${e.estimatedTokens} 토큰)`,
+        ),
+      ),
       events.on('error', (e) => push('error', `[${e.code}] ${e.message}`)),
       events.on('turn_end', (e) => {
         // A cancelled/failed stream never produced assistant_message: keep what was shown.

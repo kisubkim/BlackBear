@@ -50,6 +50,7 @@ function harness(
     turnTimeoutMs?: number;
     policy?: EffectivePolicy;
     chunkDelayMs?: number;
+    contextTokens?: number;
   } = {},
 ): Harness {
   const provider =
@@ -72,6 +73,7 @@ function harness(
     maxIterations: options.maxIterations ?? 8,
     turnTimeoutMs: options.turnTimeoutMs ?? 5_000,
     maxContextChars: 100_000,
+    contextTokens: options.contextTokens,
     workspaceRoot: process.cwd(),
   });
   return { agent, events, sink, provider };
@@ -248,6 +250,17 @@ describe('Agent loop', () => {
       code: ErrorCode.ProviderServerError,
     });
     expect(agent.conversation.messages.at(-1)).toEqual({ role: 'assistant', content: 'partial ' });
+  });
+
+  it('trims old history to the token budget and reports it once per turn', async () => {
+    const { agent, events, provider } = harness({ contextTokens: 600 });
+    for (let i = 0; i < 6; i++) await agent.runTurn(`질문 ${i} ${'가'.repeat(120)}`);
+    const trims = events.filter((e) => e.type === 'context_trimmed');
+    expect(trims.length).toBeGreaterThan(0);
+    expect(trims.length).toBeLessThanOrEqual(6);
+    const last = (provider as MockProvider).requests.at(-1);
+    expect(last?.messages.length).toBeLessThan(agent.conversation.length);
+    expect(last?.messages.at(-1)).toMatchObject({ role: 'user' });
   });
 
   it('never writes prompt or answer text to the log', async () => {

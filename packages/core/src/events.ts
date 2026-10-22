@@ -28,6 +28,13 @@ export type AgentEvent =
       toolName: string;
       reason: ToolDenyReason | 'unknown_tool';
     }
+  | {
+      type: 'context_trimmed';
+      opId: string;
+      /** Oldest history messages left out of this request. */
+      droppedMessages: number;
+      estimatedTokens: number;
+    }
   | { type: 'error'; opId: string; code: ErrorCode; message: string }
   | {
       type: 'turn_end';

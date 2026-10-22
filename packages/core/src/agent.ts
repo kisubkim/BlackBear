@@ -17,6 +17,7 @@ import {
   recordAudit,
 } from '@blackbear/policy';
 import type { AgentMode, EffectivePolicy, ModelProfile, ToolContextScope } from '@blackbear/policy';
+import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, TurnStatus } from './events.js';
 import type { LlmProvider, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
@@ -35,7 +36,10 @@ export interface AgentOptions {
   maxIterations: number;
   /** Wall-clock limit for a whole turn, including tool calls. */
   turnTimeoutMs: number;
+  /** Character budget used when the server context window is unknown. */
   maxContextChars: number;
+  /** Server context window in tokens; enables token budgeting. */
+  contextTokens?: number | undefined;
   workspaceRoot: string;
   temperature?: number | undefined;
   maxTokens?: number | undefined;
@@ -67,6 +71,7 @@ const CANCELLED_MARKER = '[사용자가 응답을 중단했습니다]';
  */
 export class Agent {
   private readonly logger: Logger;
+  readonly context: ContextManager;
   private currentModel: string;
   private requestedMode: AgentMode;
 
@@ -77,6 +82,11 @@ export class Agent {
     this.logger = options.logger ?? Logger.silent();
     this.currentModel = options.model;
     this.requestedMode = options.mode ?? 'ask';
+    this.context = new ContextManager({
+      maxChars: options.maxContextChars,
+      contextTokens: options.contextTokens,
+      reserveOutputTokens: options.maxTokens,
+    });
   }
 
   get model(): string {
@@ -128,7 +138,9 @@ export class Agent {
     const toolSpecs: ToolSpec[] = provider.supportsTools
       ? this.options.tools.allowedSpecs(policy, scope)
       : [];
+    const toolTokens = estimateToolSpecTokens(toolSpecs);
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
+    let trimmedReported = false;
     let iterations = 0;
     let text = '';
 
@@ -178,9 +190,19 @@ export class Agent {
         text = '';
         const calls: ToolCall[] = [];
         try {
+          const ctx = this.context.build(this.conversation, toolTokens);
+          if (ctx.droppedMessages > 0 && !trimmedReported) {
+            trimmedReported = true;
+            events.emit({
+              type: 'context_trimmed',
+              opId,
+              droppedMessages: ctx.droppedMessages,
+              estimatedTokens: ctx.estimatedTokens,
+            });
+          }
           const request = {
             model,
-            messages: this.conversation.contextWindow(this.options.maxContextChars),
+            messages: ctx.messages,
             tools: toolSpecs,
             ...(this.options.temperature === undefined
               ? {}
@@ -196,6 +218,7 @@ export class Agent {
             } else if (chunk.usage) {
               usage.promptTokens += chunk.usage.promptTokens;
               usage.completionTokens += chunk.usage.completionTokens;
+              this.context.observe(ctx, chunk.usage.promptTokens);
             }
           }
           this.conversation.append(

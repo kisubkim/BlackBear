@@ -43,7 +43,7 @@ describe('EventDispatcher', () => {
   });
 });
 
-describe('Conversation.contextWindow', () => {
+describe('Conversation.window', () => {
   it('keeps the system prompt and trims whole exchanges from the front', () => {
     const c = new Conversation('SYS');
     c.append({ role: 'user', content: 'a'.repeat(50) });
@@ -55,9 +55,9 @@ describe('Conversation.contextWindow', () => {
     c.append({ role: 'tool', toolCallId: '1', name: 't', content: 'c'.repeat(50) });
     c.append({ role: 'user', content: 'd'.repeat(10) });
     c.append({ role: 'assistant', content: 'e'.repeat(10) });
-    const window = c.contextWindow(100);
+    const window = c.window(100).messages;
     expect(window.map((m) => m.role)).toEqual(['system', 'user', 'assistant']);
-    expect(c.contextWindow(10_000).map((m) => m.role)).toEqual([
+    expect(c.window(10_000).messages.map((m) => m.role)).toEqual([
       'system',
       'user',
       'assistant',
@@ -70,6 +70,6 @@ describe('Conversation.contextWindow', () => {
   it('always keeps the latest exchange even if it exceeds the budget', () => {
     const c = new Conversation();
     c.append({ role: 'user', content: 'x'.repeat(500) });
-    expect(c.contextWindow(10)).toHaveLength(1);
+    expect(c.window(10).messages).toHaveLength(1);
   });
 });

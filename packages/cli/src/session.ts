@@ -32,6 +32,7 @@ export function createSession(runtime: Runtime, setup: ProviderSetup): Session {
     maxIterations: config.agent.maxIterations,
     turnTimeoutMs: config.agent.turnTimeoutMs,
     maxContextChars: config.agent.maxContextChars,
+    contextTokens: config.provider.contextTokens,
     workspaceRoot: runtime.io.cwd,
     temperature: config.provider.temperature,
     maxTokens: config.provider.maxTokens,
