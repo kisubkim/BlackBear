@@ -11,7 +11,7 @@ import {
 import { Logger } from '@blackbear/telemetry';
 import { HARD_MAX_ITERATIONS, recordAudit } from '@blackbear/policy';
 import type { EffectivePolicy } from '@blackbear/policy';
-import type { Conversation } from './conversation.js';
+import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, TurnStatus } from './events.js';
 import type { LlmProvider, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
 import type { ToolRegistry } from '@blackbear/tools';
