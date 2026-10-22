@@ -12,6 +12,7 @@
     "packages/cli",
     "packages/telemetry",
     "packages/providers",
+    "packages/tools",
     "tools/compliance"
   ],
   "engines": {

@@ -3,5 +3,4 @@
 
 export * from './events.js';
 export * from './conversation.js';
-export * from './tools.js';
 export * from './agent.js';

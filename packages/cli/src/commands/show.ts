@@ -1,10 +1,10 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { ToolRegistry, builtinTools } from '@blackbear/core';
 import { TOOL_REASON_TEXT, formatEndpoint } from '@blackbear/policy';
 import { ExitCode } from '../io.js';
 import type { Runtime } from '../runtime.js';
+import { ToolRegistry, builtinTools } from '@blackbear/tools';
 
 const STATUS_TEXT = { loaded: '로드됨', absent: '없음', invalid: '유효하지 않음' } as const;
 

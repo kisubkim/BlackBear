@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { Agent, Conversation, EventDispatcher, ToolRegistry, builtinTools } from '@blackbear/core';
+import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
 import type { ProviderSetup, Runtime } from './runtime.js';
+import { ToolRegistry, builtinTools } from '@blackbear/tools';
 
 export const DEFAULT_SYSTEM_PROMPT =
   '당신은 Blackbear, 사내 개발자를 돕는 터미널 코딩 어시스턴트입니다. 간결하고 정확하게 답하세요. ' +

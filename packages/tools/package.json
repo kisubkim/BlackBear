@@ -1,0 +1,27 @@
+{
+  "name": "@blackbear/tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Blackbear 에이전트 도구(파일·검색·Git·실행)와 도구 레지스트리",
+  "license": "UNLICENSED",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "dependencies": {
+    "@blackbear/policy": "0.1.0",
+    "@blackbear/providers": "0.1.0",
+    "@blackbear/shared": "0.1.0"
+  }
+}

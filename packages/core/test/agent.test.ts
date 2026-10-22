@@ -4,12 +4,14 @@
 import { describe, expect, it } from 'vitest';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { Logger, MemorySink } from '@blackbear/telemetry';
-import { Agent, Conversation, EventDispatcher, ToolRegistry, builtinTools } from '@blackbear/core';
-import type { AgentEvent, Tool } from '@blackbear/core';
+import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
+import type { AgentEvent } from '@blackbear/core';
 import type { EffectivePolicy } from '@blackbear/policy';
 import { policyFrom } from '../../policy/test/helpers.js';
 import { MockProvider } from '@blackbear/providers';
 import type { LlmProvider, MockTurn } from '@blackbear/providers';
+import { ToolRegistry, builtinTools } from '@blackbear/tools';
+import type { Tool } from '@blackbear/tools';
 
 const ADMIN = {
   schemaVersion: 1,

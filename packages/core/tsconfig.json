@@ -17,6 +17,9 @@
     },
     {
       "path": "../providers"
+    },
+    {
+      "path": "../tools"
     }
   ]
 }
