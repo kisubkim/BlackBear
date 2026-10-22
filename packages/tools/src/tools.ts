@@ -5,7 +5,14 @@ import { realpath, stat, open } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { evaluateToolPermission } from '@blackbear/policy';
-import type { EffectivePolicy, ToolCapability, ToolDecision, ToolTrust } from '@blackbear/policy';
+import type {
+  EffectivePolicy,
+  ToolCapability,
+  ToolCategory,
+  ToolContextScope,
+  ToolDecision,
+  ToolTrust,
+} from '@blackbear/policy';
 import type { ToolSpec } from '@blackbear/providers';
 
 export interface ToolContext {
@@ -18,6 +25,8 @@ export interface ToolContext {
 export interface Tool {
   spec: ToolSpec;
   trust: ToolTrust;
+  /** Effect class used by modes and (later) approvals. */
+  category: ToolCategory;
   capabilities: readonly ToolCapability[];
   /** Receives the parsed JSON arguments; must validate them itself. Returns text for the model. */
   execute(args: unknown, ctx: ToolContext): Promise<string>;
@@ -43,17 +52,23 @@ export class ToolRegistry {
     return [...this.tools.values()];
   }
 
-  check(tool: Tool, policy: EffectivePolicy): ToolDecision {
+  check(tool: Tool, policy: EffectivePolicy, scope: ToolContextScope): ToolDecision {
     return evaluateToolPermission(
-      { name: tool.spec.name, trust: tool.trust, capabilities: tool.capabilities },
+      {
+        name: tool.spec.name,
+        trust: tool.trust,
+        category: tool.category,
+        capabilities: tool.capabilities,
+      },
       policy,
+      scope,
     );
   }
 
-  /** Only tools the policy currently allows are advertised to the model. */
-  allowedSpecs(policy: EffectivePolicy): ToolSpec[] {
+  /** Only tools allowed for this model and mode are advertised to the model. */
+  allowedSpecs(policy: EffectivePolicy, scope: ToolContextScope): ToolSpec[] {
     return this.list()
-      .filter((tool) => this.check(tool, policy).allowed)
+      .filter((tool) => this.check(tool, policy, scope).allowed)
       .map((tool) => tool.spec);
   }
 }
@@ -69,6 +84,7 @@ export const currentTimeTool: Tool = {
     parameters: { type: 'object', properties: {}, additionalProperties: false },
   },
   trust: 'builtin',
+  category: 'read',
   capabilities: ['time.read'],
   execute: () => {
     const now = new Date();
@@ -97,6 +113,7 @@ export const readFileTool: Tool = {
     },
   },
   trust: 'builtin',
+  category: 'read',
   capabilities: ['fs.read'],
   async execute(args, ctx) {
     const path = (args as { path?: unknown } | null)?.path;

@@ -3,23 +3,27 @@
 
 import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
-import { DEFAULT_MAX_ITERATIONS, HARD_MAX_ITERATIONS } from './schema.js';
+import { AGENT_MODES, IMPLEMENTED_MODES, modeRank } from './modes.js';
+import type { AgentMode } from './modes.js';
+import { DEFAULT_MAX_ITERATIONS, DEFAULT_RETENTION_DAYS, HARD_MAX_ITERATIONS } from './schema.js';
 import type { AdminPolicy, UserConfig } from './schema.js';
 
 /**
  * Policy precedence (highest first). Resolution is deterministic: inputs are
  * de-duplicated and sorted, so the order of entries in a file never matters.
  *
- * 1. Built-in locks  - shell execution and untrusted tools are disabled and
- *                      cannot be enabled by any file in Phase 1.
- * 2. Admin policy    - the ceiling. Within it, deny beats allow
- *                      (`deniedHosts` removes matching `allowedEndpoints`).
- *                      If the admin file is present but invalid, everything
- *                      falls back to the built-in baseline (fail closed).
- * 3. User config     - may only narrow: allowlist entries must lie inside an
- *                      admin entry, tools can only be disabled, limits can only
- *                      be lowered. Anything broader is dropped with a note.
- * 4. Built-in base   - default deny: no endpoints, no tools.
+ * 1. Built-in locks   - shell execution and untrusted tools are disabled and
+ *                       cannot be enabled by any file.
+ * 2. Admin policy     - the ceiling. Within it, deny beats allow. If the admin
+ *                       file is present but invalid, everything falls back to
+ *                       the built-in baseline (fail closed).
+ * 3. Model profile    - per-model ceiling inside the admin policy (mode, tools,
+ *                       iterations). A model without a profile is not usable.
+ * 4. Agent mode       - limits tool categories (see modes.ts).
+ * 5. User config      - may only narrow: allowlist entries must lie inside an
+ *                       admin entry, tools can only be disabled, limits can only
+ *                       be lowered. Anything broader is dropped with a note.
+ * 6. Built-in base    - default deny: no endpoints, no tools, no models.
  */
 
 export type SourceStatus = 'loaded' | 'absent' | 'invalid';
@@ -29,13 +33,17 @@ export interface PolicySource {
   path: string;
   /** True when the admin path came from the developer override env var. */
   override?: boolean;
+  /** Schema version of the loaded file (1 is converted to 2). */
+  schemaVersion?: 1 | 2;
 }
 
 export type PolicyNoteKind =
   | 'admin_invalid_fail_closed'
   | 'admin_absent_default_deny'
+  | 'admin_v1_converted'
   | 'admin_entry_invalid'
   | 'admin_entry_denied_host'
+  | 'profile_tool_not_allowed'
   | 'user_entry_invalid'
   | 'user_entry_outside_admin'
   | 'user_limit_capped';
@@ -45,13 +53,28 @@ export interface PolicyNote {
   detail: string;
 }
 
+export interface ModelProfile {
+  maxMode: AgentMode;
+  /** Tools this model may use; always a subset of `tools.allowed`. */
+  tools: readonly string[];
+  maxIterations: number;
+}
+
 export interface EffectivePolicy {
   sources: { admin: PolicySource; user: PolicySource };
+  /** Model traffic: Blackbear → LLM endpoints. */
   network: EndpointPolicy;
-  models: { allowed: readonly string[] | null };
+  /** Child-process traffic. Only "deny-all" exists until OS adapters land. */
+  toolNetwork: 'deny-all';
+  models: {
+    /** Explicitly profiled model IDs, or null when a "*" profile admits any model. */
+    allowed: readonly string[] | null;
+    profiles: Readonly<Record<string, ModelProfile>>;
+  };
   tools: { allowed: readonly string[] };
   execution: { shell: 'disabled'; untrustedTools: 'disabled' };
   agent: { maxIterations: number };
+  session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
   notes: readonly PolicyNote[];
 }
 
@@ -71,6 +94,14 @@ function sortEndpoints(list: NormalizedEndpoint[]): NormalizedEndpoint[] {
   return [...byKey.keys()].sort().map((k) => byKey.get(k) as NormalizedEndpoint);
 }
 
+function sessionPolicy(user: UserConfig, persistence: boolean, maxRetentionDays: number) {
+  return {
+    persistence: persistence && user.session.enabled,
+    retentionDays: Math.min(user.session.retentionDays, maxRetentionDays),
+    maxRetentionDays,
+  };
+}
+
 export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   const notes: PolicyNote[] = [];
   const { admin, user } = input;
@@ -88,23 +119,33 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
             detail: '관리자 정책이 없어 기본 거부 정책을 적용합니다',
           },
     );
+    // Local session storage involves no network access, so it keeps working
+    // under default deny, limited to the default retention.
     return {
       sources,
       network: { allowedEndpoints: [], deniedHosts: [], requireTls: false },
-      models: { allowed: [] },
+      toolNetwork: 'deny-all',
+      models: { allowed: [], profiles: {} },
       tools: { allowed: [] },
       execution: LOCKED_EXECUTION,
       agent: { maxIterations: Math.min(user.config.agent.maxIterations, DEFAULT_MAX_ITERATIONS) },
+      session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       notes,
     };
   }
 
   const policy = admin.policy;
-  const deniedHosts = sortedUnique(policy.network.deniedHosts.map((h) => h.toLowerCase()));
+  if (admin.source.schemaVersion === 1) {
+    notes.push({
+      kind: 'admin_v1_converted',
+      detail: 'schemaVersion 1 정책을 v2로 변환했습니다(모든 모델 최대 모드: ask)',
+    });
+  }
+  const deniedHosts = sortedUnique(policy.network.model.deny.map((h) => h.toLowerCase()));
 
   // Level 2: admin allowlist minus admin deny list.
   const adminEndpoints: NormalizedEndpoint[] = [];
-  for (const rule of policy.network.allowedEndpoints) {
+  for (const rule of policy.network.model.allow) {
     const parsed = parseEndpoint(rule.url);
     if (!parsed.ok) {
       notes.push({ kind: 'admin_entry_invalid', detail: `${rule.url}: ${parsed.error}` });
@@ -117,7 +158,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     adminEndpoints.push(parsed.endpoint);
   }
 
-  // Level 3: user may only narrow.
+  // Level 5: user may only narrow the endpoint list.
   let allowedEndpoints = adminEndpoints;
   const userList = user.config.restrictions.allowedEndpoints;
   if (userList !== undefined) {
@@ -146,22 +187,82 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       detail: `agent.maxIterations ${user.config.agent.maxIterations} → ${ceiling}`,
     });
   }
+  const maxIterations = Math.min(user.config.agent.maxIterations, ceiling);
+
+  // Level 3: model profiles, each bounded by the global tool list and limits.
+  const profiles: Record<string, ModelProfile> = {};
+  for (const id of Object.keys(policy.modelProfiles).sort()) {
+    const input = policy.modelProfiles[id];
+    if (!input) continue;
+    const requested = input.tools ?? tools;
+    for (const t of requested) {
+      if (!policy.tools.allowed.includes(t)) {
+        notes.push({ kind: 'profile_tool_not_allowed', detail: `${id}: ${t}` });
+      }
+    }
+    profiles[id] = {
+      maxMode: input.maxMode,
+      tools: sortedUnique(requested.filter((t) => tools.includes(t))),
+      maxIterations: Math.min(input.maxIterations ?? maxIterations, maxIterations),
+    };
+  }
+  const explicit = Object.keys(profiles).filter((k) => k !== '*');
+
+  if (user.config.session.retentionDays > policy.session.maxRetentionDays) {
+    notes.push({
+      kind: 'user_limit_capped',
+      detail: `session.retentionDays ${user.config.session.retentionDays} → ${policy.session.maxRetentionDays}`,
+    });
+  }
 
   return {
     sources,
     network: {
       allowedEndpoints: sortEndpoints(allowedEndpoints),
       deniedHosts,
-      requireTls: policy.network.requireTls,
+      requireTls: policy.network.model.requireTls,
     },
-    models: { allowed: policy.models.allowed ? sortedUnique(policy.models.allowed) : null },
+    toolNetwork: 'deny-all',
+    models: { allowed: '*' in profiles ? null : explicit, profiles },
     tools: { allowed: tools },
     execution: LOCKED_EXECUTION,
-    agent: { maxIterations: Math.min(user.config.agent.maxIterations, ceiling) },
+    agent: { maxIterations },
+    session: sessionPolicy(
+      user.config,
+      policy.session.persistence,
+      policy.session.maxRetentionDays,
+    ),
     notes,
   };
 }
 
+/** The profile governing `model`: its own entry, else "*", else null (model not allowed). */
+export function modelProfileFor(model: string, policy: EffectivePolicy): ModelProfile | null {
+  return policy.models.profiles[model] ?? policy.models.profiles['*'] ?? null;
+}
+
 export function isModelAllowed(model: string, policy: EffectivePolicy): boolean {
-  return policy.models.allowed === null || policy.models.allowed.includes(model);
+  return modelProfileFor(model, policy) !== null;
+}
+
+/** Profile used when no model profile applies (e.g. the offline mock provider): no tools, Ask only. */
+export function fallbackProfile(policy: EffectivePolicy): ModelProfile {
+  return { maxMode: 'ask', tools: [], maxIterations: policy.agent.maxIterations };
+}
+
+/**
+ * Modes a model can use right now: up to the profile's `maxMode`, and only
+ * modes implemented in this build.
+ */
+export function availableModes(profile: ModelProfile): AgentMode[] {
+  return AGENT_MODES.filter(
+    (m) => modeRank(m) <= modeRank(profile.maxMode) && IMPLEMENTED_MODES.includes(m),
+  );
+}
+
+/** The requested mode if available, otherwise the most capable available one below it. */
+export function effectiveMode(requested: AgentMode, profile: ModelProfile): AgentMode {
+  const available = availableModes(profile);
+  const allowed = available.filter((m) => modeRank(m) <= modeRank(requested));
+  return allowed.at(-1) ?? 'ask';
 }

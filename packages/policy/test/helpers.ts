@@ -1,14 +1,24 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { AdminPolicySchema, UserConfigSchema, resolvePolicy } from '@blackbear/policy';
-import type { EffectivePolicy } from '@blackbear/policy';
+import { UserConfigSchema, parseAdminPolicy, resolvePolicy } from '@blackbear/policy';
+import type { AdminPolicy, EffectivePolicy } from '@blackbear/policy';
+
+/** Parses a v1 or v2 admin policy object, throwing on schema errors. */
+export function adminFrom(admin: unknown): { policy: AdminPolicy; version: 1 | 2 } {
+  const parsed = parseAdminPolicy(admin);
+  if (!parsed.success) throw new Error(JSON.stringify(parsed.error.issues));
+  return { policy: parsed.data, version: parsed.sourceVersion };
+}
 
 export function policyFrom(admin: unknown, user: unknown = {}): EffectivePolicy {
+  const parsed = admin === null ? null : adminFrom(admin);
   return resolvePolicy({
     admin: {
-      source: { status: admin === null ? 'absent' : 'loaded', path: 'admin.json' },
-      policy: admin === null ? null : AdminPolicySchema.parse(admin),
+      source: parsed
+        ? { status: 'loaded', path: 'admin.json', schemaVersion: parsed.version }
+        : { status: 'absent', path: 'admin.json' },
+      policy: parsed?.policy ?? null,
     },
     user: { source: { status: 'loaded', path: 'user.json' }, config: UserConfigSchema.parse(user) },
   });

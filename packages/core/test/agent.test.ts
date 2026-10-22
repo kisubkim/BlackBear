@@ -23,12 +23,14 @@ const ADMIN = {
 const echoTool: Tool = {
   spec: { name: 'echo_tool', description: 'echo', parameters: { type: 'object' } },
   trust: 'builtin',
+  category: 'read',
   capabilities: [],
   execute: (args) => Promise.resolve(`echo:${JSON.stringify(args)}`),
 };
 const shellTool: Tool = {
   spec: { name: 'run_shell', description: 'shell', parameters: { type: 'object' } },
   trust: 'builtin',
+  category: 'execute',
   capabilities: ['shell.exec'],
   execute: () => Promise.reject(new Error('must never run')),
 };

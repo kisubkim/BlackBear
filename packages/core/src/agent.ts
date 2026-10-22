@@ -9,8 +9,14 @@ import {
   withDeadline,
 } from '@blackbear/shared';
 import { Logger } from '@blackbear/telemetry';
-import { HARD_MAX_ITERATIONS, recordAudit } from '@blackbear/policy';
-import type { EffectivePolicy } from '@blackbear/policy';
+import {
+  HARD_MAX_ITERATIONS,
+  effectiveMode,
+  fallbackProfile,
+  modelProfileFor,
+  recordAudit,
+} from '@blackbear/policy';
+import type { AgentMode, EffectivePolicy, ModelProfile, ToolContextScope } from '@blackbear/policy';
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, TurnStatus } from './events.js';
 import type { LlmProvider, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
@@ -19,11 +25,13 @@ import type { ToolRegistry } from '@blackbear/tools';
 export interface AgentOptions {
   provider: LlmProvider;
   model: string;
+  /** Requested mode; lowered to what the model profile and build allow. */
+  mode?: AgentMode;
   tools: ToolRegistry;
   policy: EffectivePolicy;
   events: EventDispatcher;
   logger?: Logger;
-  /** Capped by the policy and HARD_MAX_ITERATIONS. One iteration = one model call. */
+  /** Capped by the policy, the model profile and HARD_MAX_ITERATIONS. One iteration = one model call. */
   maxIterations: number;
   /** Wall-clock limit for a whole turn, including tool calls. */
   turnTimeoutMs: number;
@@ -50,30 +58,75 @@ const CANCELLED_MARKER = '[사용자가 응답을 중단했습니다]';
  * explicit policy check), feed the results back, and repeat until the model
  * answers without tool calls or a limit is hit.
  *
- * The loop never executes shell commands: no such tool exists in Phase 1 and
- * the policy refuses any tool declaring `shell.exec`.
+ * The loop never executes shell commands: no such tool exists yet and the
+ * policy refuses any tool declaring `shell.exec`.
+ *
+ * Model and mode can change between turns (`/model`, `/mode`); each turn reads
+ * the model's security profile afresh. Callers must check `isModelAllowed`
+ * before `setModel`; a model without a profile gets the no-tools fallback.
  */
 export class Agent {
   private readonly logger: Logger;
-  readonly maxIterations: number;
+  private currentModel: string;
+  private requestedMode: AgentMode;
 
   constructor(
     readonly conversation: Conversation,
     private readonly options: AgentOptions,
   ) {
     this.logger = options.logger ?? Logger.silent();
-    this.maxIterations = Math.max(
-      1,
-      Math.min(options.maxIterations, options.policy.agent.maxIterations, HARD_MAX_ITERATIONS),
-    );
+    this.currentModel = options.model;
+    this.requestedMode = options.mode ?? 'ask';
+  }
+
+  get model(): string {
+    return this.currentModel;
+  }
+
+  setModel(model: string): void {
+    this.currentModel = model;
+  }
+
+  /** Security profile of the current model. */
+  get profile(): ModelProfile {
+    const { policy } = this.options;
+    return modelProfileFor(this.currentModel, policy) ?? fallbackProfile(policy);
+  }
+
+  /** Mode actually in effect (the requested mode, lowered if necessary). */
+  get mode(): AgentMode {
+    return effectiveMode(this.requestedMode, this.profile);
+  }
+
+  /** Requests a mode and returns the mode that is actually in effect. */
+  setMode(mode: AgentMode): AgentMode {
+    this.requestedMode = mode;
+    return this.mode;
+  }
+
+  get maxIterations(): number {
+    const limits = [
+      this.options.maxIterations,
+      this.options.policy.agent.maxIterations,
+      this.profile.maxIterations,
+      HARD_MAX_ITERATIONS,
+    ];
+    return Math.max(1, Math.min(...limits));
+  }
+
+  private scope(): ToolContextScope {
+    return { profile: this.profile, mode: this.mode };
   }
 
   async runTurn(input: string, signal?: AbortSignal): Promise<TurnResult> {
     const { events, provider, policy } = this.options;
     const opId = newOperationId('turn');
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);
+    const scope = this.scope();
+    const model = this.currentModel;
+    const maxIterations = this.maxIterations;
     const toolSpecs: ToolSpec[] = provider.supportsTools
-      ? this.options.tools.allowedSpecs(policy)
+      ? this.options.tools.allowedSpecs(policy, scope)
       : [];
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
     let iterations = 0;
@@ -82,7 +135,7 @@ export class Agent {
     events.emit({ type: 'turn_start', opId });
     this.logger.info('agent.turn_start', {
       opId,
-      data: { provider: provider.id, model: this.options.model, toolCount: toolSpecs.length },
+      data: { provider: provider.id, model, mode: scope.mode, toolCount: toolSpecs.length },
     });
     this.conversation.append({ role: 'user', content: input });
 
@@ -112,21 +165,21 @@ export class Agent {
     };
 
     try {
-      while (iterations < this.maxIterations) {
+      while (iterations < maxIterations) {
         iterations++;
         const checkpoint = this.conversation.length;
         events.emit({
           type: 'iteration_start',
           opId,
           iteration: iterations,
-          maxIterations: this.maxIterations,
+          maxIterations,
         });
 
         text = '';
         const calls: ToolCall[] = [];
         try {
           const request = {
-            model: this.options.model,
+            model,
             messages: this.conversation.contextWindow(this.options.maxContextChars),
             tools: toolSpecs,
             ...(this.options.temperature === undefined
@@ -156,7 +209,7 @@ export class Agent {
           for (const call of calls) {
             if (deadline.signal.aborted)
               throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
-            const content = await this.executeTool(call, opId, deadline.signal);
+            const content = await this.executeTool(call, opId, deadline.signal, scope);
             this.conversation.append({
               role: 'tool',
               toolCallId: call.id,
@@ -179,7 +232,7 @@ export class Agent {
         'max_iterations',
         new BlackbearError(
           ErrorCode.AgentMaxIterations,
-          `최대 반복 횟수(${this.maxIterations})에 도달해 턴을 종료했습니다.`,
+          `최대 반복 횟수(${maxIterations})에 도달해 턴을 종료했습니다.`,
         ),
       );
     } catch (err) {
@@ -206,7 +259,12 @@ export class Agent {
   }
 
   /** Runs one tool call after an explicit permission check. Failures become tool results, not turn errors. */
-  private async executeTool(call: ToolCall, opId: string, signal: AbortSignal): Promise<string> {
+  private async executeTool(
+    call: ToolCall,
+    opId: string,
+    signal: AbortSignal,
+    scope: ToolContextScope,
+  ): Promise<string> {
     const { events, tools, policy } = this.options;
     events.emit({ type: 'tool_call', opId, callId: call.id, toolName: call.name });
 
@@ -226,7 +284,7 @@ export class Agent {
       });
       return `오류 [${ErrorCode.ToolNotFound}]: 존재하지 않는 도구입니다.`;
     }
-    const decision = tools.check(tool, policy);
+    const decision = tools.check(tool, policy, scope);
     if (!decision.allowed) {
       recordAudit(
         this.logger,

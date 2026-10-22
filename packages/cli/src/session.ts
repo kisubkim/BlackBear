@@ -24,6 +24,7 @@ export function createSession(runtime: Runtime, setup: ProviderSetup): Session {
   const agent = new Agent(new Conversation(config.agent.systemPrompt ?? DEFAULT_SYSTEM_PROMPT), {
     provider: setup.provider,
     model,
+    mode: config.agent.mode,
     tools: new ToolRegistry(builtinTools()),
     policy,
     events,

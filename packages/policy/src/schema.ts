@@ -3,10 +3,16 @@
 
 import { z } from 'zod';
 import { LOG_LEVELS } from '@blackbear/telemetry';
+import { AGENT_MODES } from './modes.js';
 
 /** Hard ceiling on agent iterations; no configuration can exceed it. */
 export const HARD_MAX_ITERATIONS = 50;
 export const DEFAULT_MAX_ITERATIONS = 8;
+/** Hard ceiling on local session retention. */
+export const HARD_MAX_RETENTION_DAYS = 3650;
+export const DEFAULT_RETENTION_DAYS = 30;
+
+const iterations = z.number().int().min(1).max(HARD_MAX_ITERATIONS);
 
 const endpointRule = z
   .object({
@@ -16,14 +22,10 @@ const endpointRule = z
   .strict();
 
 /**
- * Administrator policy (`policy.json`). It is the ceiling: user configuration
- * can only narrow what it allows. Unknown keys are rejected so a typo never
- * silently turns into "allowed".
- *
- * `execution` only accepts "disabled" in Phase 1: unrestricted shell execution
- * and untrusted tools stay off until OS-level enforcement exists.
+ * Admin policy v1 (Phase 1). Still accepted; it is converted to v2 by
+ * `convertV1`, which only ever produces an equal or narrower policy.
  */
-export const AdminPolicySchema = z
+export const AdminPolicyV1Schema = z
   .object({
     schemaVersion: z.literal(1),
     network: z
@@ -55,20 +57,129 @@ export const AdminPolicySchema = z
       .strict()
       .default({}),
     agent: z
-      .object({
-        maxIterations: z
-          .number()
-          .int()
-          .min(1)
-          .max(HARD_MAX_ITERATIONS)
-          .default(DEFAULT_MAX_ITERATIONS),
-      })
+      .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
       .strict()
       .default({}),
   })
   .strict();
 
-export type AdminPolicy = z.infer<typeof AdminPolicySchema>;
+export type AdminPolicyV1 = z.infer<typeof AdminPolicyV1Schema>;
+
+const modelProfile = z
+  .object({
+    /** Most capable mode this model may run in. */
+    maxMode: z.enum(AGENT_MODES).default('ask'),
+    /** Subset of `tools.allowed`; omitted = all tools the policy allows. */
+    tools: z.array(z.string().min(1)).optional(),
+    maxIterations: iterations.optional(),
+  })
+  .strict();
+
+export type ModelProfileInput = z.infer<typeof modelProfile>;
+
+/**
+ * Admin policy v2. It contains only settings Blackbear enforces today; fields
+ * for later phases (sensitive files, telemetry export, MCP, tool network
+ * allowlists) are added when their enforcement lands, so the file never
+ * promises a protection that does not exist.
+ *
+ * `modelProfiles` is also the model allowlist: a model is usable only if it has
+ * its own profile or a `"*"` profile exists.
+ */
+export const AdminPolicyV2Schema = z
+  .object({
+    schemaVersion: z.literal(2),
+    network: z
+      .object({
+        /** Traffic from Blackbear itself to LLM endpoints (enforced in-app, level L1). */
+        model: z
+          .object({
+            allow: z.array(endpointRule).default([]),
+            deny: z.array(z.string().min(1)).default([]),
+            requireTls: z.boolean().default(false),
+          })
+          .strict()
+          .default({}),
+        /** Traffic from child processes; only "deny-all" until OS adapters exist (Phase 5). */
+        tools: z
+          .object({ mode: z.literal('deny-all').default('deny-all') })
+          .strict()
+          .default({}),
+      })
+      .strict()
+      .default({}),
+    modelProfiles: z.record(z.string().min(1), modelProfile).default({}),
+    tools: z
+      .object({
+        allowed: z.array(z.string().min(1)).default([]),
+        shell: z.literal('disabled').default('disabled'),
+        untrusted: z.literal('disabled').default('disabled'),
+      })
+      .strict()
+      .default({}),
+    session: z
+      .object({
+        /** Whether conversations may be stored locally at all. */
+        persistence: z.boolean().default(true),
+        maxRetentionDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(HARD_MAX_RETENTION_DAYS)
+          .default(DEFAULT_RETENTION_DAYS),
+      })
+      .strict()
+      .default({}),
+    agent: z
+      .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
+      .strict()
+      .default({}),
+  })
+  .strict();
+
+/** The normalized admin policy used by the resolver (always v2). */
+export type AdminPolicy = z.infer<typeof AdminPolicyV2Schema>;
+
+/**
+ * v1 → v2. Every model gets the most restrictive mode ("ask"); everything
+ * else maps one to one. The result never allows anything v1 did not.
+ */
+export function convertV1(v1: AdminPolicyV1): AdminPolicy {
+  const profiles: Record<string, ModelProfileInput> = {};
+  for (const id of v1.models.allowed ?? ['*']) profiles[id] = { maxMode: 'ask' };
+  return AdminPolicyV2Schema.parse({
+    schemaVersion: 2,
+    network: {
+      model: {
+        allow: v1.network.allowedEndpoints,
+        deny: v1.network.deniedHosts,
+        requireTls: v1.network.requireTls,
+      },
+    },
+    modelProfiles: profiles,
+    tools: { allowed: v1.tools.allowed },
+    agent: { maxIterations: v1.agent.maxIterations },
+  });
+}
+
+export type AdminPolicyParse =
+  | { success: true; data: AdminPolicy; sourceVersion: 1 | 2 }
+  | { success: false; error: z.ZodError };
+
+/** Parses either schema version and returns a v2 policy. */
+export function parseAdminPolicy(raw: unknown): AdminPolicyParse {
+  const version = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
+  if (version === 1) {
+    const parsed = AdminPolicyV1Schema.safeParse(raw);
+    return parsed.success
+      ? { success: true, data: convertV1(parsed.data), sourceVersion: 1 }
+      : { success: false, error: parsed.error };
+  }
+  const parsed = AdminPolicyV2Schema.safeParse(raw);
+  return parsed.success
+    ? { success: true, data: parsed.data, sourceVersion: 2 }
+    : { success: false, error: parsed.error };
+}
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
@@ -87,20 +198,30 @@ export const UserConfigSchema = z
         apiKeyEnv: z.string().regex(ENV_NAME, '환경 변수 이름 형식이어야 합니다').optional(),
         temperature: z.number().min(0).max(2).optional(),
         maxTokens: z.number().int().min(1).optional(),
+        /** Server context window in tokens; enables token budgeting. */
+        contextTokens: z.number().int().min(512).optional(),
       })
       .strict()
       .default({}),
     agent: z
       .object({
-        maxIterations: z
-          .number()
-          .int()
-          .min(1)
-          .max(HARD_MAX_ITERATIONS)
-          .default(DEFAULT_MAX_ITERATIONS),
+        mode: z.enum(AGENT_MODES).default('ask'),
+        maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
         turnTimeoutMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
         maxContextChars: z.number().int().min(1_000).default(120_000),
         systemPrompt: z.string().max(20_000).optional(),
+      })
+      .strict()
+      .default({}),
+    session: z
+      .object({
+        enabled: z.boolean().default(true),
+        retentionDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(HARD_MAX_RETENTION_DAYS)
+          .default(DEFAULT_RETENTION_DAYS),
       })
       .strict()
       .default({}),

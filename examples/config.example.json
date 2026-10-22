@@ -8,6 +8,7 @@
     "toolCalling": false
   },
   "agent": {
+    "mode": "ask",
     "maxIterations": 8,
     "turnTimeoutMs": 300000
   },
@@ -16,5 +17,9 @@
   },
   "restrictions": {
     "disabledTools": []
+  },
+  "session": {
+    "enabled": true,
+    "retentionDays": 30
   }
 }

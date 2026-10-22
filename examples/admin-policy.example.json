@@ -1,21 +1,28 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "network": {
-    "allowedEndpoints": [
-      { "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM (예시 주소)" }
-    ],
-    "deniedHosts": ["openai.com", "anthropic.com", "googleapis.com"],
-    "requireTls": false
+    "model": {
+      "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM (예시 주소)" }],
+      "deny": ["openai.com", "anthropic.com", "googleapis.com"],
+      "requireTls": false
+    },
+    "tools": { "mode": "deny-all" }
   },
-  "models": {
-    "allowed": ["Qwen/Qwen2.5-Coder-32B-Instruct"]
+  "modelProfiles": {
+    "Qwen/Qwen2.5-Coder-32B-Instruct": {
+      "maxMode": "code",
+      "tools": ["current_time"],
+      "maxIterations": 8
+    }
   },
   "tools": {
-    "allowed": ["current_time"]
-  },
-  "execution": {
+    "allowed": ["current_time"],
     "shell": "disabled",
-    "untrustedTools": "disabled"
+    "untrusted": "disabled"
+  },
+  "session": {
+    "persistence": true,
+    "maxRetentionDays": 30
   },
   "agent": {
     "maxIterations": 8

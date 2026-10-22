@@ -5,7 +5,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
-import { AdminPolicySchema, UserConfigSchema, describeIssues } from './schema.js';
+import { UserConfigSchema, describeIssues, parseAdminPolicy } from './schema.js';
 import type { AdminPolicy, SchemaIssue, UserConfig } from './schema.js';
 import type { PolicySource } from './policy.js';
 
@@ -108,7 +108,7 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
       overrideIgnored,
     };
   }
-  const parsed = AdminPolicySchema.safeParse(raw);
+  const parsed = parseAdminPolicy(raw);
   if (!parsed.success) {
     return {
       source: { status: 'invalid', path, override },
@@ -118,7 +118,7 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
     };
   }
   return {
-    source: { status: 'loaded', path, override },
+    source: { status: 'loaded', path, override, schemaVersion: parsed.sourceVersion },
     policy: parsed.data,
     issues: [],
     overrideIgnored,

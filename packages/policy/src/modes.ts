@@ -1,0 +1,48 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+/** Agent modes, ordered from least to most capable. */
+export const AGENT_MODES = ['ask', 'plan', 'architect', 'code', 'debug'] as const;
+export type AgentMode = (typeof AGENT_MODES)[number];
+
+/** What kind of effect a tool has; modes and approvals are defined in these terms. */
+export type ToolCategory = 'read' | 'write' | 'execute' | 'network';
+
+/** Upper bound of tool categories per mode (docs/ARCHITECTURE.md §4.1). */
+export const MODE_TOOL_CATEGORIES: Record<AgentMode, readonly ToolCategory[]> = {
+  ask: ['read'],
+  plan: ['read'],
+  architect: ['read', 'write'],
+  code: ['read', 'write'],
+  debug: ['read', 'write', 'execute'],
+};
+
+/**
+ * Modes whose safeguards exist in the current build. A mode is only offered
+ * once the approval engine and tools it relies on are implemented (ROADMAP).
+ */
+export const IMPLEMENTED_MODES: readonly AgentMode[] = ['ask'];
+
+export const MODE_LABEL: Record<AgentMode, string> = {
+  ask: 'Ask (질의응답, 읽기 전용)',
+  plan: 'Plan (계획 수립, 읽기 전용)',
+  architect: 'Architect (설계 문서)',
+  code: 'Code (코드 수정, 승인 필요)',
+  debug: 'Debug (명령 실행, 승인·OS 격리 필요)',
+};
+
+export const MODE_AVAILABLE_FROM: Record<AgentMode, string> = {
+  ask: 'Phase 2',
+  plan: 'Phase 4',
+  architect: 'Phase 4',
+  code: 'Phase 4',
+  debug: 'Phase 5',
+};
+
+export function modeRank(mode: AgentMode): number {
+  return AGENT_MODES.indexOf(mode);
+}
+
+export function isAgentMode(value: string): value is AgentMode {
+  return (AGENT_MODES as readonly string[]).includes(value);
+}

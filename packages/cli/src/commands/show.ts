@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { TOOL_REASON_TEXT, formatEndpoint } from '@blackbear/policy';
+import { IMPLEMENTED_MODES, MODE_LABEL, TOOL_REASON_TEXT, formatEndpoint } from '@blackbear/policy';
+import type { EffectivePolicy, ModelProfile } from '@blackbear/policy';
 import { ExitCode } from '../io.js';
 import type { Runtime } from '../runtime.js';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
@@ -30,11 +31,24 @@ export function configShow(runtime: Runtime, json: boolean): number {
   return ExitCode.Ok;
 }
 
+function profileLine(id: string, p: ModelProfile): string {
+  const name = id === '*' ? '* (그 밖의 모든 모델)' : id;
+  return `  - ${name}: 최대 모드 ${p.maxMode}, 도구 [${p.tools.join(', ') || '없음'}], 최대 반복 ${p.maxIterations}`;
+}
+
+/** Scope that only exercises locks and the admin allowlist (no profile or mode limits). */
+function adminOnlyScope(policy: EffectivePolicy) {
+  return {
+    profile: { maxMode: 'debug' as const, tools: policy.tools.allowed, maxIterations: 1 },
+    mode: 'debug' as const,
+  };
+}
+
 export function policyShow(runtime: Runtime, json: boolean): number {
   const { policy, admin, io } = runtime;
   const registry = new ToolRegistry(builtinTools());
   const tools = registry.list().map((tool) => {
-    const decision = registry.check(tool, policy);
+    const decision = registry.check(tool, policy, adminOnlyScope(policy));
     return {
       name: tool.spec.name,
       capabilities: tool.capabilities,
@@ -58,10 +72,11 @@ export function policyShow(runtime: Runtime, json: boolean): number {
   }
 
   const src = policy.sources;
+  const profiles = Object.entries(policy.models.profiles);
   const lines = [
-    '우선순위: 내장 잠금 > 관리자 정책 > 사용자 설정(축소만 가능) > 기본 거부',
+    '우선순위: 내장 잠금 > 관리자 정책 > 모델 프로필 > 에이전트 모드 > 사용자 설정(축소만 가능) > 기본 거부',
     '',
-    `관리자 정책: ${src.admin.path} (${STATUS_TEXT[src.admin.status]}${src.admin.override ? ', 개발용 BLACKBEAR_ADMIN_POLICY 경로' : ''})`,
+    `관리자 정책: ${src.admin.path} (${STATUS_TEXT[src.admin.status]}${src.admin.schemaVersion ? `, schemaVersion ${src.admin.schemaVersion}` : ''}${src.admin.override ? ', 개발용 BLACKBEAR_ADMIN_POLICY 경로' : ''})`,
     ...admin.issues.map((i) => `  ! ${i.path}: ${i.message}`),
     `사용자 설정: ${src.user.path} (${STATUS_TEXT[src.user.status]})`,
     '',
@@ -71,19 +86,29 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     `  차단 호스트: ${policy.network.deniedHosts.join(', ') || '(없음)'}`,
     `  https 강제: ${policy.network.requireTls ? '예' : '아니오'}`,
     '  ※ 애플리케이션 수준 검사입니다. OS·네트워크 수준 차단을 대신하지 않습니다.',
+    '  도구(자식 프로세스) 트래픽: 모두 거부 - 실행 도구가 없어 해당 없음(OS 격리는 Phase 5)',
     '',
-    '[모델]',
-    `  허용 모델: ${policy.models.allowed === null ? '(제한 없음 - 허용 엔드포인트의 모든 모델)' : policy.models.allowed.join(', ') || '(없음)'}`,
+    '[모델 보안 프로필]',
+    ...(profiles.length === 0
+      ? ['  (없음 - 모든 모델 사용 불가)']
+      : profiles.map(([id, p]) => profileLine(id, p))),
     '',
-    '[도구]',
+    '[에이전트 모드]',
+    `  이 빌드에서 사용 가능: ${IMPLEMENTED_MODES.map((m) => MODE_LABEL[m]).join(', ')}`,
+    '',
+    '[도구 - 관리자 허용 목록 기준, 실제 사용은 모델 프로필·모드에 따라 더 좁아짐]',
     ...tools.map(
       (t) =>
         `  ${t.allowed ? '허용' : '거부'}  ${t.name} [${t.capabilities.join(', ')}]${t.reason ? ` - ${TOOL_REASON_TEXT[t.reason]}` : ''}`,
     ),
     '',
-    '[실행 잠금 - Phase 1에서 변경 불가]',
+    '[실행 잠금 - OS 격리 구현 전까지 변경 불가]',
     `  셸 실행: ${policy.execution.shell === 'disabled' ? '비활성화' : policy.execution.shell}`,
     `  비신뢰 도구: ${policy.execution.untrustedTools === 'disabled' ? '비활성화' : policy.execution.untrustedTools}`,
+    '',
+    '[세션]',
+    `  로컬 저장: ${policy.session.persistence ? '사용' : '사용 안 함'}`,
+    `  보존 기간: ${policy.session.retentionDays}일 (관리자 상한 ${policy.session.maxRetentionDays}일)`,
     '',
     '[에이전트]',
     `  최대 반복 횟수: ${policy.agent.maxIterations}`,

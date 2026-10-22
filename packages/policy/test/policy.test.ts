@@ -1,33 +1,44 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_POLICY_OVERRIDE_ENV,
-  AdminPolicySchema,
   HARD_MAX_ITERATIONS,
   UserConfigSchema,
+  availableModes,
+  effectiveMode,
   evaluateToolPermission,
   formatEndpoint,
   isModelAllowed,
   loadAdminPolicy,
   loadUserConfig,
+  modelProfileFor,
+  parseAdminPolicy,
   resolvePolicy,
 } from '@blackbear/policy';
+import type { ModelProfile, ToolPermissionSubject } from '@blackbear/policy';
 import { policyFrom } from './helpers.js';
 
 const ADMIN = {
-  schemaVersion: 1,
+  schemaVersion: 2,
   network: {
-    allowedEndpoints: [{ url: 'http://10.0.0.5:8000/v1' }, { url: 'http://10.0.0.6:8000/v1' }],
+    model: {
+      allow: [{ url: 'http://10.0.0.5:8000/v1' }, { url: 'http://10.0.0.6:8000/v1' }],
+    },
   },
-  models: { allowed: ['qwen-coder', 'llama'] },
+  modelProfiles: {
+    'qwen-coder': { maxMode: 'code', tools: ['current_time', 'read_file'] },
+    llama: { maxMode: 'ask', tools: ['current_time'], maxIterations: 4 },
+  },
   tools: { allowed: ['current_time', 'read_file'] },
   agent: { maxIterations: 10 },
 };
+
+const kinds = (p: { notes: readonly { kind: string }[] }): string[] => p.notes.map((n) => n.kind);
 
 describe('policy precedence', () => {
   it('defaults to deny when no admin policy exists', () => {
@@ -37,7 +48,8 @@ describe('policy precedence', () => {
     expect(policy.network.allowedEndpoints).toEqual([]);
     expect(policy.tools.allowed).toEqual([]);
     expect(policy.models.allowed).toEqual([]);
-    expect(policy.notes.map((n) => n.kind)).toEqual(['admin_absent_default_deny']);
+    expect(isModelAllowed('anything', policy)).toBe(false);
+    expect(kinds(policy)).toEqual(['admin_absent_default_deny']);
   });
 
   it('fails closed when the admin policy is invalid', () => {
@@ -62,21 +74,18 @@ describe('policy precedence', () => {
     expect(policy.network.allowedEndpoints.map(formatEndpoint)).toEqual([
       'http://10.0.0.5:8000/v1/chat',
     ]);
-    expect(policy.notes.map((n) => n.kind)).toEqual([
-      'user_entry_outside_admin',
-      'user_entry_outside_admin',
-    ]);
+    expect(kinds(policy)).toEqual(['user_entry_outside_admin', 'user_entry_outside_admin']);
   });
 
   it('applies admin deny list over admin allow list', () => {
     const policy = policyFrom({
       ...ADMIN,
-      network: { ...ADMIN.network, deniedHosts: ['10.0.0.6'] },
+      network: { model: { ...ADMIN.network.model, deny: ['10.0.0.6'] } },
     });
     expect(policy.network.allowedEndpoints.map(formatEndpoint)).toEqual([
       'http://10.0.0.5:8000/v1',
     ]);
-    expect(policy.notes.map((n) => n.kind)).toEqual(['admin_entry_denied_host']);
+    expect(kinds(policy)).toEqual(['admin_entry_denied_host']);
   });
 
   it('lets users only disable tools and lower limits', () => {
@@ -86,7 +95,9 @@ describe('policy precedence', () => {
     });
     expect(policy.tools.allowed).toEqual(['current_time']);
     expect(policy.agent.maxIterations).toBe(10);
-    expect(policy.notes.map((n) => n.kind)).toEqual(['user_limit_capped']);
+    expect(kinds(policy)).toEqual(['user_limit_capped']);
+    // Disabling a tool also removes it from every model profile.
+    expect(policy.models.profiles['qwen-coder']?.tools).toEqual(['current_time']);
     expect(policyFrom(ADMIN, { agent: { maxIterations: 3 } }).agent.maxIterations).toBe(3);
   });
 
@@ -94,39 +105,170 @@ describe('policy precedence', () => {
     const reversed = {
       ...ADMIN,
       network: {
-        allowedEndpoints: [...ADMIN.network.allowedEndpoints].reverse(),
-        deniedHosts: ['b', 'a', 'b'],
+        model: { allow: [...ADMIN.network.model.allow].reverse(), deny: ['b', 'a', 'b'] },
       },
       tools: { allowed: ['read_file', 'current_time', 'read_file'] },
-      models: { allowed: ['llama', 'qwen-coder'] },
+      modelProfiles: {
+        llama: ADMIN.modelProfiles.llama,
+        'qwen-coder': {
+          ...ADMIN.modelProfiles['qwen-coder'],
+          tools: ['read_file', 'current_time'],
+        },
+      },
     };
     expect(policyFrom(reversed)).toEqual(
-      policyFrom({ ...ADMIN, network: { ...ADMIN.network, deniedHosts: ['a', 'b'] } }),
+      policyFrom({ ...ADMIN, network: { model: { ...ADMIN.network.model, deny: ['a', 'b'] } } }),
+    );
+  });
+});
+
+describe('model security profiles', () => {
+  const policy = policyFrom(ADMIN);
+
+  it('uses profiles as the model allowlist; "*" admits any model', () => {
+    expect(isModelAllowed('llama', policy)).toBe(true);
+    expect(isModelAllowed('gpt-4o', policy)).toBe(false);
+    expect(policy.models.allowed).toEqual(['llama', 'qwen-coder']);
+    const wildcard = policyFrom({ ...ADMIN, modelProfiles: { '*': { maxMode: 'ask' } } });
+    expect(isModelAllowed('anything', wildcard)).toBe(true);
+    expect(wildcard.models.allowed).toBeNull();
+  });
+
+  it('bounds profile tools and iterations by the global policy', () => {
+    const p = policyFrom({
+      ...ADMIN,
+      modelProfiles: { m: { tools: ['current_time', 'shell'], maxIterations: 50 } },
+    });
+    expect(p.models.profiles['m']).toEqual({
+      maxMode: 'ask',
+      tools: ['current_time'],
+      // Global limit = min(admin 10, user default 8).
+      maxIterations: 8,
+    });
+    expect(kinds(p)).toEqual(['profile_tool_not_allowed']);
+  });
+
+  it('defaults profile tools to every allowed tool', () => {
+    const p = policyFrom({ ...ADMIN, modelProfiles: { m: {} } });
+    expect(p.models.profiles['m']?.tools).toEqual(['current_time', 'read_file']);
+  });
+
+  it('prefers an exact profile over "*"', () => {
+    const p = policyFrom({
+      ...ADMIN,
+      modelProfiles: { '*': { tools: [] }, llama: { tools: ['current_time'] } },
+    });
+    expect(modelProfileFor('llama', p)?.tools).toEqual(['current_time']);
+    expect(modelProfileFor('other', p)?.tools).toEqual([]);
+  });
+});
+
+describe('agent modes', () => {
+  const code: ModelProfile = { maxMode: 'code', tools: [], maxIterations: 5 };
+  const ask: ModelProfile = { maxMode: 'ask', tools: [], maxIterations: 5 };
+
+  it('offers only implemented modes up to the profile ceiling', () => {
+    // Phase 2 implements Ask only; Plan/Code arrive with their safeguards later.
+    expect(availableModes(code)).toEqual(['ask']);
+    expect(availableModes(ask)).toEqual(['ask']);
+  });
+
+  it('lowers a requested mode to an available one', () => {
+    expect(effectiveMode('code', code)).toBe('ask');
+    expect(effectiveMode('debug', ask)).toBe('ask');
+  });
+});
+
+describe('tool permissions', () => {
+  const policy = policyFrom({
+    ...ADMIN,
+    tools: { allowed: ['current_time', 'read_file', 'shell', 'plugin_x', 'write_file'] },
+    modelProfiles: {
+      m: { maxMode: 'code', tools: ['current_time', 'shell', 'plugin_x', 'write_file'] },
+    },
+  });
+  const profile = policy.models.profiles['m'] as ModelProfile;
+  const scope = { profile, mode: 'ask' as const };
+  const tool = (over: Partial<ToolPermissionSubject>): ToolPermissionSubject => ({
+    name: 'current_time',
+    trust: 'builtin',
+    category: 'read',
+    capabilities: ['time.read'],
+    ...over,
+  });
+
+  it('allows an allowlisted builtin tool permitted by profile and mode', () => {
+    expect(evaluateToolPermission(tool({}), policy, scope)).toEqual({ allowed: true });
+  });
+
+  it.each([
+    [tool({ name: 'shell', category: 'execute', capabilities: ['shell.exec'] }), 'shell_disabled'],
+    [tool({ name: 'plugin_x', trust: 'untrusted' }), 'untrusted_disabled'],
+    [tool({ name: 'not_listed' }), 'not_allowlisted'],
+    [tool({ name: 'read_file', capabilities: ['fs.read'] }), 'model_not_permitted'],
+    [tool({ name: 'write_file', category: 'write' }), 'mode_not_permitted'],
+  ])('denies %o with %s', (subject, reason) => {
+    expect(evaluateToolPermission(subject, policy, scope)).toEqual({ allowed: false, reason });
+  });
+
+  it('never allows shell, even when allowlisted, profiled and in debug mode', () => {
+    const debug = { profile: { ...profile, maxMode: 'debug' as const }, mode: 'debug' as const };
+    const shell = tool({ name: 'shell', category: 'execute', capabilities: ['shell.exec'] });
+    expect(evaluateToolPermission(shell, policy, debug)).toEqual({
+      allowed: false,
+      reason: 'shell_disabled',
+    });
+  });
+});
+
+describe('session policy', () => {
+  it('caps user retention by the admin maximum and honors admin opt-out', () => {
+    const p = policyFrom(
+      { ...ADMIN, session: { maxRetentionDays: 7 } },
+      { session: { retentionDays: 90 } },
+    );
+    expect(p.session).toEqual({ persistence: true, retentionDays: 7, maxRetentionDays: 7 });
+    expect(kinds(p)).toEqual(['user_limit_capped']);
+    expect(policyFrom({ ...ADMIN, session: { persistence: false } }).session.persistence).toBe(
+      false,
     );
   });
 
-  it('checks model allowlist; omitted list means any model', () => {
-    expect(isModelAllowed('llama', policyFrom(ADMIN))).toBe(true);
-    expect(isModelAllowed('gpt-4o', policyFrom(ADMIN))).toBe(false);
-    expect(isModelAllowed('anything', policyFrom({ ...ADMIN, models: {} }))).toBe(true);
+  it('lets the user disable persistence but not enable it against the admin', () => {
+    expect(policyFrom(ADMIN, { session: { enabled: false } }).session.persistence).toBe(false);
+    expect(
+      policyFrom({ ...ADMIN, session: { persistence: false } }, { session: { enabled: true } })
+        .session.persistence,
+    ).toBe(false);
+  });
+
+  it('keeps local sessions under default deny with the default retention', () => {
+    expect(policyFrom(null).session).toEqual({
+      persistence: true,
+      retentionDays: 30,
+      maxRetentionDays: 30,
+    });
   });
 });
 
 describe('schemas', () => {
   it('refuses to enable shell or untrusted execution from a policy file', () => {
-    expect(
-      AdminPolicySchema.safeParse({ schemaVersion: 1, execution: { shell: 'enabled' } }).success,
-    ).toBe(false);
-    expect(
-      AdminPolicySchema.safeParse({ schemaVersion: 1, execution: { untrustedTools: 'enabled' } })
-        .success,
-    ).toBe(false);
+    for (const raw of [
+      { schemaVersion: 1, execution: { shell: 'enabled' } },
+      { schemaVersion: 1, execution: { untrustedTools: 'enabled' } },
+      { schemaVersion: 2, tools: { shell: 'enabled' } },
+      { schemaVersion: 2, tools: { untrusted: 'enabled' } },
+      { schemaVersion: 2, network: { tools: { mode: 'allowlist' } } },
+    ]) {
+      expect(parseAdminPolicy(raw).success).toBe(false);
+    }
   });
 
-  it('rejects unknown keys instead of ignoring them', () => {
-    expect(
-      AdminPolicySchema.safeParse({ schemaVersion: 1, network: { allowAll: true } }).success,
-    ).toBe(false);
+  it('rejects unknown keys and unknown versions', () => {
+    expect(parseAdminPolicy({ schemaVersion: 1, network: { allowAll: true } }).success).toBe(false);
+    expect(parseAdminPolicy({ schemaVersion: 2, files: { deny: [] } }).success).toBe(false);
+    expect(parseAdminPolicy({ schemaVersion: 3 }).success).toBe(false);
+    expect(parseAdminPolicy({}).success).toBe(false);
     expect(UserConfigSchema.safeParse({ provider: { apiKey: 'sk-123' } }).success).toBe(false);
   });
 
@@ -134,49 +276,6 @@ describe('schemas', () => {
     expect(
       UserConfigSchema.safeParse({ agent: { maxIterations: HARD_MAX_ITERATIONS + 1 } }).success,
     ).toBe(false);
-  });
-});
-
-describe('tool permissions', () => {
-  const policy = policyFrom({
-    ...ADMIN,
-    tools: { allowed: ['current_time', 'shell', 'plugin_x'] },
-  });
-
-  it('allows only allowlisted builtin tools', () => {
-    expect(
-      evaluateToolPermission(
-        { name: 'current_time', trust: 'builtin', capabilities: ['time.read'] },
-        policy,
-      ),
-    ).toEqual({ allowed: true });
-    expect(
-      evaluateToolPermission(
-        { name: 'read_file', trust: 'builtin', capabilities: ['fs.read'] },
-        policy,
-      ),
-    ).toEqual({
-      allowed: false,
-      reason: 'not_allowlisted',
-    });
-  });
-
-  it('never allows shell or untrusted tools, even when allowlisted', () => {
-    expect(
-      evaluateToolPermission(
-        { name: 'shell', trust: 'builtin', capabilities: ['shell.exec'] },
-        policy,
-      ),
-    ).toEqual({
-      allowed: false,
-      reason: 'shell_disabled',
-    });
-    expect(
-      evaluateToolPermission({ name: 'plugin_x', trust: 'untrusted', capabilities: [] }, policy),
-    ).toEqual({
-      allowed: false,
-      reason: 'untrusted_disabled',
-    });
   });
 });
 
@@ -198,18 +297,27 @@ describe('loaders', () => {
       systemPath: system,
       env: { [ADMIN_POLICY_OVERRIDE_ENV]: override },
     });
-    expect(load.source).toEqual({ status: 'loaded', path: system, override: false });
+    expect(load.source).toEqual({
+      status: 'loaded',
+      path: system,
+      override: false,
+      schemaVersion: 2,
+    });
     expect(load.overrideIgnored).toBe(true);
   });
 
-  it('uses the override only when no system policy exists', () => {
-    const override = write('override2.json', ADMIN);
+  it('uses the override only when no system policy exists, and converts v1', () => {
+    const override = write('override2.json', {
+      schemaVersion: 1,
+      tools: { allowed: ['current_time', 'read_file'] },
+    });
     const load = loadAdminPolicy({
       systemPath: join(dir, 'missing.json'),
       env: { [ADMIN_POLICY_OVERRIDE_ENV]: override },
     });
-    expect(load.source.override).toBe(true);
+    expect(load.source).toMatchObject({ override: true, schemaVersion: 1 });
     expect(load.policy?.tools.allowed).toEqual(['current_time', 'read_file']);
+    expect(load.policy?.modelProfiles).toEqual({ '*': { maxMode: 'ask' } });
   });
 
   it('reports invalid admin policy without throwing', () => {
@@ -237,5 +345,15 @@ describe('loaders', () => {
       String.fromCharCode(0xfeff) + `${JSON.stringify({ provider: { model: 'm' } })}`,
     );
     expect(loadUserConfig(path).config.provider.model).toBe('m');
+  });
+});
+
+describe('examples', () => {
+  it('ships example files that pass the current schemas', () => {
+    const root = new URL('../../../examples/', import.meta.url);
+    const admin = JSON.parse(readFileSync(new URL('admin-policy.example.json', root), 'utf8'));
+    const user = JSON.parse(readFileSync(new URL('config.example.json', root), 'utf8'));
+    expect(parseAdminPolicy(admin)).toMatchObject({ success: true, sourceVersion: 2 });
+    expect(UserConfigSchema.safeParse(user).success).toBe(true);
   });
 });
