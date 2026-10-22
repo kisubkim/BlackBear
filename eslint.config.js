@@ -43,15 +43,23 @@ const UI_LIBS = ['ink', 'ink-*', 'react', 'react/*'];
  * what a package's *source* must not import. Relative imports that reach into
  * another package's folder are blocked for every package.
  */
-const BOUNDARIES = {
-  shared: ['@blackbear/*', ...UI_LIBS],
-  policy: ['@blackbear/core', '@blackbear/cli', '@blackbear/compliance', ...UI_LIBS],
-  core: ['@blackbear/cli', '@blackbear/compliance', ...UI_LIBS],
-  cli: ['@blackbear/compliance'],
-};
+// Layers from the bottom up; a package may only import packages listed *before* it.
+// FORBIDDEN_EXTRA removes lower layers that must stay independent: providers only
+// receive an endpoint guard function and never import the policy engine.
+const LAYERS = ['shared', 'telemetry', 'policy', 'providers', 'tools', 'core', 'tui', 'cli'];
+const FORBIDDEN_EXTRA = { providers: ['policy'] };
+
+const BOUNDARIES = Object.fromEntries(
+  LAYERS.map((pkg, i) => {
+    const above = LAYERS.slice(i + 1).map((p) => `@blackbear/${p}`);
+    const extra = (FORBIDDEN_EXTRA[pkg] ?? []).map((p) => `@blackbear/${p}`);
+    const ui = ['tui', 'cli'].includes(pkg) ? [] : UI_LIBS;
+    return [pkg, [...above, ...extra, '@blackbear/compliance', ...ui]];
+  }),
+);
 
 const crossPackageRelative = {
-  regex: '^(\\.\\./)+(?:packages/|tools/)?(shared|policy|core|cli|compliance)/',
+  regex: `^(\\.\\./)+(?:packages/|tools/)?(${[...LAYERS, 'compliance'].join('|')})/`,
   message: '다른 패키지는 상대 경로가 아니라 @blackbear/* 패키지 이름으로 import하세요.',
 };
 

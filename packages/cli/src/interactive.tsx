@@ -4,12 +4,12 @@
 import { render } from 'ink';
 import { formatEndpoint } from '@blackbear/policy';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
-import { ExitCode, cliVersion } from '../io.js';
-import { createProvider } from '../runtime.js';
-import type { Runtime, RuntimeDeps } from '../runtime.js';
-import { createSession } from '../session.js';
-import { App } from './App.js';
-import type { ActiveTurn } from './App.js';
+import { ExitCode, cliVersion } from './io.js';
+import { createProvider } from './runtime.js';
+import type { Runtime, RuntimeDeps } from './runtime.js';
+import { createSession } from './session.js';
+import { App } from '@blackbear/tui';
+import type { ActiveTurn } from '@blackbear/tui';
 
 export async function runInteractive(runtime: Runtime, deps: RuntimeDeps = {}): Promise<number> {
   const { io, policy, logger } = runtime;

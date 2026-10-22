@@ -4,8 +4,8 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'ink-testing-library';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
-import { App } from '../src/tui/App.js';
-import type { ActiveTurn } from '../src/tui/App.js';
+import { App } from '../src/App.js';
+import type { ActiveTurn } from '../src/App.js';
 import { policyFrom } from '../../policy/test/helpers.js';
 import { MockProvider } from '@blackbear/providers';
 import type { MockTurn } from '@blackbear/providers';

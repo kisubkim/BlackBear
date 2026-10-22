@@ -61,7 +61,7 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
           deps,
         );
       case 'interactive': {
-        const run = deps.runInteractive ?? (await import('./tui/run.js')).runInteractive;
+        const run = deps.runInteractive ?? (await import('./interactive.js')).runInteractive;
         return await run(runtime, deps);
       }
     }

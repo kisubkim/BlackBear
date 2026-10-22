@@ -27,6 +27,12 @@ describe('dependency direction (ARCHITECTURE §2.1)', () => {
     ['packages/shared/src/probe.ts', "import { parseEndpoint } from '@blackbear/policy';"],
     ['packages/cli/src/probe.ts', "import { runLicenseCheck } from '@blackbear/compliance';"],
     ['tools/compliance/src/probe.ts', "import { Logger } from '@blackbear/shared';"],
+    ['packages/providers/src/probe.ts', "import { resolvePolicy } from '@blackbear/policy';"],
+    ['packages/telemetry/src/probe.ts', "import { resolvePolicy } from '@blackbear/policy';"],
+    ['packages/tools/src/probe.ts', "import { Agent } from '@blackbear/core';"],
+    ['packages/tui/src/probe.ts', "import { main } from '@blackbear/cli';"],
+    ['packages/core/src/probe.ts', "import { App } from '@blackbear/tui';"],
+    ['packages/core/src/probe.ts', "import { x } from '../../tui/src/App.js';"],
   ])('%s rejects %s', async (file, code) => {
     expect(await ruleIds(file, `${HEADER}${code}\nexport const x = 1;\n`)).toContain(
       'no-restricted-imports',
@@ -37,6 +43,9 @@ describe('dependency direction (ARCHITECTURE §2.1)', () => {
     ['packages/core/src/probe.ts', "import { Logger } from '@blackbear/shared';"],
     ['packages/core/src/probe.ts', "import { parseEndpoint } from '@blackbear/policy';"],
     ['packages/cli/src/probe.ts', "import { render } from 'ink';"],
+    ['packages/tui/src/probe.ts', "import { render } from 'ink';"],
+    ['packages/tools/src/probe.ts', "import { evaluateToolPermission } from '@blackbear/policy';"],
+    ['packages/core/src/probe.ts', "import { ToolRegistry } from '@blackbear/tools';"],
     ['packages/core/src/providers/probe.ts', "import { readSseData } from './sse.js';"],
   ])('%s allows %s', async (file, code) => {
     expect(await ruleIds(file, `${HEADER}${code}\nexport const x = 1;\n`)).not.toContain(

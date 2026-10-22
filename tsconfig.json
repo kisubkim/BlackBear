@@ -24,6 +24,9 @@
     },
     {
       "path": "packages/tools"
+    },
+    {
+      "path": "packages/tui"
     }
   ]
 }

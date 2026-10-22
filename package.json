@@ -13,6 +13,7 @@
     "packages/telemetry",
     "packages/providers",
     "packages/tools",
+    "packages/tui",
     "tools/compliance"
   ],
   "engines": {
