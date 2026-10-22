@@ -1,0 +1,65 @@
+# Blackbear 라이선스 전략
+
+- 문서 상태: 초안 v0.1 (2026-10-23)
+- 이 문서는 개발 운영 지침이며 법률 자문이 아닙니다. 상용 배포 전에 법무 검토를 받아야 합니다.
+
+## 1. 원저작 코드
+
+- Blackbear 원저작 소스는 **독점(proprietary), All Rights Reserved**입니다. MIT·Apache-2.0 등 공개 라이선스를 부여하지 않습니다.
+- 저장소 루트 [`COPYRIGHT`](../COPYRIGHT) 파일에 권리 고지를 둡니다.
+- `package.json`의 `license`는 `UNLICENSED`(npm 규약상 "사용 허락 없음")이고 모든 패키지는 `"private": true`입니다.
+- 소스 파일 헤더(도입 예정, Phase 1.5): `// Copyright (c) 2026 <권리자>. All Rights Reserved.` + `// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary`
+- 저작권 고지만으로 법적 소유권이 성립하거나 증명되는 것은 아닙니다. 소유권은 저작 사실, 고용·용역 계약, 기여 기록 등으로 판단됩니다. 기여 기록은 Git 이력과 [DEVELOPMENT_HISTORY](DEVELOPMENT_HISTORY.md)로 남깁니다.
+
+## 2. AI 보조 개발
+
+- AI 도구(Claude Code 등)로 생성·수정한 코드는 기록합니다: 날짜, 도구·모델, 범위, 사람이 내린 결정·검토.
+- 일부 법역(예: 미국 저작권청 지침)은 사람의 창작적 기여가 없는 AI 생성물의 저작권 보호를 인정하지 않습니다. 따라서 설계 결정·구조·검토·수정 등 **사람의 기여를 기록**하는 것이 중요합니다.
+- AI 도구 이용 약관(출력물 권리 귀속)을 상용화 전에 확인합니다.
+
+## 3. 타사 코드 참조 규칙
+
+| 대상             | 라이선스(조사 시점 기준, 재확인 필요) | 규칙                                                          |
+| ---------------- | ------------------------------------- | ------------------------------------------------------------- |
+| Claude Code      | 독점(Anthropic 상용 약관)             | 코드·프롬프트·시각 자산 복제 금지. 사용성 아이디어만 참고     |
+| OpenAI Codex CLI | Apache-2.0                            | 코드 복사 금지가 기본. 필요 시 리뷰 후 NOTICE 보존 조건으로만 |
+| OpenCode         | MIT                                   | 같음                                                          |
+| Roo Code         | Apache-2.0                            | 같음                                                          |
+
+- "참고 후 독자 구현(clean-room 지향)": 다른 프로젝트의 소스를 열어 둔 채 같은 구조로 옮겨 쓰지 않습니다. 동작·요구사항만 문서화하고 구현은 새로 작성합니다.
+- 코드 조각을 부득이 가져오면 출처·라이선스·커밋을 `THIRD_PARTY_NOTICES`와 해당 파일 주석에 기록합니다.
+
+## 4. 의존성 라이선스 정책
+
+| 분류         | 라이선스                                                                       | 처리                                                          |
+| ------------ | ------------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| 허용         | MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause                                    | 사용 가능, 고지 보존                                          |
+| 검토 후 허용 | ISC, 0BSD, BlueOak-1.0.0, CC0-1.0, `(MIT OR CC0-1.0)`, Python-2.0, Unicode-3.0 | 허용 라이선스와 동등하게 관대하나 목록 밖이므로 1회 검토 기록 |
+| 검토 필요    | MPL-2.0, EPL, LGPL(링크·번들 방식에 따라), CDDL                                | 법무 검토·승인 기록 없이는 금지                               |
+| 금지         | GPL, AGPL, SSPL, BUSL, Commons Clause, 라이선스 없음/불명                      | 사용 금지                                                     |
+
+외부 실행 파일 호출(예: Linux `bwrap`, LGPL-2.0-or-later)은 링크가 아니라 별도 프로그램 실행이지만, **설치 패키지에 동봉하면 재배포 의무가 생길 수 있으므로** 동봉 전에 검토합니다. 기본 방침은 "OS 패키지 관리자로 설치된 것을 호출".
+
+### 4.1 현재 의존성 (2026-10-23 조사)
+
+런타임(프로덕션) 외부 의존성(설치된 것): 45개. MIT 42, ISC 1(`signal-exit`), `(MIT OR CC0-1.0)` 2(`type-fest`). 선택적 의존성 3개(`react-devtools-core`, `bufferutil`, `utf-8-validate`)는 설치되지 않음. GPL 계열 없음.
+개발 의존성 포함 전체: MIT 157, Apache-2.0 14, ISC 8, BSD-2-Clause 6, BSD-3-Clause 2, `(MIT OR CC0-1.0)` 2, BlueOak-1.0.0 1(`minimatch`, 개발 도구 전용).
+
+| 직접 의존성                                       | 용도                                | 라이선스   |
+| ------------------------------------------------- | ----------------------------------- | ---------- |
+| `ink`                                             | TUI 렌더러                          | MIT        |
+| `react`                                           | Ink 컴포넌트 모델                   | MIT        |
+| `ink-text-input`                                  | 입력(임시, 자체 편집기로 교체 예정) | MIT        |
+| `zod`                                             | 설정·정책 검증                      | MIT        |
+| `typescript` (dev)                                | 컴파일러                            | Apache-2.0 |
+| `vitest` (dev)                                    | 테스트                              | MIT        |
+| `eslint`, `@eslint/js`, `typescript-eslint` (dev) | 린트                                | MIT        |
+| `prettier` (dev)                                  | 포맷                                | MIT        |
+| `ink-testing-library` (dev)                       | TUI 테스트                          | MIT        |
+
+## 5. SBOM과 자동 검사
+
+- 도구: npm 내장 `npm sbom --sbom-format cyclonedx`(npm 10+, 추가 의존성 불필요).
+- 검사 스크립트(Phase 1.5): SBOM의 라이선스를 §4 표와 대조해 금지·불명이면 실패, 검토 목록이면 승인 기록(`docs/license-approvals.json`)과 대조.
+- 배포 산출물에 `THIRD_PARTY_NOTICES.txt`(각 의존성의 저작권·라이선스 원문) 생성·동봉.
+- 새 의존성 추가 시 PR/작업 기록에 **필요한 이유, 대안, 라이선스, 유지보수 상태**를 적습니다([AGENTS.md](../AGENTS.md) 규칙).

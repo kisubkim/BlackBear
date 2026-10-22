@@ -1,0 +1,69 @@
+# AGENTS.md
+
+사람 개발자와 AI 코딩 에이전트(Claude Code 등)가 이 저장소에서 작업할 때 지키는 규칙입니다.
+
+## 1. 작업 전에 읽을 것
+
+1. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) - 모듈 경계, 의존 방향, 현재 구현과의 차이(§10)
+2. [docs/SECURITY_ARCHITECTURE.md](docs/SECURITY_ARCHITECTURE.md) - 정책 모델, 집행 수준(L0~L3)
+3. [docs/ROADMAP.md](docs/ROADMAP.md) - 지금 어느 단계인지, 완료 기준
+4. 관련 ADR(`docs/ADR/`)
+
+요청이 로드맵 단계 순서나 ADR과 충돌하면 구현 전에 사람에게 확인합니다.
+
+## 2. 이름과 범위
+
+- 제품명 **Blackbear**, 실행 파일 `blackbear`, 단축 실행 파일 `bb`(충돌 검사 없이 등록 금지).
+- 오류 코드 접두사 `BB_`, 환경 변수 접두사 `BLACKBEAR_`, 패키지 범위 `@blackbear/*`.
+- 요청된 단계 범위를 넘는 기능을 미리 만들지 않습니다.
+
+## 3. 명령
+
+```bash
+npm install && npm run build      # tsc -b
+npm test                          # Vitest (빌드·LLM 서버 불필요)
+npx vitest run <파일>             # 파일 하나
+npx vitest run -t "<이름>"        # 테스트 하나
+npm run validate                  # typecheck(테스트 포함) + lint + format:check + test
+npm run -s blackbear -- <args>    # CLI 실행 (npx blackbear 금지: 공개 레지스트리로 조회됨)
+```
+
+작업을 끝내기 전에 `npm run validate`를 실행하고 결과를 그대로 보고합니다.
+
+## 4. 코드 규칙
+
+- TypeScript strict. 상대 import는 `.js` 확장자(NodeNext ESM).
+- 코드 주석은 영어, UI 문구·문서·커밋 메시지는 한국어.
+- `core`는 `tui`/`cli`/`ink`/`react`를 import하지 않습니다. 조립은 `cli`에서만.
+- 모듈 간 통신은 타입이 정해진 도메인 이벤트 또는 포트 인터페이스로.
+- 패키지 경계를 넘는 오류는 `BlackbearError`만. `message`에 프롬프트·응답 본문·비밀값 금지, 외부 문구는 `hint`(화면 전용).
+- 작은 컴포넌트, 과도한 추상화 금지. 인터페이스는 구현이 둘 이상이거나 테스트 대역이 필요할 때만.
+- 모든 새 동작에 단위 테스트. 외부 서버가 필요한 테스트는 가짜 서버(`packages/core/test/fake-openai-server.ts`)를 씁니다.
+
+## 5. 보안 규칙 (위반 시 작업 중단 후 확인)
+
+- 기본 거부·실패 시 거부를 약화하는 변경 금지.
+- 사용자 설정이 관리자 정책을 넓히는 경로를 만들지 않습니다.
+- 앱 수준(L1) 통제를 "차단"이라고 문서·UI에 쓰지 않습니다. 집행 수준과 테스트 여부를 함께 적습니다.
+- 셸·명령 실행 도구는 ROADMAP Phase 5 조건(L2 어댑터 + 승인) 충족 전에는 추가하지 않습니다.
+- 모델이 생성한 명령을 승인 없이 실행하지 않습니다.
+- 로그·텔레메트리에 소스 코드, 프롬프트, 파일 내용, 셸 출력 원문, 비밀값을 넣지 않습니다. 새 로그 필드는 식별자·개수·시간만.
+- 보안 관련 결정에는 `SecurityAuditEvent` 타입을 추가·사용합니다.
+- 비밀값을 설정 파일·테스트 픽스처·커밋에 넣지 않습니다.
+
+## 6. 의존성 규칙
+
+- 추가 전에 기록: 필요한 이유, 표준 라이브러리·기존 의존성으로 안 되는 이유, 라이선스, 유지보수 상태.
+- 허용: MIT, Apache-2.0, BSD-2/3-Clause. 그 외는 [LICENSING_STRATEGY](docs/LICENSING_STRATEGY.md) §4에 따라 검토. GPL/AGPL/SSPL 금지.
+- 버전은 lockfile로 고정하고, 갓 나온 버전(2주 미만)은 피합니다.
+
+## 7. 원저작성
+
+- Claude Code, Codex, OpenCode, Roo Code 등의 코드·프롬프트·시각 자산을 복사하지 않습니다. 동작만 참고하고 새로 구현합니다.
+- 부득이 외부 코드를 쓰면 출처·라이선스를 기록하고 사람의 승인을 받습니다.
+- AI 보조 작업은 [docs/DEVELOPMENT_HISTORY.md](docs/DEVELOPMENT_HISTORY.md)에 기록합니다(날짜, 도구·모델, 범위, 사람의 결정, 의존성 변경).
+
+## 8. 금지 행위
+
+- push, publish, 배포, 저장소 밖 파일 수정.
+- 파괴적 작업(파일 대량 삭제, 이력 재작성, 강제 덮어쓰기)은 사람의 승인 후에만.

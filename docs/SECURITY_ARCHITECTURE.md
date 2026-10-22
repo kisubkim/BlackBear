@@ -1,0 +1,193 @@
+# Blackbear 보안 아키텍처
+
+- 문서 상태: 초안 v0.1 (2026-10-23)
+- 관련: [THREAT_MODEL](THREAT_MODEL.md) · [ADR 0002](ADR/0002-security-policy.md)
+
+## 1. 용어: 결정과 집행
+
+| 용어                           | 의미                                            | Blackbear 구성 요소                      |
+| ------------------------------ | ----------------------------------------------- | ---------------------------------------- |
+| PDP (Policy Decision Point)    | 요청을 보고 allow / deny / ask를 **결정**       | `policy` 패키지(순수 함수)               |
+| PEP (Policy Enforcement Point) | 결정을 **앱 코드 안에서** 적용하는 관문         | 프로바이더 요청 직전 검사, 도구 디스패처 |
+| OS 집행 어댑터                 | 커널·방화벽·샌드박스로 **프로세스 밖에서** 강제 | `sandbox` 패키지(플랫폼별)               |
+
+### 1.1 집행 수준
+
+모든 통제에 다음 수준 중 하나를 붙이고, `doctor`와 `policy show`에 표시합니다.
+
+| 수준             | 의미                                                   | 우회 가능성                                                                  |
+| ---------------- | ------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| L0 문서          | 설계만 있음                                            | 강제 없음                                                                    |
+| L1 앱 내부       | Blackbear 코드가 스스로 지킴                           | Blackbear 프로세스 안의 다른 코드(의존성), 자식 프로세스, 사용자가 우회 가능 |
+| L2 자식 격리     | Blackbear가 띄운 자식 프로세스를 OS가 제한             | Blackbear 본 프로세스 자체는 제한하지 않음                                   |
+| L3 프로세스 트리 | 관리자가 설치한 OS 정책이 Blackbear와 모든 자식을 제한 | 관리자 권한 사용자만 해제 가능                                               |
+
+**원칙: L1 통제를 "차단한다"고 표현하지 않습니다.** 사용자 문구는 "Blackbear는 요청을 보내지 않습니다"처럼 행위 주체를 분명히 합니다. 통제는 해당 수준의 집행이 *구현되고 자동 테스트가 있을 때*만 효과가 있다고 기재합니다.
+
+## 2. 통제 현황표
+
+| 통제                                     | 목표 수준        | 현재 수준 | 테스트 | 비고                                  |
+| ---------------------------------------- | ---------------- | --------- | ------ | ------------------------------------- |
+| LLM 엔드포인트 허용 목록(모델 트래픽)    | L1 + (관리형) L3 | L1        | 있음   | 요청마다 재검사, 리다이렉트 거부      |
+| 정책 없음/무효 시 전체 거부              | L1               | L1        | 있음   |                                       |
+| 사용자 설정이 관리자 제한을 못 넓힘      | L1               | L1        | 있음   |                                       |
+| 셸 실행 금지                             | L1(도구 부재)    | L1        | 있음   | 실행 도구 자체가 없음                 |
+| 자식 프로세스 네트워크 제한(도구 트래픽) | L2               | L0        | 없음   | 셸 도구 도입 전 필수                  |
+| 민감 도구 승인                           | L1               | L0        | 없음   | Phase 3                               |
+| 민감 파일 읽기 차단                      | L1               | L0        | 없음   | `read_file`은 관리자 허용 시에만 활성 |
+| 로그 마스킹                              | L1               | L1        | 있음   |                                       |
+| 감사 이벤트                              | L1               | L1        | 일부   | 무결성(변조 방지) 없음                |
+| 관리자 정책 파일 보호                    | L3(OS ACL)       | 미검증    | 없음   | 설치 프로그램 필요                    |
+| 서명된 관리자 정책                       | L1               | L0        | 없음   | 향후 기업판                           |
+
+## 3. 정책 모델
+
+### 3.1 계층과 우선순위
+
+```
+1. 내장 잠금 (코드 상수, 변경 불가)
+2. 관리자 정책 (시스템 경로, 향후 서명)
+3. 모델 보안 프로필 (관리자 정책 안에 정의)
+4. 에이전트 모드 (Ask/Plan/Architect/Code/Debug)
+5. 사용자 설정 (좁히기만)
+6. 기본값 = 거부
+```
+
+결정 규칙
+
+- 아래 계층은 위 계층이 허용한 범위의 **부분집합**만 만들 수 있습니다.
+- 같은 계층 안에서는 deny > ask > allow.
+- 결정은 결정적(deterministic)입니다. 입력 목록은 정규화·정렬 후 평가합니다.
+- 관리자 정책이 _존재하지만 무효_(스키마 위반, 서명 불일치, 만료)면 기본 거부로 동작하고 감사 이벤트를 남깁니다.
+
+### 3.2 정책 스키마 v2 (초안)
+
+```jsonc
+{
+  "schemaVersion": 2,
+  "network": {
+    "model":  { "allow": [{ "url": "https://llm.corp.local/v1" }], "deny": ["*.openai.com"] , "requireTls": true },
+    "tools":  { "mode": "deny-all" | "allowlist", "allow": [{ "host": "registry.corp.local", "ports": [443] }] },
+    "telemetry": { "allow": [{ "url": "https://otel.corp.local:4318" }] }
+  },
+  "modelProfiles": {
+    "Qwen/Qwen2.5-Coder-32B-Instruct": {
+      "maxMode": "code", "tools": ["fs.read", "fs.write", "search", "git.read"],
+      "dataClasses": ["internal"], "allowSecretsInContext": false
+    },
+    "*": { "maxMode": "ask", "tools": ["fs.read"] }
+  },
+  "tools": {
+    "approval": { "fs.write": "ask", "git.write": "ask", "shell.exec": "ask", "fs.read": "allow" },
+    "shell": { "enabled": false, "requireEnforcement": "L2" },
+    "mcp": { "servers": [] }
+  },
+  "files": {
+    "deny": ["**/.env*", "**/*.pem", "**/*.key", "**/id_rsa*", "**/.ssh/**", "**/.aws/**",
+             "**/.git-credentials", "**/.npmrc", "**/kubeconfig*", "**/.kube/**"]
+  },
+  "logging": { "minRetentionDays": 7, "maxRetentionDays": 90, "allowOtlpExport": false },
+  "agent": { "maxIterations": 8 }
+}
+```
+
+v1(Phase 1 구현)과의 호환: v1 파일은 v2로 변환해 읽되, v1에 없는 항목은 **가장 제한적인 값**으로 채웁니다.
+
+### 3.3 모델 트래픽과 도구 트래픽의 분리
+
+| 트래픽        | 출발                                | 목적지         | 정책                    | 집행                                                                        |
+| ------------- | ----------------------------------- | -------------- | ----------------------- | --------------------------------------------------------------------------- |
+| 모델 트래픽   | Blackbear 프로세스(Node `fetch`)    | LLM 엔드포인트 | `network.model`         | L1(PEP), 관리형은 L3 방화벽 규칙 권장                                       |
+| 도구 트래픽   | 셸·git·npm·MCP 등 **자식 프로세스** | 임의           | `network.tools`         | L2 어댑터 필수. 어댑터 없으면 셸 도구 비활성                                |
+| 텔레메트리    | Blackbear 프로세스                  | OTel 수집기    | `network.telemetry`     | L1                                                                          |
+| 모델 프로세스 | vLLM 서버(별도 호스트/프로세스)     | 임의           | 범위 밖(서버 운영 정책) | Blackbear가 로컬 모델 서버를 띄우는 기능을 만들면 L2 어댑터로 이그레스 거부 |
+
+자식 프로세스는 부모의 앱 수준 검사를 상속하지 않습니다. 따라서 **도구 트래픽에 대해 L1 통제는 무의미**하며, 셸 도구는 L2 어댑터가 동작·검증된 플랫폼에서만 활성화합니다.
+
+### 3.4 관리자 정책 신뢰 조건
+
+현재 구현은 시스템 경로에 파일이 있으면 신뢰합니다. 이는 다음 조건에서만 타당합니다.
+
+- Windows: `%ProgramData%`는 기본 ACL상 일반 사용자가 하위 폴더·파일을 **만들 수 있습니다.** 설치 프로그램이 `%ProgramData%\Blackbear`를 미리 만들고 `Administrators/SYSTEM` 쓰기, `Users` 읽기만 허용해야 합니다. Blackbear는 로드 시 소유자·ACL을 검사해 조건 불충족이면 "비관리형"으로 표시합니다(Phase 7).
+- Linux: `/etc/blackbear/policy.json`은 root 소유, 0644 이하.
+- 비관리형(조건 불충족·개발용 `BLACKBEAR_ADMIN_POLICY`)에서는 정책을 사용자가 바꿀 수 있으므로 **보안 보장이 없다고 표시**합니다.
+- 서명 정책(향후): Ed25519 서명(JWS), 설치 시 고정한 공개 키, `issuedAt`/`expiresAt`, 단조 증가 `version`(롤백 방지). 서명 검증 실패 = 무효 = 기본 거부.
+
+## 4. 승인 엔진
+
+- 입력: `{ tool, category, args 요약, mode, modelProfile, cwd }` → 출력: `allow | deny | ask(preview)`.
+- 범주: `read`, `write`, `execute`, `network`, `git-write`, `sensitive`(민감 파일 경로 접근 시 자동 상향).
+- 승인 범위: 이번 1회 / 이 세션에서 같은 도구·같은 인자 패턴. **"항상 허용"은 관리자가 허용한 범주에만**, 셸은 1회 승인만.
+- 미리보기: 쓰기는 diff, 실행은 명령 원문·작업 디렉터리·격리 수준, 네트워크는 대상 호스트.
+- 비대화형 실행(`ask` 명령, CI)에서는 `ask` 결정을 **거부**로 처리합니다.
+- 모든 승인/거부는 감사 이벤트(도구 이름·범주·결정·범위; 인자 원문은 제외).
+
+## 5. 비밀값·민감 파일 보호
+
+1. **경로 차단**: 관리자 `files.deny` + 내장 기본 목록. `realpath` 후 검사(심볼릭 링크 우회 방지), 대소문자 무시(Windows).
+2. **내용 검사**: 모델로 보내는 도구 결과에 비밀값 패턴(개인 키, 토큰 형식, `password=` 등)이 있으면 마스킹하고 사용자에게 알립니다. 패턴 검출은 완전하지 않으므로 경로 차단이 1차 방어입니다.
+3. **API 키**: 설정 파일에 저장 금지(환경 변수 이름만). 향후 OS 자격 증명 저장소(Windows Credential Manager, libsecret) 연동.
+4. **출력 경로**: 로그·텔레메트리·오류 메시지에는 내용 필드가 들어가지 않습니다(Logger 마스킹 + 속성 허용 목록).
+
+## 6. OS 집행 어댑터
+
+공통 인터페이스
+
+```ts
+interface EnforcementAdapter {
+  readonly id: string; // 'linux-bwrap', 'windows-appcontainer', 'none'
+  readonly level: 'L0' | 'L2' | 'L3';
+  probe(): Promise<ProbeResult>; // 사용 가능 여부와 이유 (doctor 표시)
+  spawn(cmd: CommandSpec, net: ToolNetworkPolicy, fs: FsPolicy): Promise<ChildHandle>;
+}
+```
+
+### 6.1 Linux (WSL 포함)
+
+| 수단                                             | 효과                                                                                       | 제약                                                                                                                                                                                                            |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bubblewrap`(`bwrap --unshare-net`, 마운트 제한) | 자식에게 루프백만 있는 네트워크 네임스페이스, 파일 시스템 제한                             | 외부 실행 파일(LGPL-2.0-or-later) - **번들 배포 전 라이선스 검토**, 호출만 함. 비특권 user namespace 필요: Ubuntu 23.10+는 AppArmor로 제한(`kernel.apparmor_restrict_unprivileged_userns`) - 배포판별 검증 필요 |
+| 허용 목록 프록시                                 | 네임스페이스 안에서 유일한 출구를 로컬 프록시(유닉스 소켓 중계)로 두고 CONNECT 호스트 검사 | 프록시를 무시하는 프로그램은 네트워크 없음(= 거부, 안전한 실패)                                                                                                                                                 |
+| Landlock                                         | 파일 시스템 접근 제한, ABI v4(커널 6.7+)부터 TCP bind/connect **포트** 제한                | IP/호스트 단위 제한 불가                                                                                                                                                                                        |
+| seccomp                                          | 소켓 패밀리 제한 등                                                                        | 세밀한 목적지 제어 불가                                                                                                                                                                                         |
+| nftables + cgroup v2 매칭                        | 프로세스 그룹 단위 이그레스 규칙(L3)                                                       | root 필요 → 관리형 설치에서만                                                                                                                                                                                   |
+
+권장 구성(Phase 5): `bwrap --unshare-net` + 허용 목록 프록시. 사용 불가 시 셸 도구 비활성.
+
+### 6.2 Windows 11
+
+비특권 프로세스가 자식의 네트워크를 목적지 단위로 제한하는 표준 수단이 없습니다.
+
+| 수단                     | 효과                                                       | 제약                                                                                                                                                                        |
+| ------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AppContainer로 자식 실행 | `internetClient` 등 capability를 주지 않으면 네트워크 불가 | 네이티브 도우미 필요(CreateProcess + SECURITY_CAPABILITIES), 작업 폴더에 AppContainer SID ACL 부여 필요, 많은 개발 도구가 AppContainer에서 비정상 동작 가능 - **조사 단계** |
+| Job Object               | 프로세스 트리 추적·일괄 종료, 자원 제한                    | 네트워크 제한 기능 없음                                                                                                                                                     |
+| Windows 방화벽/WFP 규칙  | 프로그램 경로·사용자·AppContainer 단위 이그레스 규칙(L3)   | 관리자 권한. 경로 기준 규칙은 `node.exe`처럼 공용 실행 파일에 대해 부정확                                                                                                   |
+| WSL에서 도구 실행        | Linux 어댑터 사용                                          | WSL 필요, Windows 쪽 파일 경로 매핑                                                                                                                                         |
+
+권장(Phase 5): Windows는 기본적으로 셸 도구 비활성. (a) AppContainer 도우미 PoC, (b) WSL 경유 실행 중 검증된 쪽을 채택. 관리형 설치는 WFP/방화벽 규칙(L3)을 설치 프로그램이 배포.
+
+### 6.3 WSL 특이 사항
+
+- WSL2 Linux 프로세스는 interop으로 **Windows 실행 파일을 실행할 수 있어** Linux 샌드박스를 벗어날 수 있습니다. 샌드박스 안에서는 `/init`·`binfmt_misc` interop 경로를 차단하거나 `wsl.conf`의 `[interop] enabled=false`를 요구합니다.
+- Windows 11의 WSL용 Hyper-V 방화벽(관리자 설정)으로 WSL VM 이그레스를 L3로 제한할 수 있습니다.
+- 네트워크 모드(NAT/mirrored)에 따라 `localhost` 의미가 달라지므로, 엔드포인트 허용 목록에서 루프백 사용 시 주의 문구를 표시합니다.
+
+## 7. MCP
+
+- 기본 거부. 관리자 `tools.mcp.servers`에 등록된 서버만, 등록 형식: stdio(실행 파일 경로 + 인자 + 해시) 또는 URL(네트워크 허용 목록 검사).
+- stdio 서버는 자식 프로세스이므로 도구 트래픽 정책(L2 어댑터) 적용.
+- MCP 서버가 제공하는 도구는 `trust: untrusted`로 분류되어 승인 엔진의 `ask`가 기본.
+
+## 8. 감사
+
+- 이벤트 타입은 판별 유니언으로 고정(현재: `policy.loaded`, `policy.invalid`, `policy.override_ignored`, `endpoint.allowed`, `endpoint.denied`, `endpoint.redirect_blocked`, `model.denied`, `tool.allowed`, `tool.denied`, `secret.missing`). 추가 예정: `approval.requested/resolved`, `file.sensitive_blocked`, `sandbox.unavailable`, `policy.signature_invalid`.
+- 필드는 식별자·개수만. 인자·내용 금지.
+- 무결성: 현재 없음(로컬 사용자가 수정 가능). 향후 해시 체인 + 수집기 전송.
+
+## 9. 보안 테스트 전략
+
+- 정책 엔진: 우선순위·결정성·실패 시 거부 단위 테스트(현재 있음).
+- PEP: 가짜 서버로 "허용 목록 밖 요청 0건" 검증(현재 있음).
+- 어댑터: 플랫폼별 통합 테스트 - 샌드박스 안에서 허용 목록 밖으로 `curl`/소켓 연결 시도 → 실패해야 함. CI 러너(Windows, Ubuntu, WSL)별 실행.
+- 누출 테스트: 정해진 표식 문자열을 프롬프트·파일·비밀값에 넣고 로그·텔레메트리 출력 전체에서 표식이 없음을 확인(현재 일부 있음).

@@ -1,0 +1,41 @@
+import { formatError } from '@blackbear/shared';
+import { TOOL_REASON_TEXT } from '@blackbear/security';
+import { ExitCode, exitCodeFor } from '../io.js';
+import { createProvider } from '../runtime.js';
+import type { Runtime, RuntimeDeps } from '../runtime.js';
+import { createSession } from '../session.js';
+
+/** One-shot, non-interactive turn: answer on stdout, tool events and errors on stderr. */
+export async function ask(
+  runtime: Runtime,
+  prompt: string,
+  signal: AbortSignal,
+  deps: RuntimeDeps = {},
+): Promise<number> {
+  const { io } = runtime;
+  const session = createSession(runtime, createProvider(runtime, deps));
+  const { events } = session;
+
+  events.on('assistant_delta', (e) => io.stdout.write(e.delta));
+  events.on('assistant_message', (e) => {
+    if (e.text !== '' && !e.text.endsWith('\n')) io.stdout.write('\n');
+  });
+  events.on('tool_call', (e) => io.stderr.write(`[도구] ${e.toolName} 실행\n`));
+  events.on('tool_result', (e) =>
+    io.stderr.write(`[도구] ${e.toolName} ${e.ok ? '완료' : '실패'} (${e.summary})\n`),
+  );
+  events.on('tool_denied', (e) =>
+    io.stderr.write(
+      `[도구] ${e.toolName} 거부: ${e.reason === 'unknown_tool' ? '알 수 없는 도구' : TOOL_REASON_TEXT[e.reason]}\n`,
+    ),
+  );
+
+  const result = await session.agent.runTurn(prompt, signal);
+  if (result.status === 'completed') return ExitCode.Ok;
+  if (result.error) {
+    if (result.text !== '') io.stdout.write('\n');
+    io.stderr.write(`${formatError(result.error)}\n`);
+    return exitCodeFor(result.error);
+  }
+  return ExitCode.Failure;
+}

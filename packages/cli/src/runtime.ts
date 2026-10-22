@@ -1,0 +1,202 @@
+import { join, resolve } from 'node:path';
+import { BlackbearError, ErrorCode, FileSink, Logger } from '@blackbear/shared';
+import {
+  ENDPOINT_REASON_TEXT,
+  defaultUserConfigPath,
+  evaluateEndpoint,
+  isModelAllowed,
+  loadAdminPolicy,
+  loadUserConfig,
+  recordAudit,
+  resolvePolicy,
+  userHomeDir,
+} from '@blackbear/security';
+import type {
+  AdminPolicyLoad,
+  EffectivePolicy,
+  UserConfig,
+  UserConfigLoad,
+} from '@blackbear/security';
+import { MockProvider, OpenAICompatibleProvider } from '@blackbear/core';
+import type { LlmProvider } from '@blackbear/core';
+import type { GlobalOptions } from './args.js';
+import type { Io } from './io.js';
+
+export interface Runtime {
+  admin: AdminPolicyLoad;
+  user: UserConfigLoad;
+  /** User config with CLI overrides applied. */
+  config: UserConfig;
+  policy: EffectivePolicy;
+  logger: Logger;
+  logFile: string;
+  io: Io;
+}
+
+export interface RuntimeDeps {
+  /** Test hook: replaces the OS-managed admin policy location. */
+  systemPolicyPath?: string;
+  fetch?: typeof fetch;
+}
+
+function applyOverrides(config: UserConfig, options: GlobalOptions): UserConfig {
+  const provider = { ...config.provider };
+  if (options.mock) provider.type = 'mock';
+  if (options.model !== undefined) provider.model = options.model;
+  if (options.baseUrl !== undefined) {
+    provider.baseUrl = options.baseUrl;
+    // An explicit server address means a real provider, unless --mock was also given.
+    if (!options.mock) provider.type = 'openai-compatible';
+  }
+  const logging = { ...config.logging };
+  if (options.logLevel !== undefined) logging.level = options.logLevel;
+  return { ...config, provider, logging };
+}
+
+function logFilePath(config: UserConfig, io: Io): string {
+  const dir = config.logging.dir ? resolve(config.logging.dir) : join(userHomeDir(io.env), 'logs');
+  const now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join('-');
+  return join(dir, `blackbear-${day}.log`);
+}
+
+/**
+ * Loads admin policy and user config, resolves the effective policy and sets
+ * up logging. Throws BB_CONFIG_INVALID for an unusable user config; an
+ * invalid admin policy does not throw but resolves to default deny.
+ */
+export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = {}): Runtime {
+  const admin = loadAdminPolicy({
+    env: io.env,
+    ...(deps.systemPolicyPath === undefined ? {} : { systemPath: deps.systemPolicyPath }),
+  });
+  const user = loadUserConfig(
+    options.config ? resolve(io.cwd, options.config) : defaultUserConfigPath(io.env),
+  );
+  const config = applyOverrides(user.config, options);
+  const policy = resolvePolicy({ admin, user: { source: user.source, config } });
+  const logFile = logFilePath(config, io);
+  const logger = new Logger({ level: config.logging.level, sink: new FileSink(logFile) });
+
+  if (admin.overrideIgnored) {
+    recordAudit(logger, { type: 'policy.override_ignored', reason: 'system_policy_present' });
+  }
+  if (admin.source.status === 'invalid') {
+    recordAudit(logger, {
+      type: 'policy.invalid',
+      source: 'admin',
+      issueCount: admin.issues.length,
+    });
+  }
+  recordAudit(logger, {
+    type: 'policy.loaded',
+    adminStatus: admin.source.status,
+    adminOverride: admin.source.override === true,
+    userStatus: user.source.status,
+    allowedEndpointCount: policy.network.allowedEndpoints.length,
+    allowedToolCount: policy.tools.allowed.length,
+    noteCount: policy.notes.length,
+  });
+  return { admin, user, config, policy, logger, logFile, io };
+}
+
+export interface ProviderSetup {
+  provider: LlmProvider;
+  /** Undefined only when `requireModel` was false and none is configured. */
+  model: string | undefined;
+  apiKeyMissing: boolean;
+}
+
+/** Throws BB_POLICY_ENDPOINT_* unless `url` is allowed by the effective policy. */
+export function assertEndpointAllowed(url: string, runtime: Runtime, opId?: string): void {
+  const decision = evaluateEndpoint(url, runtime.policy.network);
+  if (decision.allowed) return;
+  const where = decision.endpoint
+    ? { host: decision.endpoint.host, port: decision.endpoint.port }
+    : {};
+  recordAudit(runtime.logger, { type: 'endpoint.denied', reason: decision.reason, ...where }, opId);
+  const invalid = decision.endpoint === undefined;
+  throw new BlackbearError(
+    invalid ? ErrorCode.PolicyEndpointInvalid : ErrorCode.PolicyEndpointDenied,
+    `엔드포인트가 거부되었습니다: ${ENDPOINT_REASON_TEXT[decision.reason]}`,
+    { details: { reason: decision.reason } },
+  );
+}
+
+/**
+ * Builds the configured provider after the policy checks. No request is sent
+ * to an endpoint that is not allowlisted; the same check also runs before
+ * every individual request (guard), so later URL changes cannot bypass it.
+ */
+export function createProvider(
+  runtime: Runtime,
+  deps: RuntimeDeps = {},
+  requireModel = true,
+): ProviderSetup {
+  const { config, policy, logger, io } = runtime;
+  const p = config.provider;
+
+  if (p.type === 'mock') {
+    return {
+      provider: new MockProvider({ chunkDelayMs: 12 }),
+      model: p.model ?? 'mock-echo',
+      apiKeyMissing: false,
+    };
+  }
+  if (!p.baseUrl) {
+    throw new BlackbearError(
+      ErrorCode.ConfigMissingValue,
+      'provider.baseUrl이 설정되지 않았습니다. 설정 파일이나 --base-url로 지정하거나, --mock을 사용하세요.',
+    );
+  }
+  if (requireModel && !p.model) {
+    throw new BlackbearError(
+      ErrorCode.ConfigMissingValue,
+      'provider.model이 설정되지 않았습니다. `blackbear model list`로 확인 후 설정 파일이나 -m으로 지정하세요.',
+    );
+  }
+
+  assertEndpointAllowed(p.baseUrl, runtime);
+  const decision = evaluateEndpoint(p.baseUrl, policy.network);
+  if (decision.allowed) {
+    const { scheme, host, port } = decision.endpoint;
+    recordAudit(logger, { type: 'endpoint.allowed', scheme, host, port });
+  }
+
+  if (p.model && !isModelAllowed(p.model, policy)) {
+    recordAudit(logger, { type: 'model.denied', model: p.model });
+    throw new BlackbearError(
+      ErrorCode.PolicyModelDenied,
+      `관리자 정책이 허용하지 않은 모델입니다: ${p.model}`,
+    );
+  }
+
+  let apiKey: string | undefined;
+  let apiKeyMissing = false;
+  if (p.apiKeyEnv) {
+    apiKey = io.env[p.apiKeyEnv];
+    if (!apiKey) {
+      apiKeyMissing = true;
+      recordAudit(logger, { type: 'secret.missing', envName: p.apiKeyEnv });
+    }
+  }
+
+  const host = decision.allowed ? decision.endpoint.host : '';
+  const provider = new OpenAICompatibleProvider({
+    baseUrl: p.baseUrl,
+    model: p.model ?? '',
+    timeoutMs: p.timeoutMs,
+    stream: p.stream,
+    toolCalling: p.toolCalling,
+    apiKey,
+    guard: (url) => assertEndpointAllowed(url, runtime),
+    onRedirectBlocked: (status) =>
+      recordAudit(logger, { type: 'endpoint.redirect_blocked', host, status }),
+    logger,
+    name: 'vllm',
+    ...(deps.fetch ? { fetch: deps.fetch } : {}),
+  });
+  return { provider, model: p.model, apiKeyMissing };
+}

@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "network": {
+    "allowedEndpoints": [
+      { "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM (예시 주소)" }
+    ],
+    "deniedHosts": ["openai.com", "anthropic.com", "googleapis.com"],
+    "requireTls": false
+  },
+  "models": {
+    "allowed": ["Qwen/Qwen2.5-Coder-32B-Instruct"]
+  },
+  "tools": {
+    "allowed": ["current_time"]
+  },
+  "execution": {
+    "shell": "disabled",
+    "untrustedTools": "disabled"
+  },
+  "agent": {
+    "maxIterations": 8
+  }
+}

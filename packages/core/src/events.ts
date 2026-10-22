@@ -1,0 +1,80 @@
+import type { ErrorCode } from '@blackbear/shared';
+import type { ToolDenyReason } from '@blackbear/security';
+import type { Usage } from './provider.js';
+
+export type TurnStatus = 'completed' | 'cancelled' | 'timeout' | 'max_iterations' | 'error';
+
+export type AgentEvent =
+  | { type: 'turn_start'; opId: string }
+  | { type: 'iteration_start'; opId: string; iteration: number; maxIterations: number }
+  | { type: 'assistant_delta'; opId: string; delta: string }
+  | { type: 'assistant_message'; opId: string; text: string; toolCallCount: number }
+  | { type: 'tool_call'; opId: string; callId: string; toolName: string }
+  | {
+      type: 'tool_result';
+      opId: string;
+      callId: string;
+      toolName: string;
+      ok: boolean;
+      summary: string;
+    }
+  | {
+      type: 'tool_denied';
+      opId: string;
+      callId: string;
+      toolName: string;
+      reason: ToolDenyReason | 'unknown_tool';
+    }
+  | { type: 'error'; opId: string; code: ErrorCode; message: string }
+  | {
+      type: 'turn_end';
+      opId: string;
+      status: TurnStatus;
+      iterations: number;
+      usage?: Usage;
+    };
+
+export type AgentEventType = AgentEvent['type'];
+export type AgentEventOf<T extends AgentEventType> = Extract<AgentEvent, { type: T }>;
+
+type Handler<E> = (event: E) => void;
+
+/**
+ * Synchronous, typed event dispatcher. Handlers run in registration order; a
+ * throwing handler is isolated and reported to `onHandlerError` so one broken
+ * renderer cannot abort an agent turn.
+ */
+export class EventDispatcher {
+  private readonly handlers = new Map<AgentEventType | '*', Set<Handler<AgentEvent>>>();
+
+  constructor(
+    private readonly onHandlerError: (error: unknown, event: AgentEvent) => void = () => undefined,
+  ) {}
+
+  on<T extends AgentEventType>(type: T, handler: Handler<AgentEventOf<T>>): () => void;
+  on(type: '*', handler: Handler<AgentEvent>): () => void;
+  on(type: AgentEventType | '*', handler: Handler<never>): () => void {
+    const h = handler as Handler<AgentEvent>;
+    let set = this.handlers.get(type);
+    if (!set) {
+      set = new Set();
+      this.handlers.set(type, set);
+    }
+    set.add(h);
+    return () => {
+      set.delete(h);
+    };
+  }
+
+  emit(event: AgentEvent): void {
+    const specific = this.handlers.get(event.type);
+    const wildcard = this.handlers.get('*');
+    for (const handler of [...(specific ?? []), ...(wildcard ?? [])]) {
+      try {
+        handler(event);
+      } catch (error) {
+        this.onHandlerError(error, event);
+      }
+    }
+  }
+}

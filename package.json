@@ -1,0 +1,40 @@
+{
+  "name": "blackbear-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Blackbear: 사내 로컬 LLM용 터미널 코딩 에이전트 (Phase 1)",
+  "license": "UNLICENSED",
+  "type": "module",
+  "workspaces": [
+    "packages/shared",
+    "packages/security",
+    "packages/core",
+    "packages/cli"
+  ],
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "blackbear": "node packages/cli/dist/bin.js",
+    "build": "tsc -b",
+    "clean": "tsc -b --clean",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "validate": "npm run typecheck && npm run lint && npm run format:check && npm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.18.0",
+    "@types/react": "^19.1.13",
+    "eslint": "^10.13.0",
+    "ink-testing-library": "^4.0.0",
+    "prettier": "^3.6.2",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.44.0",
+    "vitest": "^3.2.4"
+  }
+}

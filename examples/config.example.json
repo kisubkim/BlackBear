@@ -1,0 +1,20 @@
+{
+  "provider": {
+    "type": "openai-compatible",
+    "baseUrl": "http://10.0.0.5:8000/v1",
+    "model": "Qwen/Qwen2.5-Coder-32B-Instruct",
+    "timeoutMs": 60000,
+    "stream": true,
+    "toolCalling": false
+  },
+  "agent": {
+    "maxIterations": 8,
+    "turnTimeoutMs": 300000
+  },
+  "logging": {
+    "level": "info"
+  },
+  "restrictions": {
+    "disabledTools": []
+  }
+}

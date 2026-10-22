@@ -1,0 +1,32 @@
+# 의존성·빌드 산출물
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# 로컬 실행 데이터 (세션 DB, 로그) - 대화 내용이 들어 있을 수 있음
+.blackbear/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+
+# 비밀값·자격 증명
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# 생성 산출물 (SBOM, 고지 파일, 패키지)
+sbom*.json
+THIRD_PARTY_NOTICES.txt
+*.tgz
+
+# 편집기·OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
