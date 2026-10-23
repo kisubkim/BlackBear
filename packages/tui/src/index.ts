@@ -8,3 +8,4 @@ export * from './editor.js';
 export * from './keys.js';
 export * from './key-source.js';
 export * from './width.js';
+export * from './cursor.js';

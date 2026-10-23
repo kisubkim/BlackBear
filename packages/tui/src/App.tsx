@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Static, Text, useApp } from 'ink';
+import { Box, Static, Text, useApp, useCursor, useStdout } from 'ink';
 import { MODE_LABEL, TOOL_REASON_TEXT, availableModes } from '@blackbear/policy';
 import type { Agent, EventDispatcher } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
@@ -30,6 +30,7 @@ import {
 } from './editor.js';
 import type { EditorState } from './editor.js';
 import { EditorView } from './EditorView.js';
+import { editorCursorPosition, textRows } from './cursor.js';
 import type { Key } from './keys.js';
 import type { KeySource } from './key-source.js';
 
@@ -110,6 +111,8 @@ export function transcriptLines(
 export function App(props: AppProps) {
   const { agent, events, title, subtitle, active, keys, sessions, models, flushMs = 40 } = props;
   const { exit } = useApp();
+  const { stdout } = useStdout();
+  const { setCursorPosition } = useCursor();
   const commands = useMemo(() => props.commands ?? builtinCommands(), [props.commands]);
   const nextId = useRef(1);
   const [lines, setLines] = useState<Line[]>(() => {
@@ -364,13 +367,29 @@ export function App(props: AppProps) {
     [keys, handleKey],
   );
 
+  // Re-render on resize so the real cursor position follows the new wrapping.
+  useEffect(() => {
+    const onResize = (): void => setRevision((r) => r + 1);
+    stdout.on('resize', onResize);
+    return () => {
+      stdout.off('resize', onResize);
+    };
+  }, [stdout]);
+
+  // Put the real terminal cursor where the editor cursor is, so the IME
+  // composition window and text appear in place rather than below the UI.
+  const columns = stdout.columns > 0 ? stdout.columns : 80;
+  const showStreaming = busy && streaming !== '';
+  const rowsBefore = (showStreaming ? textRows(streaming, columns) : 0) + (busy ? 1 : 0);
+  setCursorPosition(editorCursorPosition(editor, columns, rowsBefore));
+
   const suggestions = /^\/\S*$/.test(editor.text) ? commands.complete(editor.text.slice(1)) : [];
   const sessionLabel = sessions ? (sessions.currentId ?? '새 대화(첫 응답 후 저장)') : '저장 안 함';
 
   return (
     <Box flexDirection="column">
       <Static items={lines}>{(line) => <LineView key={line.id} line={line} />}</Static>
-      {busy && streaming !== '' ? <Text>{streaming}</Text> : null}
+      {showStreaming ? <Text>{streaming}</Text> : null}
       {busy ? <Text dimColor>… 응답 생성 중 (Esc 또는 Ctrl+C로 취소)</Text> : null}
       <EditorView state={editor} placeholder="메시지를 입력하세요 (/help)" dimmed={busy} />
       {suggestions.length > 0 ? (
