@@ -40,3 +40,23 @@ export function textWidth(text: string): number {
   for (const ch of text) width += charWidth(ch);
   return width;
 }
+
+/** Cuts `text` to at most `width` columns, ending with "…" when shortened. */
+export function truncateToWidth(text: string, width: number): string {
+  if (textWidth(text) <= width) return text;
+  if (width <= 0) return '';
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    const w = charWidth(ch);
+    if (used + w > width - 1) break;
+    out += ch;
+    used += w;
+  }
+  return `${out}…`;
+}
+
+/** Pads `text` with spaces to `width` columns (display width, not string length). */
+export function padToWidth(text: string, width: number): string {
+  return text + ' '.repeat(Math.max(0, width - textWidth(text)));
+}

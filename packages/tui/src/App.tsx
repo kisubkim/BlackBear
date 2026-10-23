@@ -8,13 +8,14 @@ import type { Agent, EventDispatcher } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
 import { builtinCommands } from './builtin-commands.js';
 import type { AppContext, ModelPort, SessionPort } from './builtin-commands.js';
-import { completeSlash, parseSlash } from './commands.js';
+import { parseSlash } from './commands.js';
 import type { CommandIo, CommandRegistry, OutputKind } from './commands.js';
 import {
   EMPTY_EDITOR,
   InputHistory,
   backspace,
   continuationNewline,
+  cursorPosition,
   deleteForward,
   deleteToLineEnd,
   deleteToLineStart,
@@ -22,6 +23,7 @@ import {
   insert,
   lineEnd,
   lineStart,
+  lines as editorLines,
   moveHorizontal,
   moveVertical,
   setText,
@@ -30,7 +32,11 @@ import {
 } from './editor.js';
 import type { EditorState } from './editor.js';
 import { EditorView } from './EditorView.js';
-import { editorCursorPosition, textRows } from './cursor.js';
+import { EDITOR_PREFIX_WIDTH, editorCursorPosition, wrappedRows } from './cursor.js';
+import { computeLiveLayout, scrollbackRows } from './live-layout.js';
+import { moveSelection, slashPopup } from './popup.js';
+import type { PopupItem, SlashPopup } from './popup.js';
+import { padToWidth, textWidth, truncateToWidth } from './width.js';
 import type { Key } from './keys.js';
 import type { KeySource } from './key-source.js';
 
@@ -51,6 +57,8 @@ export interface AppProps {
   /** Conversation restored with --resume/--continue, shown at start. */
   initialMessages?: readonly ChatMessage[];
   commands?: CommandRegistry<AppContext>;
+  /** Keep the input pinned to the bottom of the terminal (default true). */
+  pinInput?: boolean;
   /** Interval for flushing streamed text to the screen. */
   flushMs?: number;
 }
@@ -64,6 +72,7 @@ interface Line {
 }
 
 const RESTORE_SHOWN = 20;
+const PLACEHOLDER = '메시지를 입력하세요 (/ 명령)';
 
 function LineView({ line }: { line: Line }) {
   switch (line.kind) {
@@ -89,6 +98,35 @@ function LineView({ line }: { line: Line }) {
   }
 }
 
+const popupLabel = (item: PopupItem): string => `/${item.name}${item.args ? ` ${item.args}` : ''}`;
+
+/**
+ * One row per command. Rows are aligned by display width (Hangul = 2 columns)
+ * and cut to the terminal width, so they never wrap: a wrapped row would make
+ * the live region taller than the layout planned.
+ */
+function PopupView({ popup, columns }: { popup: SlashPopup; columns: number }) {
+  const labelWidth = Math.max(...popup.items.map((i) => textWidth(popupLabel(i))));
+  return (
+    <Box flexDirection="column">
+      {popup.visible.map((item, i) => {
+        const selected = popup.offset + i === popup.selected;
+        const row = `${selected ? '› ' : '  '}${padToWidth(popupLabel(item), labelWidth)}  ${item.description}`;
+        return (
+          <Text
+            key={item.name}
+            color={selected ? 'cyan' : undefined}
+            dimColor={!selected}
+            wrap="truncate"
+          >
+            {truncateToWidth(row, Math.max(1, columns - 1))}
+          </Text>
+        );
+      })}
+    </Box>
+  );
+}
+
 /** Scrollback lines for a restored conversation (tool output is summarized, not reprinted). */
 export function transcriptLines(
   messages: readonly ChatMessage[],
@@ -108,8 +146,20 @@ export function transcriptLines(
   return out;
 }
 
+/** Rows the editor occupies, matching EditorView (cursor block and placeholder included). */
+function editorRows(state: EditorState, columns: number): number {
+  if (state.text === '') return wrappedRows(`›  ${PLACEHOLDER}`, columns);
+  const { line, column } = cursorPosition(state);
+  const pad = ' '.repeat(EDITOR_PREFIX_WIDTH);
+  return editorLines(state).reduce((sum, text, i) => {
+    const atEnd = i === line && column >= Array.from(text).length;
+    return sum + wrappedRows(`${pad}${text}${atEnd ? ' ' : ''}`, columns);
+  }, 0);
+}
+
 export function App(props: AppProps) {
   const { agent, events, title, subtitle, active, keys, sessions, models, flushMs = 40 } = props;
+  const pinInput = props.pinInput ?? true;
   const { exit } = useApp();
   const { stdout } = useStdout();
   const { setCursorPosition } = useCursor();
@@ -131,21 +181,47 @@ export function App(props: AppProps) {
   const [streaming, setStreaming] = useState('');
   const [busy, setBusy] = useState(false);
   const [editor, setEditor] = useState<EditorState>(EMPTY_EDITOR);
+  const [selected, setSelected] = useState(0);
   // Bumped after commands that change model/mode/session, to refresh the status line.
   const [, setRevision] = useState(0);
   const buffer = useRef('');
   const editorRef = useRef<EditorState>(EMPTY_EDITOR);
   const busyRef = useRef(false);
+  const selectedRef = useRef(0);
+  // Editor text for which the popup was dismissed with Esc.
+  const dismissedRef = useRef<string | null>(null);
   const history = useRef(new InputHistory());
+  // Live-region bookkeeping for the pinned layout.
+  const reservedRef = useRef<number | null>(null);
+  const staticCountRef = useRef(0);
 
   const push = useCallback((kind: LineKind, text: string) => {
     setLines((prev) => [...prev, { id: nextId.current++, kind, text }]);
   }, []);
 
-  const edit = useCallback((next: EditorState) => {
-    editorRef.current = next;
-    setEditor(next);
+  const select = useCallback((index: number) => {
+    selectedRef.current = index;
+    setSelected(index);
   }, []);
+
+  const edit = useCallback(
+    (next: EditorState) => {
+      if (next.text !== editorRef.current.text) {
+        select(0);
+        dismissedRef.current = null;
+      }
+      editorRef.current = next;
+      setEditor(next);
+    },
+    [select],
+  );
+
+  /** The popup for the current editor text, or null when hidden. */
+  const currentPopup = useCallback((): SlashPopup | null => {
+    const text = editorRef.current.text;
+    if (dismissedRef.current === text) return null;
+    return slashPopup(commands, text, selectedRef.current);
+  }, [commands]);
 
   useEffect(() => {
     const offs = [
@@ -254,8 +330,44 @@ export function App(props: AppProps) {
     setRevision((r) => r + 1);
   }, [agent, push]);
 
+  /** Keys handled by the open slash popup. Returns true when consumed. */
+  const handlePopupKey = useCallback(
+    (key: Key, popup: SlashPopup): boolean => {
+      const item = popup.items[popup.selected];
+      if (!item) return false;
+      switch (key.type) {
+        case 'move':
+          if (key.to === 'up' || key.to === 'down') {
+            select(moveSelection(popup, key.to === 'up' ? -1 : 1));
+            return true;
+          }
+          return false;
+        case 'tab':
+          edit(setText(`/${item.name} `));
+          return true;
+        case 'enter':
+          // Commands with a required argument (`<…>`) get completed; the rest run right away.
+          if (item.args?.startsWith('<')) edit(setText(`/${item.name} `));
+          else {
+            edit(setText(`/${item.name}`));
+            submit();
+          }
+          return true;
+        case 'escape':
+          dismissedRef.current = editorRef.current.text;
+          setRevision((r) => r + 1);
+          return true;
+        default:
+          return false;
+      }
+    },
+    [edit, select, submit],
+  );
+
   const handleKey = useCallback(
     (key: Key) => {
+      const popup = currentPopup();
+      if (popup && handlePopupKey(key, popup)) return;
       const state = editorRef.current;
       switch (key.type) {
         case 'text':
@@ -280,11 +392,8 @@ export function App(props: AppProps) {
         case 'delete-word':
           edit(deleteWordBefore(state));
           return;
-        case 'tab': {
-          const completed = completeSlash(commands, state.text);
-          if (completed) edit(setText(completed));
+        case 'tab':
           return;
-        }
         case 'shift-tab':
           cycleMode();
           return;
@@ -356,7 +465,7 @@ export function App(props: AppProps) {
           return;
       }
     },
-    [cancel, commands, cycleMode, edit, exit, submit],
+    [cancel, currentPopup, cycleMode, edit, exit, handlePopupKey, submit],
   );
 
   useEffect(
@@ -367,7 +476,7 @@ export function App(props: AppProps) {
     [keys, handleKey],
   );
 
-  // Re-render on resize so the real cursor position follows the new wrapping.
+  // Re-render on resize so layout and cursor follow the new terminal size.
   useEffect(() => {
     const onResize = (): void => setRevision((r) => r + 1);
     stdout.on('resize', onResize);
@@ -376,27 +485,56 @@ export function App(props: AppProps) {
     };
   }, [stdout]);
 
+  const columns = stdout.columns > 0 ? stdout.columns : 80;
+  const rows = stdout.rows > 0 ? stdout.rows : 24;
+  const popup =
+    dismissedRef.current === editor.text ? null : slashPopup(commands, editor.text, selected);
+
+  // Scrollback printed since the previous render takes over space reserved above the live region.
+  const newLines = lines.slice(staticCountRef.current);
+  staticCountRef.current = lines.length;
+  const newStaticRows = newLines.reduce(
+    (sum, l) => sum + scrollbackRows(l.text, columns, l.kind === 'user' ? 2 : 0),
+    0,
+  );
+  const busyRows = busy ? 1 : 0;
+  const popupRows = popup ? popup.visible.length : 0;
+  const fixedRows = busyRows + 1 + popupRows + editorRows(editor, columns) + 1;
+  const layout = computeLiveLayout({
+    rows,
+    columns,
+    reserved: pinInput ? (reservedRef.current ?? rows - 1) : 0,
+    newStaticRows,
+    fixedRows,
+    streaming: busy ? streaming : '',
+  });
+  reservedRef.current = layout.height;
+
   // Put the real terminal cursor where the editor cursor is, so the IME
   // composition window and text appear in place rather than below the UI.
-  const columns = stdout.columns > 0 ? stdout.columns : 80;
-  const showStreaming = busy && streaming !== '';
-  const rowsBefore = (showStreaming ? textRows(streaming, columns) : 0) + (busy ? 1 : 0);
-  setCursorPosition(editorCursorPosition(editor, columns, rowsBefore));
+  const rowsBeforeEditor = layout.pad + layout.streamRows + busyRows + 1 + popupRows;
+  setCursorPosition(editorCursorPosition(editor, columns, rowsBeforeEditor));
 
-  const suggestions = /^\/\S*$/.test(editor.text) ? commands.complete(editor.text.slice(1)) : [];
   const sessionLabel = sessions ? (sessions.currentId ?? '새 대화(첫 응답 후 저장)') : '저장 안 함';
+  const status = popup
+    ? `↑↓ 선택 · Enter 실행 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`
+    : `${MODE_LABEL[agent.mode].split(' ')[0]} · ${agent.model} · 세션 ${sessionLabel}`;
 
   return (
     <Box flexDirection="column">
       <Static items={lines}>{(line) => <LineView key={line.id} line={line} />}</Static>
-      {showStreaming ? <Text>{streaming}</Text> : null}
-      {busy ? <Text dimColor>… 응답 생성 중 (Esc 또는 Ctrl+C로 취소)</Text> : null}
-      <EditorView state={editor} placeholder="메시지를 입력하세요 (/help)" dimmed={busy} />
-      {suggestions.length > 0 ? (
-        <Text dimColor>{suggestions.map((s) => `/${s}`).join('  ')}</Text>
+      {layout.pad > 0 ? <Box height={layout.pad} /> : null}
+      {layout.streamText !== '' ? <Text>{layout.streamText}</Text> : null}
+      {busy ? (
+        <Text dimColor wrap="truncate">
+          {truncateToWidth('… 응답 생성 중 (Esc 또는 Ctrl+C로 취소)', Math.max(1, columns - 1))}
+        </Text>
       ) : null}
-      <Text dimColor>
-        {`${MODE_LABEL[agent.mode].split(' ')[0]} · ${agent.model} · 세션 ${sessionLabel}`}
+      <Text dimColor>{'─'.repeat(columns)}</Text>
+      {popup ? <PopupView popup={popup} columns={columns} /> : null}
+      <EditorView state={editor} placeholder={PLACEHOLDER} dimmed={busy} />
+      <Text dimColor wrap="truncate">
+        {truncateToWidth(status, Math.max(1, columns - 1))}
       </Text>
     </Box>
   );

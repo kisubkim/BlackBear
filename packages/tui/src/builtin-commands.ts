@@ -124,7 +124,7 @@ const model: SlashCommand<AppContext> = {
 
 const mode: SlashCommand<AppContext> = {
   name: 'mode',
-  args: '[ask|plan|architect|code|debug]',
+  args: '[모드]',
   description: '에이전트 모드 보기 / 바꾸기',
   run: (args, ctx, io) => {
     const available = availableModes(ctx.agent.profile);

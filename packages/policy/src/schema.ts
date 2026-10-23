@@ -225,6 +225,15 @@ export const UserConfigSchema = z
       })
       .strict()
       .default({}),
+    ui: z
+      .object({
+        /** Clear the screen and scrollback (like `cls`) when the TUI starts. */
+        clearScreen: z.boolean().default(true),
+        /** Keep the input area pinned to the bottom of the terminal. */
+        pinInput: z.boolean().default(true),
+      })
+      .strict()
+      .default({}),
     logging: z
       .object({
         level: z.enum(LOG_LEVELS).default('info'),

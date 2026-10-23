@@ -41,6 +41,10 @@ export async function runInteractive(
     data: { provider: setup.provider.id, resumed: Boolean(session.resumed) },
   });
   // This is the only reader of the terminal; Ink gets a dummy stdin so keys are never parsed twice.
+  if (runtime.config.ui.clearScreen) {
+    // Like `cls`: clear the screen and scrollback, cursor to the top-left.
+    process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+  }
   const keys = createTerminalKeySource(process.stdin, process.stdout);
   const notices: string[] = [];
   if (session.recorder) {
@@ -57,6 +61,7 @@ export async function runInteractive(
       sessions={session.recorder}
       models={createModelPort(runtime, setup, session.agent)}
       initialMessages={session.resumed?.messages ?? []}
+      pinInput={runtime.config.ui.pinInput}
     />,
     { exitOnCtrlC: false, stdin: new PassThrough() as unknown as NodeJS.ReadStream },
   );

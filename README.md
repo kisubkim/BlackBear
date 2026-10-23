@@ -68,6 +68,18 @@ Mock 프로바이더는 네트워크를 쓰지 않고 입력을 되돌려 줍니
 
 ## 대화형 TUI
 
+시작하면 화면을 지우고(`cls`처럼) 입력창을 화면 맨 아래에 고정합니다. 대화는 구분선 위로 쌓입니다.
+
+```
+Blackbear v0.1.0 …            ← 배너, 대화 기록(위로 쌓임)
+› 질문
+답변 …
+────────────────────────      ← 구분선
+  /help    단축키와 명령 목록  ← "/" 입력 시 위로 펼쳐지는 명령 목록(↑↓ 선택, Enter 실행)
+› /                           ← 입력창(여러 줄)
+Ask · gemma4:12b · 세션 …     ← 상태줄
+```
+
 | 키                                   | 동작                                                             |
 | ------------------------------------ | ---------------------------------------------------------------- |
 | Enter                                | 전송                                                             |
@@ -80,6 +92,7 @@ Mock 프로바이더는 네트워크를 쓰지 않고 입력을 되돌려 줍니
 | Ctrl+C                               | 응답 취소 → 입력 지우기 → 종료                                   |
 
 슬래시 명령: `/help`, `/new`(=`/clear`), `/model [ID]`, `/mode [모드]`, `/sessions [all]`, `/resume <ID>`, `/exit`.
+`/`를 입력하면 명령 목록이 입력창 위로 펼쳐집니다. ↑↓로 고르고 Enter로 실행(필수 인자가 있는 명령은 인자 입력 상태로 채움), Tab으로 완성, Esc로 닫습니다.
 여러 줄 붙여넣기는 줄 단위로 전송되지 않고 편집기에 그대로 들어갑니다(bracketed paste).
 
 에이전트 모드는 Ask(질의응답, 읽기 전용)만 사용할 수 있습니다. Plan·Architect·Code는 Phase 4,
@@ -165,7 +178,8 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
     "apiKeyEnv": "VLLM_API_KEY"
   },
   "agent": { "mode": "ask" },
-  "session": { "enabled": true, "retentionDays": 30 }
+  "session": { "enabled": true, "retentionDays": 30 },
+  "ui": { "clearScreen": true, "pinInput": true }
 }
 ```
 

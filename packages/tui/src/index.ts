@@ -9,3 +9,5 @@ export * from './keys.js';
 export * from './key-source.js';
 export * from './width.js';
 export * from './cursor.js';
+export * from './live-layout.js';
+export * from './popup.js';

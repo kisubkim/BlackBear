@@ -194,10 +194,63 @@ describe('TUI', () => {
   it('completes slash commands with Tab and lists suggestions', async () => {
     const { app, keys, screen } = setup();
     keys.send('/se');
-    await waitFor(() => screen().includes('/sessions'));
+    await waitFor(() => screen().includes('저장된 세션 목록'));
     keys.send('\t');
     keys.send(ENTER);
     await waitFor(() => screen().includes('abcdef123456'));
+    app.unmount();
+  });
+
+  it('opens the command popup on "/", selects with arrows and runs with Enter', async () => {
+    const { app, keys, agent } = setup();
+    keys.send('/');
+    await waitFor(() => (app.lastFrame() ?? '').includes('단축키와 명령 목록'));
+    // Popup lists commands with descriptions; the first one is selected.
+    expect(app.lastFrame()).toContain('› /help');
+    expect(app.lastFrame()).toContain('Enter 실행');
+    keys.send(`${ESC}[B`); // down → /new
+    await waitFor(() => (app.lastFrame() ?? '').includes('› /new'));
+    keys.send(`${ESC}[B`); // down → /model
+    keys.send(`${ESC}[B`); // down → /mode
+    await waitFor(() => (app.lastFrame() ?? '').includes('› /mode'));
+    keys.send(ENTER);
+    await waitFor(() => app.frames.join('\n').includes('에이전트 모드'));
+    // The command ran; nothing was sent to the model.
+    expect(agent.conversation.length).toBe(0);
+    app.unmount();
+  });
+
+  it('completes commands with a required argument instead of running them', async () => {
+    const { app, keys } = setup();
+    keys.send('/res');
+    await waitFor(() => (app.lastFrame() ?? '').includes('› /resume'));
+    keys.send(ENTER);
+    // The popup closes (text now has a space) and the editor holds "/resume " awaiting the ID.
+    await waitFor(() => !(app.lastFrame() ?? '').includes('Enter 실행'));
+    expect(app.lastFrame()).toContain('› /resume');
+    expect(app.lastFrame()).not.toContain('저장된 세션 이어가기'); // popup description gone
+    expect(app.frames.join('\n')).not.toContain('세션 ID가 필요합니다');
+    app.unmount();
+  });
+
+  it('closes the popup with Esc but keeps the text', async () => {
+    const { app, keys } = setup();
+    keys.send('/he');
+    await waitFor(() => (app.lastFrame() ?? '').includes('Enter 실행'));
+    keys.send(ESC);
+    await waitFor(() => !(app.lastFrame() ?? '').includes('Enter 실행'));
+    expect(app.lastFrame()).toContain('› /he');
+    app.unmount();
+  });
+
+  it('separates output and input with a line and pins the input to the bottom', () => {
+    const { app } = setup();
+    const frame = app.lastFrame() ?? '';
+    const rows = frame.split('\n');
+    expect(rows.some((r) => /^─{20,}$/.test(r))).toBe(true);
+    // Editor and status line are the last two rows of the live region.
+    expect(rows.at(-2)).toContain('메시지를 입력하세요');
+    expect(rows.at(-1)).toContain('mock-echo');
     app.unmount();
   });
 
