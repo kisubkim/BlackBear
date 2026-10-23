@@ -27,6 +27,14 @@ class HandlerSet {
 
 const BRACKETED_PASTE_ON = '\x1b[?2004h';
 const BRACKETED_PASTE_OFF = '\x1b[?2004l';
+// Button presses and wheel (1000) reported in SGR encoding (1006), which has no coordinate limit.
+const MOUSE_ON = '\x1b[?1000h\x1b[?1006h';
+const MOUSE_OFF = '\x1b[?1000l\x1b[?1006l';
+
+export interface TerminalKeySourceOptions {
+  /** Report mouse clicks and wheel. Native text selection then needs Shift+drag. */
+  mouse?: boolean;
+}
 
 export interface TerminalKeySource extends KeySource {
   /** Restores the terminal (raw mode off, bracketed paste off). Safe to call twice. */
@@ -40,6 +48,7 @@ export interface TerminalKeySource extends KeySource {
 export function createTerminalKeySource(
   stdin: NodeJS.ReadStream,
   stdout: NodeJS.WriteStream,
+  options: TerminalKeySourceOptions = {},
 ): TerminalKeySource {
   const parser = new KeyParser();
   const handlers = new HandlerSet();
@@ -50,7 +59,7 @@ export function createTerminalKeySource(
   stdin.setEncoding('utf8');
   stdin.on('data', onData);
   stdin.resume();
-  stdout.write(BRACKETED_PASTE_ON);
+  stdout.write(BRACKETED_PASTE_ON + (options.mouse ? MOUSE_ON : ''));
 
   let disposed = false;
   return {
@@ -58,7 +67,7 @@ export function createTerminalKeySource(
     dispose: () => {
       if (disposed) return;
       disposed = true;
-      stdout.write(BRACKETED_PASTE_OFF);
+      stdout.write(BRACKETED_PASTE_OFF + (options.mouse ? MOUSE_OFF : ''));
       stdin.off('data', onData);
       stdin.setRawMode(false);
       stdin.pause();

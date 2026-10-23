@@ -27,7 +27,7 @@ Windows 11·Linux·WSL에서 동작하는 인라인 터미널 코딩 에이전�
 
 ## Ink 평가 요약
 
-상세 표는 [ARCHITECTURE §8.1](../ARCHITECTURE.md#81-ink-평가). 인라인 출력·스크롤백·스트리밍·모달 승인은 적합하고, 여러 줄 입력·IME·크기 변경 후 재배치는 자체 구현이나 수용이 필요합니다. 전체 화면(alt screen) TUI는 요구사항상 피하며, 도입하려면 별도 ADR이 필요합니다.
+상세 표는 [ARCHITECTURE §8.1](../ARCHITECTURE.md#81-ink-평가). 인라인 출력·스크롤백·스트리밍·모달 승인은 적합하고, 여러 줄 입력·IME·크기 변경 후 재배치는 자체 구현이나 수용이 필요합니다. 전체 화면(alt screen) TUI는 요구사항상 피하며, 도입하려면 별도 ADR이 필요합니다. → 2026-10-24 [ADR 0003](0003-fullscreen-tui.md)으로 전체 화면을 채택했습니다.
 
 ## `node:sqlite` vs `better-sqlite3`
 

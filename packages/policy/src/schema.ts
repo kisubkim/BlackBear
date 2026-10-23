@@ -227,10 +227,13 @@ export const UserConfigSchema = z
       .default({}),
     ui: z
       .object({
-        /** Clear the screen and scrollback (like `cls`) when the TUI starts. */
-        clearScreen: z.boolean().default(true),
-        /** Keep the input area pinned to the bottom of the terminal. */
-        pinInput: z.boolean().default(true),
+        /**
+         * Capture the mouse in the full-screen TUI (wheel scrolls the conversation,
+         * clicks pick list items). Native text selection then needs Shift+drag.
+         */
+        mouse: z.boolean().default(true),
+        /** Print the conversation to the normal screen when the TUI exits. */
+        printTranscriptOnExit: z.boolean().default(true),
       })
       .strict()
       .default({}),

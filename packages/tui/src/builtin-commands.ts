@@ -107,7 +107,7 @@ const model: SlashCommand<AppContext> = {
       .filter((m) => m.allowed && m.id.startsWith(prefix))
       .map((m) => ({
         value: m.id,
-        label: `${m.id === ctx.agent.model ? '* ' : '  '}${m.id}`,
+        label: m.id,
         description: m.id === ctx.agent.model ? '현재 모델' : '',
       })),
   run: async (args, ctx, io) => {

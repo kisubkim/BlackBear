@@ -62,7 +62,6 @@ function setup(
   options: { script?: MockTurn[]; chunkDelayMs?: number; initial?: ChatMessage[] } = {},
 ) {
   const events = new EventDispatcher();
-  const redraws: number[] = [];
   const agent = new Agent(new Conversation(), {
     provider: new MockProvider({
       ...(options.script ? { script: options.script } : {}),
@@ -115,11 +114,10 @@ function setup(
       models={models}
       initialMessages={options.initial ?? []}
       flushMs={5}
-      requestRedraw={() => redraws.push(Date.now())}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
-  return { app, active, keys, agent, sessions, screen, redraws };
+  return { app, active, keys, agent, sessions, screen };
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
@@ -280,9 +278,12 @@ describe('TUI', () => {
     keys.send('/model other');
     keys.send(ENTER);
     await waitFor(() => agent.model === 'other');
+    // "/model" alone opens the selectable list; models the policy forbids are not offered.
     keys.send('/model');
     keys.send(ENTER);
-    await waitFor(() => screen().includes('(정책상 사용 불가)'));
+    await waitFor(() => frame(app).includes('Enter 선택'));
+    // Only the allowed model is offered (gpt-x is filtered out by the policy).
+    expect(frame(app)).toContain('(1/1)');
     app.unmount();
   });
 
@@ -331,7 +332,7 @@ describe('TUI', () => {
     });
     keys.send('첫 질문');
     keys.send(ENTER);
-    await waitFor(() => frame(app).includes('응답 생성 중'));
+    await waitFor(() => frame(app).includes('Esc 취소'));
     keys.send('두 번째 질문');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('⏳ 대기 › 두 번째 질문'));
@@ -348,12 +349,12 @@ describe('TUI', () => {
     });
     keys.send('첫 질문');
     keys.send(ENTER);
-    await waitFor(() => frame(app).includes('응답 생성 중'));
+    await waitFor(() => frame(app).includes('Esc 취소'));
     keys.send('기다리던 질문');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('⏳ 대기'));
     keys.send(ESC);
-    await waitFor(() => !frame(app).includes('응답 생성 중'));
+    await waitFor(() => !frame(app).includes('Esc 취소'));
     expect(frame(app)).not.toContain('⏳ 대기');
     expect(frame(app)).toContain('› 기다리던 질문');
     expect(agent.conversation.messages.filter((m) => m.role === 'user')).toHaveLength(1);
@@ -396,7 +397,7 @@ describe('TUI', () => {
     await waitFor(() => frame(app).includes('Ask (질의응답'));
     keys.send('\x15'); // Ctrl+U
     keys.send('/model ');
-    await waitFor(() => frame(app).includes('* mock-echo'));
+    await waitFor(() => frame(app).includes('현재 모델'));
     // Models the policy does not allow are not offered.
     expect(frame(app)).not.toContain('gpt-x');
     app.unmount();
@@ -445,18 +446,21 @@ describe('TUI', () => {
   });
 
   it('clears the screen for /resume and /new instead of appending below the old chat', async () => {
-    const { app, keys, sessions, redraws } = setup();
+    const { app, keys, sessions, screen } = setup();
+    keys.send('지금 대화');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('입력하신 내용: 지금 대화'));
     keys.send('/resume ');
     await waitFor(() => frame(app).includes('마지막 질문'));
     keys.send(ENTER);
     await waitFor(() => sessions.currentId === 'abcdef123456');
-    expect(redraws).toHaveLength(1);
     await waitFor(() => frame(app).includes('이전 대화를 이어갑니다'));
     expect(frame(app)).toContain('예전 답변');
+    expect(frame(app)).not.toContain('지금 대화');
     keys.send('/new');
     keys.send(ENTER);
-    await waitFor(() => redraws.length === 2);
-    expect(sessions.started).toBe(1);
+    await waitFor(() => sessions.started === 1);
+    await waitFor(() => !frame(app).includes('예전 답변'));
     app.unmount();
   });
 
@@ -465,6 +469,58 @@ describe('TUI', () => {
     const status = frame(app).split('\n').at(-1) ?? '';
     expect(status).toContain('Ask · mock-echo');
     expect(status).not.toContain('세션');
+    app.unmount();
+  });
+
+  it('scrolls the conversation with PgUp/wheel and pins the prompt at the top', async () => {
+    const long = Array.from({ length: 40 }, (_, i) => `답변 줄 ${i}`).join('\n');
+    const { app, keys, screen } = setup({ script: [{ text: long }] });
+    keys.send('긴 답변 요청');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('답변 줄 39'));
+    // Following the end: the prompt has scrolled off and is pinned at the top.
+    let rows = frame(app).split('\n');
+    expect(rows[0]).toContain('› 긴 답변 요청');
+    expect(frame(app)).toContain('답변 줄 39');
+    // Wheel up and PgUp scroll back; the input and status line stay at the bottom.
+    keys.send(`${ESC}[<64;10;10M`);
+    keys.send(`${ESC}[5~`);
+    await waitFor(() => !frame(app).includes('답변 줄 39'));
+    rows = frame(app).split('\n');
+    expect(rows.at(-1)).toContain('아래');
+    expect(rows.at(-2)).toContain('메시지를 입력하세요');
+    // PgDn back to the end.
+    for (let i = 0; i < 5; i++) keys.send(`${ESC}[6~`);
+    await waitFor(() => frame(app).includes('답변 줄 39'));
+    app.unmount();
+  });
+
+  it('runs a popup item clicked with the mouse', async () => {
+    const { app, keys, screen } = setup();
+    keys.send('/st');
+    await waitFor(() => frame(app).includes('› /status'));
+    const rows = frame(app).split('\n');
+    const y = rows.findIndex((r) => r.includes('/status')) + 1; // 1-based screen row
+    keys.send(`${ESC}[<0;5;${y}M`);
+    await waitFor(() => screen().includes('모델      mock-echo'));
+    app.unmount();
+  });
+
+  it('shows an animated activity line above the input while working', async () => {
+    const { app, keys } = setup({
+      script: [{ text: 'a b c d e f g h i j k l m n o p' }],
+      chunkDelayMs: 40,
+    });
+    keys.send('질문');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('Esc 취소'));
+    const rows = frame(app).split('\n');
+    const activity = rows.findIndex((r) => r.includes('Esc 취소'));
+    const separator = rows.findIndex((r) => /^─{20,}$/.test(r));
+    expect(separator - activity).toBe(1); // right above the separator and input
+    expect(rows[activity]).toMatch(/^[✦✧] /);
+    expect(rows[activity]).toMatch(/\d+초/);
+    await waitFor(() => !frame(app).includes('Esc 취소'));
     app.unmount();
   });
 

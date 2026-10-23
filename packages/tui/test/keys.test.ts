@@ -109,3 +109,27 @@ describe('KeyParser: text and paste', () => {
     expect(parse(`${ESC}[1;`, '5D')).toEqual([{ type: 'move', to: 'word-left' }]);
   });
 });
+
+describe('KeyParser: mouse and paging', () => {
+  it('parses SGR mouse wheel, press and release', () => {
+    expect(parse('\x1b[<64;10;5M')).toEqual([{ type: 'mouse', action: 'wheel-up', x: 10, y: 5 }]);
+    expect(parse('\x1b[<65;1;1M')).toEqual([{ type: 'mouse', action: 'wheel-down', x: 1, y: 1 }]);
+    expect(parse('\x1b[<0;12;30M', '\x1b[<0;12;30m')).toEqual([
+      { type: 'mouse', action: 'press', x: 12, y: 30 },
+      { type: 'mouse', action: 'release', x: 12, y: 30 },
+    ]);
+  });
+
+  it('waits for a mouse report split across chunks', () => {
+    expect(parse('\x1b[<64;1', '0;5M')).toEqual([
+      { type: 'mouse', action: 'wheel-up', x: 10, y: 5 },
+    ]);
+  });
+
+  it('parses PgUp and PgDn', () => {
+    expect(parse('\x1b[5~', '\x1b[6~')).toEqual([
+      { type: 'page', direction: 'up' },
+      { type: 'page', direction: 'down' },
+    ]);
+  });
+});

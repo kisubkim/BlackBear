@@ -14,6 +14,8 @@
 export type MoveKey =
   'left' | 'right' | 'up' | 'down' | 'home' | 'end' | 'word-left' | 'word-right';
 
+export type MouseAction = 'press' | 'release' | 'wheel-up' | 'wheel-down' | 'other';
+
 export type Key =
   | { type: 'text'; text: string }
   | { type: 'paste'; text: string }
@@ -28,6 +30,9 @@ export type Key =
   | { type: 'escape' }
   /** Ctrl+<letter> that has no dedicated meaning above (a, c, d, e, k, l, o, u, ...). */
   | { type: 'ctrl'; key: string }
+  | { type: 'page'; direction: 'up' | 'down' }
+  /** Mouse event (SGR 1006 encoding); x and y are 1-based screen cells. */
+  | { type: 'mouse'; action: MouseAction; x: number; y: number }
   | { type: 'unknown'; sequence: string };
 
 const PASTE_START = '\x1b[200~';
@@ -49,7 +54,18 @@ const TILDE_KEYS: Record<string, Key> = {
   '4': { type: 'move', to: 'end' },
   '8': { type: 'move', to: 'end' },
   '3': { type: 'delete' },
+  '5': { type: 'page', direction: 'up' },
+  '6': { type: 'page', direction: 'down' },
 };
+
+/** SGR mouse report: ESC [ < button ; x ; y (M = press/motion, m = release). */
+export function mouseKey(button: number, x: number, y: number, final: string): Key {
+  let action: MouseAction = 'other';
+  if (button === 64) action = 'wheel-up';
+  else if (button === 65) action = 'wheel-down';
+  else if ((button & 3) === 0 && (button & 32) === 0) action = final === 'M' ? 'press' : 'release';
+  return { type: 'mouse', action, x, y };
+}
 
 function csiKey(params: string, final: string): Key {
   if (final === '~') {
@@ -145,6 +161,22 @@ export class KeyParser {
           continue;
         }
         const next = input[1] as string;
+        if (next === '[' && input[2] === '<') {
+          // eslint-disable-next-line no-control-regex -- SGR mouse report
+          const mouse = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(input);
+          if (mouse) {
+            keys.push(
+              mouseKey(Number(mouse[1]), Number(mouse[2]), Number(mouse[3]), mouse[4] as string),
+            );
+            input = input.slice(mouse[0].length);
+            continue;
+          }
+          // eslint-disable-next-line no-control-regex -- incomplete mouse report
+          if (/^\x1b\[<[\d;]*$/.test(input)) {
+            this.pending = input;
+            return keys;
+          }
+        }
         if (next === '[') {
           // CSI: parameters (0x30-0x3f) then a final byte (0x40-0x7e).
           // eslint-disable-next-line no-control-regex -- CSI escape sequence

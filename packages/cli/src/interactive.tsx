@@ -4,8 +4,10 @@
 import { PassThrough } from 'node:stream';
 import { render } from 'ink';
 import { MODE_LABEL, formatEndpoint } from '@blackbear/policy';
+import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { ExitCode, cliVersion } from './io.js';
+import type { Io } from './io.js';
 import { createProvider } from './runtime.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
@@ -14,8 +16,14 @@ import { createModelPort } from './model-port.js';
 import { App, createTerminalKeySource } from '@blackbear/tui';
 import type { ActiveTurn, BannerInfo } from '@blackbear/tui';
 
-/** Clear screen and scrollback, cursor to the top-left (like `cls`). */
-const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H';
+/**
+ * Full-screen mode uses the terminal's alternate screen (like vim or htop):
+ * the app owns the whole screen and scrolls the conversation itself, and the
+ * original screen comes back on exit.
+ */
+const ALT_SCREEN_ON = '\x1b[?1049h\x1b[2J\x1b[H';
+const ALT_SCREEN_OFF = '\x1b[?1049l';
+const CLEAR_SCREEN = '\x1b[2J\x1b[H';
 /** Wait for the window to stop changing size before redrawing. */
 const RESIZE_SETTLE_MS = 120;
 
@@ -48,6 +56,20 @@ function statusLines(runtime: Runtime, setup: ProviderSetup, session: Session): 
   ];
 }
 
+/**
+ * The alternate screen disappears on exit, so the conversation is printed to
+ * the normal screen afterwards and stays in the terminal's scrollback.
+ */
+function printTranscript(io: Io, messages: readonly ChatMessage[]): void {
+  const parts: string[] = [];
+  for (const m of messages) {
+    if (m.role === 'user') parts.push(`› ${m.content}`);
+    else if (m.role === 'assistant' && m.content.trim() !== '')
+      parts.push(`✦ ${m.content.trimEnd()}`);
+  }
+  if (parts.length > 0) io.stdout.write(`${parts.join('\n\n')}\n\n`);
+}
+
 export async function runInteractive(
   runtime: Runtime,
   deps: RuntimeDeps = {},
@@ -71,58 +93,48 @@ export async function runInteractive(
     version: cliVersion(),
     tagline: '사내 로컬 LLM 코딩 에이전트',
     target: `${session.model} · ${serverLabel(runtime, setup)}`,
-    hint: '/ 명령 · /status 상태 · Alt+Enter 줄바꿈',
+    hint: '/ 명령 · /status 상태 · Alt+Enter 줄바꿈 · 휠/PgUp 스크롤',
   };
 
   logger.info('tui.start', {
     data: { provider: setup.provider.id, resumed: Boolean(session.resumed) },
   });
-  if (ui.clearScreen) process.stdout.write(CLEAR_SCREEN);
+  process.stdout.write(ALT_SCREEN_ON);
   // This is the only reader of the terminal; Ink gets a dummy stdin so keys are never parsed twice.
-  const keys = createTerminalKeySource(process.stdin, process.stdout);
+  const keys = createTerminalKeySource(process.stdin, process.stdout, { mouse: ui.mouse });
   const notices: string[] = [];
   if (session.recorder) {
     session.recorder.onError = (e) => notices.push(`[${e.code}] ${e.message}`);
   }
-  const models = createModelPort(runtime, setup, session.agent);
-  const status = (): string[] => statusLines(runtime, setup, session);
-  // Clears Ink's output and the screen, then prints everything again (resize, /new, /resume).
-  let epoch = 0;
-  let redraw = (): void => undefined;
-  const element = (layoutEpoch: number) => (
+  const app = (
     <App
       agent={session.agent}
       events={session.events}
       banner={banner}
-      statusLines={status}
+      statusLines={() => statusLines(runtime, setup, session)}
       active={active}
       keys={keys}
       sessions={session.recorder}
-      models={models}
+      models={createModelPort(runtime, setup, session.agent)}
       initialMessages={session.resumed?.messages ?? []}
-      pinInput={ui.pinInput}
-      layoutEpoch={layoutEpoch}
-      requestRedraw={() => redraw()}
     />
   );
-  const instance = render(element(0), {
+  const instance = render(app, {
     exitOnCtrlC: false,
     stdin: new PassThrough() as unknown as NodeJS.ReadStream,
+    // Only changed rows are rewritten, which keeps a full-screen UI from flickering.
+    incrementalRendering: true,
   });
 
-  // On resize the terminal reflows old output unpredictably. Once the size
-  // settles, start over: clear the screen and print the conversation again at
-  // the new width with the input pinned to the new bottom.
-  redraw = () => {
-    instance.clear();
-    process.stdout.write(CLEAR_SCREEN);
-    instance.rerender(element(++epoch));
-  };
+  // After a resize the terminal may leave stale cells behind; repaint from a clean screen.
   let resizeTimer: NodeJS.Timeout | undefined;
   const onResize = (): void => {
-    if (!ui.pinInput) return;
     if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(redraw, RESIZE_SETTLE_MS);
+    resizeTimer = setTimeout(() => {
+      instance.clear();
+      process.stdout.write(CLEAR_SCREEN);
+      instance.rerender(app);
+    }, RESIZE_SETTLE_MS);
   };
   process.stdout.on('resize', onResize);
 
@@ -143,9 +155,11 @@ export async function runInteractive(
     process.off('SIGHUP', shutdown);
     active.controller?.abort();
     keys.dispose();
+    process.stdout.write(ALT_SCREEN_OFF);
     session.close();
     logger.info('tui.exit');
   }
+  if (ui.printTranscriptOnExit) printTranscript(io, session.agent.conversation.messages);
   // Session save failures are reported after the UI is gone so they stay visible.
   for (const n of notices) io.stderr.write(`세션 저장 실패: ${n}\n`);
   const savedId = session.recorder?.currentId;

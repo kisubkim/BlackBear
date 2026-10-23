@@ -1,0 +1,187 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+import type { BannerRow } from './banner.js';
+import { wrapLikeInk } from './cursor.js';
+
+/**
+ * The conversation as terminal rows. In full-screen mode the app draws the
+ * history itself (the terminal's own scrollback is not used), so every
+ * message is pre-wrapped here and the viewport shows a window of rows.
+ */
+
+export type LineKind = 'banner' | 'user' | 'assistant' | 'tool' | 'error' | 'info';
+
+export interface Line {
+  id: number;
+  kind: LineKind;
+  text: string;
+}
+
+export type RowTone =
+  'user' | 'assistant' | 'tool' | 'error' | 'info' | 'banner' | 'blank' | 'busy';
+
+export interface DisplayRow {
+  key: string;
+  /** Prefix column (e.g. "› ", "✦ " or indentation). */
+  gutter: string;
+  text: string;
+  tone: RowTone;
+  /** For banner rows: the art part, drawn in its own color. */
+  art?: string;
+  bannerTone?: BannerRow['tone'];
+  /** Index of the source line in the transcript. */
+  line: number;
+  /** True for the first row of a user message (used for the sticky prompt). */
+  userStart: boolean;
+}
+
+/** Width of the gutter that holds a message's prefix symbol; text hangs after it. */
+export const GUTTER = 2;
+export const USER_PREFIX = '› ';
+// U+2726 is a neutral-width symbol, unlike bullets such as U+25CF that render 2 columns wide in CJK locales.
+export const ASSISTANT_PREFIX = '✦ ';
+
+/**
+ * Word-wraps each source line. A wrap moves the separating space to the start
+ * of the next row; that one space is dropped so continuation rows align.
+ * Indentation of the source lines themselves (e.g. code) is kept.
+ */
+function wrap(text: string, width: number): string[] {
+  return text.split('\n').flatMap((source) =>
+    wrapLikeInk(source, Math.max(1, width))
+      .split('\n')
+      .map((row, i) => (i > 0 && row.startsWith(' ') ? row.slice(1) : row)),
+  );
+}
+
+/** Rows for one transcript line. User and assistant messages get a blank row above. */
+export function lineRows(
+  line: Line,
+  index: number,
+  columns: number,
+  banner: BannerRow[],
+): DisplayRow[] {
+  const base = { line: index, userStart: false };
+  const key = (n: number): string => `${line.id}:${n}`;
+  switch (line.kind) {
+    case 'banner':
+      return banner.map((b, n) => ({
+        ...base,
+        key: key(n),
+        gutter: '',
+        text: b.text,
+        art: b.art,
+        bannerTone: b.tone,
+        tone: 'banner',
+      }));
+    case 'user':
+    case 'assistant': {
+      const prefix = line.kind === 'user' ? USER_PREFIX : ASSISTANT_PREFIX;
+      const body = wrap(line.text, columns - GUTTER).map((text, n) => ({
+        ...base,
+        key: key(n + 1),
+        gutter: n === 0 ? prefix : ' '.repeat(GUTTER),
+        text,
+        tone: line.kind,
+        userStart: line.kind === 'user' && n === 0,
+      }));
+      return [{ ...base, key: key(0), gutter: '', text: '', tone: 'blank' }, ...body];
+    }
+    case 'tool':
+    case 'error':
+      return wrap(line.text, columns - GUTTER).map((text, n) => ({
+        ...base,
+        key: key(n),
+        gutter: ' '.repeat(GUTTER),
+        text,
+        tone: line.kind,
+      }));
+    case 'info':
+      return wrap(line.text, columns).map((text, n) => ({
+        ...base,
+        key: key(n),
+        gutter: '',
+        text,
+        tone: 'info',
+      }));
+  }
+}
+
+/**
+ * Builds all rows, reusing rows of unchanged lines (keyed by line id and
+ * width) so long conversations do not re-wrap on every keystroke.
+ */
+export class TranscriptRows {
+  private cache = new Map<number, { columns: number; text: string; rows: DisplayRow[] }>();
+
+  build(lines: readonly Line[], columns: number, banner: BannerRow[]): DisplayRow[] {
+    const out: DisplayRow[] = [];
+    const seen = new Set<number>();
+    lines.forEach((line, index) => {
+      seen.add(line.id);
+      const cached = this.cache.get(line.id);
+      let rows: DisplayRow[];
+      if (
+        cached &&
+        cached.columns === columns &&
+        cached.text === line.text &&
+        line.kind !== 'banner'
+      ) {
+        rows = cached.rows;
+      } else {
+        rows = lineRows(line, index, columns, banner);
+        this.cache.set(line.id, { columns, text: line.text, rows });
+      }
+      for (const r of rows) out.push(r.line === index ? r : { ...r, line: index });
+    });
+    for (const id of [...this.cache.keys()]) if (!seen.has(id)) this.cache.delete(id);
+    return out;
+  }
+}
+
+export interface Viewport {
+  /** Index of the first visible row. */
+  top: number;
+  /** Visible rows (at most `height`). */
+  rows: DisplayRow[];
+  /** Rows hidden below the viewport (0 when following the end). */
+  below: number;
+}
+
+/**
+ * Window of `height` rows. `follow` shows the end (new output scrolls into
+ * view); otherwise `top` is kept, so reading older output is not disturbed
+ * by new rows arriving below.
+ */
+export function viewport(
+  all: readonly DisplayRow[],
+  height: number,
+  follow: boolean,
+  top: number,
+): Viewport {
+  const h = Math.max(1, height);
+  const maxTop = Math.max(0, all.length - h);
+  const start = follow ? maxTop : Math.min(Math.max(0, top), maxTop);
+  const rows = all.slice(start, start + h);
+  return { top: start, rows, below: Math.max(0, all.length - (start + rows.length)) };
+}
+
+/**
+ * The prompt that the top of the viewport belongs to, when that prompt itself
+ * has scrolled out of view: the last user message starting above `top`.
+ */
+export function stickyPrompt(
+  all: readonly DisplayRow[],
+  lines: readonly Line[],
+  top: number,
+): Line | null {
+  // The prompt is still visible when the first visible row is where it starts.
+  if (all[top]?.userStart) return null;
+  if (all[top]?.tone === 'blank' && all[top + 1]?.userStart) return null;
+  for (let i = Math.min(top, all.length) - 1; i >= 0; i--) {
+    const row = all[i] as DisplayRow;
+    if (row.userStart) return lines[row.line] ?? null;
+  }
+  return null;
+}

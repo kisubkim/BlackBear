@@ -4,56 +4,72 @@
 import { describe, expect, it } from 'vitest';
 import {
   CommandRegistry,
-  computeLiveLayout,
-  maxLiveHeight,
+  TranscriptRows,
+  lineRows,
   moveSelection,
   slashPopup,
-  tailToRows,
+  stickyPrompt,
+  viewport,
 } from '@blackbear/tui';
+import type { Line } from '@blackbear/tui';
 
-const base = { rows: 24, columns: 80, fixedRows: 4, streaming: '' };
-
-describe('pinned live layout', () => {
-  it('fills the screen below the banner so the input starts at the bottom', () => {
-    // First render: reserved = rows - 1, banner (3 rows) printed above.
-    const l = computeLiveLayout({ ...base, reserved: 23, newStaticRows: 3 });
-    expect(l.height).toBe(20);
-    expect(l.pad).toBe(16);
-    // banner + live region + Ink's trailing newline = exactly the screen.
-    expect(3 + l.height + 1).toBe(24);
+describe('transcript rows', () => {
+  it('puts a blank row and a prefix before messages, with a hanging indent', () => {
+    const rows = lineRows({ id: 1, kind: 'assistant', text: 'aaaa bbbb cccc' }, 0, 11, []);
+    expect(rows.map((r) => [r.gutter, r.text, r.tone])).toEqual([
+      ['', '', 'blank'],
+      ['✦ ', 'aaaa bbbb', 'assistant'],
+      ['  ', 'cccc', 'assistant'],
+    ]);
+    // Indentation inside the message (e.g. code) survives wrapping.
+    const code = lineRows({ id: 3, kind: 'assistant', text: 'x\n    indented' }, 0, 40, []);
+    expect(code[2]?.text).toBe('    indented');
+    const user = lineRows({ id: 2, kind: 'user', text: '질문' }, 3, 40, []);
+    expect(user[1]).toMatchObject({ gutter: '› ', text: '질문', userStart: true, line: 3 });
   });
 
-  it('keeps its height when content shrinks, so the input does not float up', () => {
-    const open = computeLiveLayout({ ...base, reserved: 20, newStaticRows: 0, fixedRows: 12 });
-    const closed = computeLiveLayout({ ...base, reserved: open.height, newStaticRows: 0 });
-    expect(closed.height).toBe(open.height);
-    expect(closed.pad).toBe(open.height - 4);
+  it('reuses rows of unchanged lines and rebuilds them on a width change', () => {
+    const t = new TranscriptRows();
+    const lines: Line[] = [{ id: 1, kind: 'info', text: 'x'.repeat(30) }];
+    const a = t.build(lines, 20, []);
+    expect(a).toHaveLength(2);
+    expect(t.build(lines, 20, [])[0]).toBe(a[0]);
+    expect(t.build(lines, 40, [])).toHaveLength(1);
   });
+});
 
-  it('gives reserved space to new scrollback output', () => {
-    const l = computeLiveLayout({ ...base, reserved: 20, newStaticRows: 5 });
-    expect(l.height).toBe(15);
-    const full = computeLiveLayout({ ...base, reserved: 4, newStaticRows: 10 });
-    expect(full).toMatchObject({ height: 4, pad: 0 });
+describe('viewport', () => {
+  const rows = Array.from({ length: 30 }, (_, i) => ({
+    key: String(i),
+    gutter: '',
+    text: `r${i}`,
+    tone: 'info' as const,
+    line: i,
+    userStart: false,
+  }));
+
+  it('follows the end, or keeps an absolute top while scrolled up', () => {
+    expect(viewport(rows, 10, true, 0)).toMatchObject({ top: 20, below: 0 });
+    const up = viewport(rows, 10, false, 5);
+    expect(up.top).toBe(5);
+    expect(up.rows[0]?.text).toBe('r5');
+    expect(up.below).toBe(15);
+    expect(viewport(rows, 10, false, 99).top).toBe(20); // clamped
+    expect(viewport(rows.slice(0, 3), 10, true, 0)).toMatchObject({ top: 0, below: 0 });
   });
+});
 
-  it('never reaches the terminal height (Ink would redraw the whole screen)', () => {
-    const l = computeLiveLayout({
-      ...base,
-      reserved: 23,
-      newStaticRows: 0,
-      streaming: Array.from({ length: 100 }, (_, i) => `line ${i}`).join('\n'),
-    });
-    expect(l.height).toBe(maxLiveHeight(24));
-    expect(l.height).toBeLessThan(24);
-    expect(l.streamText.endsWith('line 99')).toBe(true);
-    expect(l.streamRows).toBe(23 - 4);
-  });
+describe('sticky prompt', () => {
+  const lines: Line[] = [
+    { id: 1, kind: 'user', text: '첫 질문' },
+    { id: 2, kind: 'assistant', text: Array.from({ length: 10 }, (_, i) => `줄 ${i}`).join('\n') },
+  ];
+  const all = new TranscriptRows().build(lines, 40, []);
 
-  it('keeps the tail of streamed text that fits', () => {
-    expect(tailToRows('a\nb\nc', 80, 2)).toEqual({ text: 'b\nc', rows: 2 });
-    expect(tailToRows('x'.repeat(50), 10, 2).text).toHaveLength(19);
-    expect(tailToRows('anything', 80, 0)).toEqual({ text: '', rows: 0 });
+  it('shows the prompt the visible answer belongs to once it scrolled off', () => {
+    expect(stickyPrompt(all, lines, 0)).toBeNull(); // prompt's blank row + prompt visible
+    expect(stickyPrompt(all, lines, 1)).toBeNull(); // prompt itself at the top
+    expect(stickyPrompt(all, lines, 5)?.text).toBe('첫 질문');
   });
 });
 
@@ -87,5 +103,20 @@ describe('slash popup', () => {
 
   it('clamps a stale selection after filtering', () => {
     expect(slashPopup(registry, '/mo', 5, null)?.selected).toBe(1);
+  });
+
+  it('opens the choice list for commands that have one instead of running them', () => {
+    const withChoices = new CommandRegistry<null>([
+      {
+        name: 'model',
+        description: '',
+        complete: () => [{ value: 'a', label: 'a' }],
+        run: () => undefined,
+      },
+    ]);
+    expect(slashPopup(withChoices, '/mod', 0, null)?.items[0]).toMatchObject({
+      run: null,
+      fill: '/model ',
+    });
   });
 });
