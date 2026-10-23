@@ -27,6 +27,10 @@ export interface LiveLayoutInput {
   fixedRows: number;
   /** Text currently being streamed ('' if none). */
   streaming: string;
+  /** Width available to the streamed text (less than `columns` with a hanging indent). */
+  streamColumns?: number;
+  /** Extra rows drawn with the stream, such as the blank line above a message. */
+  streamOverheadRows?: number;
 }
 
 export interface LiveLayout {
@@ -73,15 +77,21 @@ export function tailToRows(
 
 export function computeLiveLayout(input: LiveLayoutInput): LiveLayout {
   const max = maxLiveHeight(input.rows);
-  const stream = tailToRows(input.streaming, input.columns, max - input.fixedRows);
-  const content = input.fixedRows + stream.rows;
+  const overhead = input.streaming === '' ? 0 : (input.streamOverheadRows ?? 0);
+  const stream = tailToRows(
+    input.streaming,
+    input.streamColumns ?? input.columns,
+    max - input.fixedRows - overhead,
+  );
+  const streamRows = stream.rows === 0 ? 0 : stream.rows + overhead;
+  const content = input.fixedRows + streamRows;
   // New scrollback output takes over the space the region had reserved above it.
   const floor = Math.max(0, input.reserved - input.newStaticRows);
   const height = Math.min(max, Math.max(content, floor));
   return {
     pad: Math.max(0, height - content),
     streamText: stream.text,
-    streamRows: stream.rows,
+    streamRows,
     height,
   };
 }

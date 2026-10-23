@@ -35,8 +35,8 @@ import {
 import type { EditorState } from './editor.js';
 import { EditorView } from './EditorView.js';
 import { EDITOR_PREFIX_WIDTH, editorCursorPosition, wrappedRows } from './cursor.js';
-import { computeLiveLayout, scrollbackRows } from './live-layout.js';
-import { moveSelection, slashPopup } from './popup.js';
+import { computeLiveLayout } from './live-layout.js';
+import { moveSelection, popupRowCount, slashPopup } from './popup.js';
 import type { SlashPopup } from './popup.js';
 import { padToWidth, textWidth, truncateToWidth } from './width.js';
 import type { Key } from './keys.js';
@@ -102,27 +102,82 @@ function BannerView({ rows }: { rows: BannerRow[] }) {
   );
 }
 
+/** Width of the gutter that holds a message's prefix symbol; text hangs after it. */
+const GUTTER = 2;
+const USER_PREFIX = '› ';
+// U+2726 is a neutral-width symbol, unlike bullets such as U+25CF that render 2 columns wide in CJK locales.
+const ASSISTANT_PREFIX = '✦ ';
+
+/** A conversation message: blank line above, prefix in a gutter, text with a hanging indent. */
+function MessageView({
+  prefix,
+  color,
+  children,
+}: {
+  prefix: string;
+  color: string;
+  children: string;
+}) {
+  return (
+    <Box marginTop={1} flexDirection="row">
+      <Box width={GUTTER} flexShrink={0}>
+        <Text color={color} bold>
+          {prefix}
+        </Text>
+      </Box>
+      <Box flexGrow={1}>
+        <Text>{children}</Text>
+      </Box>
+    </Box>
+  );
+}
+
 function LineView({ line, banner }: { line: Line; banner: BannerRow[] }) {
   switch (line.kind) {
     case 'banner':
       return <BannerView rows={banner} />;
     case 'user':
       return (
-        <Text>
-          <Text color="green" bold>
-            {'› '}
-          </Text>
+        <MessageView prefix={USER_PREFIX} color="green">
           {line.text}
-        </Text>
+        </MessageView>
       );
     case 'assistant':
-      return <Text>{line.text}</Text>;
+      return (
+        <MessageView prefix={ASSISTANT_PREFIX} color="cyan">
+          {line.text}
+        </MessageView>
+      );
     case 'tool':
-      return <Text color="yellow">{line.text}</Text>;
+      return (
+        <Box paddingLeft={GUTTER}>
+          <Text color="yellow">{line.text}</Text>
+        </Box>
+      );
     case 'error':
-      return <Text color="red">{line.text}</Text>;
+      return (
+        <Box paddingLeft={GUTTER}>
+          <Text color="red">{line.text}</Text>
+        </Box>
+      );
     case 'info':
       return <Text dimColor>{line.text}</Text>;
+  }
+}
+
+/** Rows a scrollback line takes, matching LineView (margins and gutter included). */
+function lineRows(line: Line, columns: number, bannerHeight: number): number {
+  switch (line.kind) {
+    case 'banner':
+      return bannerHeight;
+    case 'user':
+    case 'assistant':
+      return 1 + wrappedRows(line.text, columns - GUTTER);
+    case 'tool':
+    case 'error':
+      return wrappedRows(line.text, columns - GUTTER);
+    case 'info':
+      return wrappedRows(line.text, columns);
   }
 }
 
@@ -132,21 +187,29 @@ function LineView({ line, banner }: { line: Line; banner: BannerRow[] }) {
  * the live region taller than the layout planned.
  */
 function PopupView({ popup, columns }: { popup: SlashPopup; columns: number }) {
-  const labelWidth = Math.max(...popup.items.map((i) => textWidth(i.label)));
+  const max = Math.max(1, columns - 1);
+  // Long labels (session titles) get at most half the width so descriptions stay visible.
+  const labelWidth = Math.min(
+    Math.max(...popup.items.map((i) => textWidth(i.label))),
+    Math.max(8, Math.floor(columns / 2)),
+  );
   return (
     <Box flexDirection="column">
       {popup.visible.map((item, i) => {
         const selected = popup.offset + i === popup.selected;
-        const row = `${selected ? '› ' : '  '}${padToWidth(item.label, labelWidth)}  ${item.description}`;
+        const label = padToWidth(truncateToWidth(item.label, labelWidth), labelWidth);
+        const row = `${selected ? '› ' : '  '}${label}  ${item.description}`;
         return (
-          <Text
-            key={item.key}
-            color={selected ? 'cyan' : undefined}
-            dimColor={!selected}
-            wrap="truncate"
-          >
-            {truncateToWidth(row, Math.max(1, columns - 1))}
-          </Text>
+          <Box key={item.key} flexDirection="column">
+            <Text color={selected ? 'cyan' : undefined} dimColor={!selected} wrap="truncate">
+              {truncateToWidth(row, max)}
+            </Text>
+            {item.detail ? (
+              <Text dimColor wrap="truncate">
+                {truncateToWidth(`    ${item.detail}`, max)}
+              </Text>
+            ) : null}
+          </Box>
         );
       })}
     </Box>
@@ -592,39 +655,36 @@ export function App(props: AppProps) {
   // Scrollback printed since the previous render takes over space reserved for the live region.
   const newLines = lines.slice(staticCountRef.current);
   staticCountRef.current = lines.length;
-  const newStaticRows = newLines.reduce(
-    (sum, l) =>
-      sum +
-      (l.kind === 'banner'
-        ? banner.length
-        : scrollbackRows(l.text, columns, l.kind === 'user' ? 2 : 0)),
-    0,
-  );
+  const newStaticRows = newLines.reduce((sum, l) => sum + lineRows(l, columns, banner.length), 0);
   const queued = queueRows(queue, columns);
-  const busyRows = busy ? 1 : 0;
-  const popupRows = popup ? popup.visible.length : 0;
-  const fixedRows = busyRows + queued.length + 1 + popupRows + editorRows(editor, columns) + 1;
+  const streamingNow = busy ? streaming : '';
+  // Before the first token the busy line stands in for the answer, with the same blank line above.
+  const busyRows = busy ? (streamingNow === '' ? 2 : 1) : 0;
+  const popupRows = popupRowCount(popup);
+  const fixedRows = busyRows + queued.length + popupRows + 1 + editorRows(editor, columns) + 1;
   const layout = computeLiveLayout({
     rows,
     columns,
     reserved: pinInput ? (reservedRef.current ?? rows - 1) : 0,
     newStaticRows,
     fixedRows,
-    streaming: busy ? streaming : '',
+    streaming: streamingNow,
+    streamColumns: columns - GUTTER,
+    streamOverheadRows: 1,
   });
   reservedRef.current = layout.height;
 
   // Put the real terminal cursor where the editor cursor is, so the IME
   // composition window and text appear in place rather than below the UI.
   const rowsBeforeEditor =
-    layout.streamRows + busyRows + layout.pad + queued.length + 1 + popupRows;
+    layout.streamRows + busyRows + layout.pad + queued.length + popupRows + 1;
   setCursorPosition(editorCursorPosition(editor, columns, rowsBeforeEditor));
 
   const sessionLabel = sessions ? (sessions.currentId ?? '새 대화') : '저장 안 함';
   const status = popup
     ? `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`
     : `${MODE_LABEL[agent.mode].split(' ')[0]} · ${agent.model} · 세션 ${sessionLabel} · /status`;
-  const busyText = `… 응답 생성 중 (Esc 취소 · Enter로 다음 입력 대기열에 추가)`;
+  const busyText = '… 응답 생성 중 (Esc 취소 · 입력 후 Enter는 대기열에 추가)';
 
   return (
     <Box flexDirection="column">
@@ -632,11 +692,17 @@ export function App(props: AppProps) {
         {(line) => <LineView key={line.id} line={line} banner={banner} />}
       </Static>
       {/* Streamed text starts right below the last output and grows downward. */}
-      {layout.streamText !== '' ? <Text>{layout.streamText}</Text> : null}
+      {layout.streamText !== '' ? (
+        <MessageView prefix={ASSISTANT_PREFIX} color="cyan">
+          {layout.streamText}
+        </MessageView>
+      ) : null}
       {busy ? (
-        <Text dimColor wrap="truncate">
-          {truncateToWidth(busyText, Math.max(1, columns - 1))}
-        </Text>
+        <Box marginTop={layout.streamText === '' ? 1 : 0} paddingLeft={GUTTER}>
+          <Text dimColor wrap="truncate">
+            {truncateToWidth(busyText, Math.max(1, columns - 1 - GUTTER))}
+          </Text>
+        </Box>
       ) : null}
       {layout.pad > 0 ? <Box height={layout.pad} /> : null}
       {queued.map((q, i) => (
@@ -644,8 +710,9 @@ export function App(props: AppProps) {
           {q}
         </Text>
       ))}
-      <Text dimColor>{'─'.repeat(columns)}</Text>
+      {/* The list opens upward over the blank area, so the separator and input stay put. */}
       {popup ? <PopupView popup={popup} columns={columns} /> : null}
+      <Text dimColor>{'─'.repeat(columns)}</Text>
       <EditorView state={editor} placeholder={PLACEHOLDER} dimmed={false} />
       <Text dimColor wrap="truncate">
         {truncateToWidth(status, Math.max(1, columns - 1))}

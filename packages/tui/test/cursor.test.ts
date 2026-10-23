@@ -25,7 +25,10 @@ describe('real cursor position for IME', () => {
     expect(editorCursorPosition(at('a'.repeat(18), 18), 10, 0)).toEqual({ x: 0, y: 2 });
     // A wide character that does not fit wraps as a whole.
     expect(wrappedRows('  12345678한', 10)).toBe(2);
-    expect(editorCursorPosition(at('12345678한', 9), 10, 0)).toEqual({ x: 2, y: 1 });
+    // Ink wraps by word: the whole word moves down and the cursor block after it wraps once more.
+    expect(editorCursorPosition(at('12345678한', 9), 10, 0)).toEqual({ x: 0, y: 2 });
+    // A space lets the second word move down on its own.
+    expect(editorCursorPosition(at('abc defghij', 11), 10, 0)).toEqual({ x: 7, y: 1 });
     // Earlier wrapped lines push the cursor line down.
     expect(editorCursorPosition(at(`${'b'.repeat(15)}\nc`, 17), 10, 0)).toEqual({ x: 3, y: 2 });
   });

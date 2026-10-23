@@ -12,6 +12,8 @@ export interface PopupItem {
   key: string;
   label: string;
   description: string;
+  /** Optional second line under the item. */
+  detail?: string;
   /** Editor text after Tab. */
   fill: string;
   /** Text submitted on Enter, or null when Enter should only fill (argument still required). */
@@ -30,6 +32,12 @@ export interface SlashPopup {
 }
 
 export const POPUP_MAX_VISIBLE = 8;
+export const POPUP_MAX_VISIBLE_DETAILED = 4;
+
+/** Terminal rows the popup occupies (items plus their detail lines). */
+export function popupRowCount(popup: SlashPopup | null): number {
+  return popup ? popup.visible.reduce((n, i) => n + (i.detail ? 2 : 1), 0) : 0;
+}
 
 function commandItems<Ctx>(registry: CommandRegistry<Ctx>, prefix: string): PopupItem[] {
   return registry
@@ -57,6 +65,7 @@ function argumentItems<Ctx>(
     key: choice.value,
     label: choice.label,
     description: choice.description ?? '',
+    ...(choice.detail ? { detail: choice.detail } : {}),
     fill: `/${command.name} ${choice.value}`,
     run: `/${command.name} ${choice.value}`,
   }));
@@ -84,7 +93,11 @@ export function slashPopup<Ctx>(
   }
   if (items.length === 0) return null;
   const sel = Math.min(Math.max(0, selected), items.length - 1);
-  const size = Math.min(maxVisible, items.length);
+  // Two-line items take twice the room, so fewer are shown at once.
+  const limit = items.some((i) => i.detail)
+    ? Math.min(maxVisible, POPUP_MAX_VISIBLE_DETAILED)
+    : maxVisible;
+  const size = Math.min(limit, items.length);
   const offset = Math.min(Math.max(0, sel - size + 1), items.length - size);
   return { kind, items, selected: sel, visible: items.slice(offset, offset + size), offset };
 }

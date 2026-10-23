@@ -25,6 +25,7 @@
     "@blackbear/providers": "0.1.0",
     "@blackbear/session": "0.1.0",
     "ink": "^6.3.1",
-    "react": "^19.1.1"
+    "react": "^19.1.1",
+    "wrap-ansi": "^9.0.0"
   }
 }

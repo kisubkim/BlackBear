@@ -50,6 +50,7 @@ const SAVED: LoadedSession = {
     messageCount: 2,
     cwdLabel: 'work',
     sameWorkspace: true,
+    preview: '예전 질문의 마지막',
   },
   messages: [
     { role: 'user', content: '예전 질문' },
@@ -209,7 +210,9 @@ describe('TUI', () => {
     await waitFor(() => screen().includes('저장된 세션 목록'));
     keys.send('\t');
     keys.send(ENTER);
-    await waitFor(() => screen().includes('abcdef123456'));
+    // Session lists show titles and the last question, not IDs.
+    await waitFor(() => screen().includes('마지막 질문: 예전 질문의 마지막'));
+    expect(screen()).not.toContain('abcdef12');
     app.unmount();
   });
 
@@ -375,7 +378,8 @@ describe('TUI', () => {
   it('lists saved sessions to pick from after "/resume "', async () => {
     const { app, keys, sessions, screen } = setup();
     keys.send('/resume ');
-    await waitFor(() => frame(app).includes('abcdef12'));
+    await waitFor(() => frame(app).includes('마지막 질문: 예전 질문의 마지막'));
+    expect(frame(app)).not.toContain('abcdef12');
     expect(frame(app)).toContain('이전 대화');
     expect(frame(app)).toContain('Enter 선택');
     keys.send(ENTER);
@@ -403,6 +407,38 @@ describe('TUI', () => {
     keys.send('/status');
     keys.send(ENTER);
     await waitFor(() => screen().includes('모델      mock-echo'));
+    app.unmount();
+  });
+
+  it('separates the question and the answer with a blank line and prefixes', async () => {
+    const { app, keys, screen } = setup();
+    keys.send('간격 확인');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('입력하신 내용: 간격 확인'));
+    const rows = frame(app).split('\n');
+    const q = rows.findIndex((r) => r.startsWith('› 간격 확인'));
+    const a = rows.findIndex((r) => r.startsWith('✦ (mock) 입력하신 내용'));
+    expect(q).toBeGreaterThan(0);
+    expect(rows[q - 1]?.trim()).toBe(''); // blank line before the question
+    expect(a - q).toBe(2); // one blank line between question and answer
+    expect(rows[q + 1]?.trim()).toBe('');
+    app.unmount();
+  });
+
+  it('opens the command list above the separator without moving it', async () => {
+    const { app, keys } = setup();
+    const separatorRow = (): number =>
+      frame(app)
+        .split('\n')
+        .findIndex((r) => /^─{20,}$/.test(r));
+    const before = separatorRow();
+    keys.send('/');
+    await waitFor(() => frame(app).includes('Enter 실행'));
+    const rows = frame(app).split('\n');
+    expect(separatorRow()).toBe(before);
+    // The list sits right above the separator; the input stays right below it.
+    expect(rows[before - 1]).toContain('/exit');
+    expect(rows[before + 1]).toContain('› /');
     app.unmount();
   });
 

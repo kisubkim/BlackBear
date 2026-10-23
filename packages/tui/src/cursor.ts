@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import wrapAnsi from 'wrap-ansi';
 import { cursorPosition, lines } from './editor.js';
 import type { EditorState } from './editor.js';
 import { charWidth } from './width.js';
@@ -8,36 +9,27 @@ import { charWidth } from './width.js';
 /** Width of the editor's line prefix ("› " or two spaces). */
 export const EDITOR_PREFIX_WIDTH = 2;
 
-/** Terminal rows a single logical line occupies when wrapped at `columns`. */
-export function wrappedRows(text: string, columns: number): number {
-  let rows = 1;
-  let col = 0;
-  for (const ch of text) {
-    const w = charWidth(ch);
-    // A wide character that does not fit moves to the next row as a whole.
-    if (col + w > columns) {
-      rows++;
-      col = 0;
-    }
-    col += w;
-  }
-  return rows;
+/**
+ * Wraps text exactly like Ink's `<Text wrap="wrap">` (word wrap, long words
+ * broken, spaces kept), so row counts and cursor positions match the screen.
+ */
+export function wrapLikeInk(text: string, columns: number): string {
+  return wrapAnsi(text, Math.max(1, columns), { trim: false, hard: true });
 }
 
-/** Row/column reached after writing `text` from column 0, wrapping at `columns`. */
-function endPosition(text: string, columns: number): { row: number; col: number } {
-  let row = 0;
-  let col = 0;
-  for (const ch of text) {
-    const w = charWidth(ch);
-    if (col + w > columns) {
-      row++;
-      col = 0;
-    }
-    col += w;
-  }
-  if (col >= columns) return { row: row + 1, col: 0 };
-  return { row, col };
+/** Terminal rows `text` (possibly multi-line) occupies when rendered by Ink at `columns`. */
+export function wrappedRows(text: string, columns: number): number {
+  return wrapLikeInk(text, columns).split('\n').length;
+}
+
+/** Rows used by a block of (possibly multi-line) text. */
+export function textRows(text: string, columns: number): number {
+  return wrappedRows(text, columns);
+}
+
+/** The editor line as EditorView renders it: prefix, text, and the cursor block at the end. */
+function renderedLine(text: string, index: number, cursorAtEnd: boolean): string {
+  return `${index === 0 ? '› ' : '  '}${text}${cursorAtEnd ? ' ' : ''}`;
 }
 
 /**
@@ -53,17 +45,28 @@ export function editorCursorPosition(
   const cols = Math.max(EDITOR_PREFIX_WIDTH + 1, columns);
   const all = lines(state);
   const { line, column } = cursorPosition(state);
-  const pad = ' '.repeat(EDITOR_PREFIX_WIDTH);
   let y = rowsBefore;
-  for (let i = 0; i < line; i++) y += wrappedRows(pad + (all[i] ?? ''), cols);
-  const before = Array.from(all[line] ?? '')
-    .slice(0, column)
-    .join('');
-  const end = endPosition(pad + before, cols);
-  return { x: end.col, y: y + end.row };
-}
+  for (let i = 0; i < line; i++) y += wrappedRows(renderedLine(all[i] ?? '', i, false), cols);
 
-/** Rows used by a block of (possibly multi-line) text. */
-export function textRows(text: string, columns: number): number {
-  return text.split('\n').reduce((sum, l) => sum + wrappedRows(l, Math.max(1, columns)), 0);
+  const text = all[line] ?? '';
+  const atEnd = column >= Array.from(text).length;
+  // The empty editor shows a placeholder after the cursor; only the prefix matters for position.
+  const rendered = renderedLine(state.text === '' ? '' : text, line, atEnd);
+  const target = EDITOR_PREFIX_WIDTH + column; // code-point index of the cursor cell
+  let row = 0;
+  let x = 0;
+  let index = 0;
+  // Wrapping only inserts line breaks (trim is off), so walking the wrapped
+  // string maps the cursor's character index to a row and column.
+  for (const ch of wrapLikeInk(rendered, cols)) {
+    if (ch === '\n') {
+      row++;
+      x = 0;
+      continue;
+    }
+    if (index === target) break;
+    x += charWidth(ch);
+    index++;
+  }
+  return { x, y: y + row };
 }

@@ -12,6 +12,12 @@ import type { ChatMessage, ToolCall } from '@blackbear/providers';
 export const SESSION_SCHEMA_VERSION = 1;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const TITLE_MAX = 60;
+const PREVIEW_MAX = 120;
+
+function shorten(text: string, max: number): string {
+  const flat = text.replace(/\s+/g, ' ').trim();
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat;
+}
 
 export interface SessionMeta {
   model: string;
@@ -26,6 +32,8 @@ export interface SessionSummary {
   model: string;
   mode: string;
   messageCount: number;
+  /** Last user message, shortened, for showing what the session was about. */
+  preview: string;
   /** Folder name only; the full path is stored as a hash. */
   cwdLabel: string;
   sameWorkspace: boolean;
@@ -74,6 +82,7 @@ interface SessionRow {
   cwd_hash: string;
   cwd_label: string;
   message_count: number;
+  last_user: string | null;
 }
 
 interface MessageRow {
@@ -182,7 +191,9 @@ export class SessionStore {
     const params: SQLInputValue[] = options.scope === 'all' ? [] : [this.cwdHash];
     const rows = this.db
       .prepare(
-        `SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
+        `SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count,
+                (SELECT content FROM messages m WHERE m.session_id = s.id AND m.role = 'user'
+                 ORDER BY m.seq DESC LIMIT 1) AS last_user
          FROM sessions s ${where} ORDER BY s.updated_at DESC, s.rowid DESC LIMIT ?`,
       )
       .all(...params, options.limit ?? 20) as unknown as SessionRow[];
@@ -222,7 +233,9 @@ export class SessionStore {
     const id = this.resolveId(idOrPrefix);
     const row = this.db
       .prepare(
-        `SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count
+        `SELECT s.*, (SELECT COUNT(*) FROM messages m WHERE m.session_id = s.id) AS message_count,
+                (SELECT content FROM messages m WHERE m.session_id = s.id AND m.role = 'user'
+                 ORDER BY m.seq DESC LIMIT 1) AS last_user
          FROM sessions s WHERE s.id = ?`,
       )
       .get(id) as unknown as SessionRow;
@@ -271,6 +284,7 @@ export class SessionStore {
       model: r.model,
       mode: r.mode,
       messageCount: Number(r.message_count),
+      preview: shorten(r.last_user ?? '', PREVIEW_MAX),
       cwdLabel: r.cwd_label,
       sameWorkspace: r.cwd_hash === this.cwdHash,
     };

@@ -29,6 +29,8 @@ export interface ArgChoice {
   value: string;
   label: string;
   description?: string;
+  /** Optional second, dimmed line (e.g. a session's last question). */
+  detail?: string;
 }
 
 export interface ParsedCommand {

@@ -190,17 +190,20 @@ const sessions: SlashCommand<AppContext> = {
       io.print('info', '저장된 세션이 없습니다.');
       return;
     }
-    const lines = list.map(
-      (s) =>
-        `  ${s.id === ctx.sessions?.currentId ? '*' : ' '} ${s.id}  ${formatTime(s.updatedAt)}  ${String(s.messageCount).padStart(3)}개  ${s.title}`,
-    );
-    io.print('info', `세션 (이어가기: /resume <ID 앞 4자 이상>)\n${lines.join('\n')}`);
+    const lines = list.flatMap((s) => {
+      const mark = s.id === ctx.sessions?.currentId ? '* ' : '  ';
+      const head = `${mark}${formatTime(s.updatedAt)}  메시지 ${String(s.messageCount).padStart(3)}개  ${s.title}`;
+      return s.preview && s.preview !== s.title
+        ? [head, `      마지막 질문: ${s.preview}`]
+        : [head];
+    });
+    io.print('info', `세션 (이어가기: /resume 을 입력하고 목록에서 선택)\n${lines.join('\n')}`);
   },
 };
 
 const resume: SlashCommand<AppContext> = {
   name: 'resume',
-  args: '<세션 ID>',
+  args: '<세션>',
   description: '저장된 세션 이어가기',
   complete: (prefix, ctx) =>
     (ctx.sessions?.list() ?? [])
@@ -209,8 +212,9 @@ const resume: SlashCommand<AppContext> = {
       )
       .map((s) => ({
         value: s.id,
-        label: `${s.id.slice(0, 8)}  ${formatTime(s.updatedAt)}  ${String(s.messageCount).padStart(3)}개`,
-        description: s.title,
+        label: s.title,
+        description: `${formatTime(s.updatedAt)} · 메시지 ${s.messageCount}개`,
+        ...(s.preview && s.preview !== s.title ? { detail: `마지막 질문: ${s.preview}` } : {}),
       })),
   run: (args, ctx, io) => {
     if (!ctx.sessions) {
@@ -218,7 +222,7 @@ const resume: SlashCommand<AppContext> = {
       return;
     }
     if (args === '') {
-      io.print('error', '세션 ID가 필요합니다. /sessions로 목록을 보세요.');
+      io.print('error', '/resume 뒤에 공백을 넣으면 고를 수 있는 세션 목록이 나옵니다.');
       return;
     }
     try {
