@@ -6,8 +6,10 @@ import { Box, Static, Text, useApp, useCursor, useStdout } from 'ink';
 import { MODE_LABEL, TOOL_REASON_TEXT, availableModes } from '@blackbear/policy';
 import type { Agent, EventDispatcher } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
+import { bannerRows } from './banner.js';
+import type { BannerInfo, BannerRow } from './banner.js';
 import { builtinCommands } from './builtin-commands.js';
-import type { AppContext, ModelPort, SessionPort } from './builtin-commands.js';
+import type { AppContext, ModelChoice, ModelPort, SessionPort } from './builtin-commands.js';
 import { parseSlash } from './commands.js';
 import type { CommandIo, CommandRegistry, OutputKind } from './commands.js';
 import {
@@ -35,7 +37,7 @@ import { EditorView } from './EditorView.js';
 import { EDITOR_PREFIX_WIDTH, editorCursorPosition, wrappedRows } from './cursor.js';
 import { computeLiveLayout, scrollbackRows } from './live-layout.js';
 import { moveSelection, slashPopup } from './popup.js';
-import type { PopupItem, SlashPopup } from './popup.js';
+import type { SlashPopup } from './popup.js';
 import { padToWidth, textWidth, truncateToWidth } from './width.js';
 import type { Key } from './keys.js';
 import type { KeySource } from './key-source.js';
@@ -47,8 +49,9 @@ export interface ActiveTurn {
 export interface AppProps {
   agent: Agent;
   events: EventDispatcher;
-  title: string;
-  subtitle: string;
+  banner: BannerInfo;
+  /** Lines for /status (server, limits, policy). */
+  statusLines: () => string[];
   /** Shared with the process signal handlers so SIGTERM can cancel the running turn. */
   active: ActiveTurn;
   keys: KeySource;
@@ -59,6 +62,11 @@ export interface AppProps {
   commands?: CommandRegistry<AppContext>;
   /** Keep the input pinned to the bottom of the terminal (default true). */
   pinInput?: boolean;
+  /**
+   * Changed by the host after it cleared the screen (e.g. on resize): the
+   * scrollback is printed again from the top and the layout restarts.
+   */
+  layoutEpoch?: number;
   /** Interval for flushing streamed text to the screen. */
   flushMs?: number;
 }
@@ -73,11 +81,31 @@ interface Line {
 
 const RESTORE_SHOWN = 20;
 const PLACEHOLDER = '메시지를 입력하세요 (/ 명령)';
+const QUEUE_SHOWN = 3;
 
-function LineView({ line }: { line: Line }) {
+function BannerView({ rows }: { rows: BannerRow[] }) {
+  return (
+    <Box flexDirection="column">
+      {rows.map((r, i) => (
+        <Text key={i} wrap="truncate">
+          <Text color="gray">{r.art}</Text>
+          {r.tone === 'title' ? (
+            <Text bold color="white">
+              {r.text}
+            </Text>
+          ) : (
+            <Text dimColor={r.tone === 'dim'}>{r.text}</Text>
+          )}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
+function LineView({ line, banner }: { line: Line; banner: BannerRow[] }) {
   switch (line.kind) {
     case 'banner':
-      return <Text color="cyan">{line.text}</Text>;
+      return <BannerView rows={banner} />;
     case 'user':
       return (
         <Text>
@@ -98,23 +126,21 @@ function LineView({ line }: { line: Line }) {
   }
 }
 
-const popupLabel = (item: PopupItem): string => `/${item.name}${item.args ? ` ${item.args}` : ''}`;
-
 /**
- * One row per command. Rows are aligned by display width (Hangul = 2 columns)
+ * One row per item. Rows are aligned by display width (Hangul = 2 columns)
  * and cut to the terminal width, so they never wrap: a wrapped row would make
  * the live region taller than the layout planned.
  */
 function PopupView({ popup, columns }: { popup: SlashPopup; columns: number }) {
-  const labelWidth = Math.max(...popup.items.map((i) => textWidth(popupLabel(i))));
+  const labelWidth = Math.max(...popup.items.map((i) => textWidth(i.label)));
   return (
     <Box flexDirection="column">
       {popup.visible.map((item, i) => {
         const selected = popup.offset + i === popup.selected;
-        const row = `${selected ? '› ' : '  '}${padToWidth(popupLabel(item), labelWidth)}  ${item.description}`;
+        const row = `${selected ? '› ' : '  '}${padToWidth(item.label, labelWidth)}  ${item.description}`;
         return (
           <Text
-            key={item.name}
+            key={item.key}
             color={selected ? 'cyan' : undefined}
             dimColor={!selected}
             wrap="truncate"
@@ -125,6 +151,15 @@ function PopupView({ popup, columns }: { popup: SlashPopup; columns: number }) {
       })}
     </Box>
   );
+}
+
+/** Queued inputs, one row each (first line only). */
+function queueRows(queue: readonly string[], columns: number): string[] {
+  const rows = queue
+    .slice(0, QUEUE_SHOWN)
+    .map((q) => truncateToWidth(`⏳ 대기 › ${q.split('\n')[0] ?? ''}`, Math.max(1, columns - 1)));
+  if (queue.length > QUEUE_SHOWN) rows.push(`   … 외 ${queue.length - QUEUE_SHOWN}개`);
+  return rows;
 }
 
 /** Scrollback lines for a restored conversation (tool output is summarized, not reprinted). */
@@ -158,21 +193,16 @@ function editorRows(state: EditorState, columns: number): number {
 }
 
 export function App(props: AppProps) {
-  const { agent, events, title, subtitle, active, keys, sessions, models, flushMs = 40 } = props;
+  const { agent, events, active, keys, sessions, models, flushMs = 40 } = props;
   const pinInput = props.pinInput ?? true;
+  const layoutEpoch = props.layoutEpoch ?? 0;
   const { exit } = useApp();
   const { stdout } = useStdout();
   const { setCursorPosition } = useCursor();
   const commands = useMemo(() => props.commands ?? builtinCommands(), [props.commands]);
   const nextId = useRef(1);
   const [lines, setLines] = useState<Line[]>(() => {
-    const initial: Line[] = [
-      {
-        id: 0,
-        kind: 'banner',
-        text: `${title}\n${subtitle}\n/help 단축키·명령 · Alt+Enter 줄바꿈 · Esc 취소`,
-      },
-    ];
+    const initial: Line[] = [{ id: 0, kind: 'banner', text: '' }];
     for (const l of transcriptLines(props.initialMessages ?? [])) {
       initial.push({ id: nextId.current++, ...l });
     }
@@ -182,11 +212,14 @@ export function App(props: AppProps) {
   const [busy, setBusy] = useState(false);
   const [editor, setEditor] = useState<EditorState>(EMPTY_EDITOR);
   const [selected, setSelected] = useState(0);
+  const [queue, setQueue] = useState<string[]>([]);
+  const [modelChoices, setModelChoices] = useState<readonly ModelChoice[]>([]);
   // Bumped after commands that change model/mode/session, to refresh the status line.
   const [, setRevision] = useState(0);
   const buffer = useRef('');
   const editorRef = useRef<EditorState>(EMPTY_EDITOR);
   const busyRef = useRef(false);
+  const queueRef = useRef<string[]>([]);
   const selectedRef = useRef(0);
   // Editor text for which the popup was dismissed with Esc.
   const dismissedRef = useRef<string | null>(null);
@@ -194,9 +227,15 @@ export function App(props: AppProps) {
   // Live-region bookkeeping for the pinned layout.
   const reservedRef = useRef<number | null>(null);
   const staticCountRef = useRef(0);
+  const epochRef = useRef(layoutEpoch);
 
   const push = useCallback((kind: LineKind, text: string) => {
     setLines((prev) => [...prev, { id: nextId.current++, kind, text }]);
+  }, []);
+
+  const setQueued = useCallback((next: string[]) => {
+    queueRef.current = next;
+    setQueue(next);
   }, []);
 
   const select = useCallback((index: number) => {
@@ -216,12 +255,19 @@ export function App(props: AppProps) {
     [select],
   );
 
-  /** The popup for the current editor text, or null when hidden. */
-  const currentPopup = useCallback((): SlashPopup | null => {
-    const text = editorRef.current.text;
-    if (dismissedRef.current === text) return null;
-    return slashPopup(commands, text, selectedRef.current);
-  }, [commands]);
+  // Model list for /model choices; a failure only leaves the list empty.
+  useEffect(() => {
+    let alive = true;
+    models
+      .list()
+      .then((list) => {
+        if (alive) setModelChoices(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [models]);
 
   useEffect(() => {
     const offs = [
@@ -276,48 +322,84 @@ export function App(props: AppProps) {
     return () => clearInterval(timer);
   }, [busy, flushMs]);
 
-  const cancel = useCallback(() => active.controller?.abort(), [active]);
-
   const commandIo: CommandIo = useMemo(() => ({ print: push, exit }), [push, exit]);
   const context: AppContext = useMemo(
     () => ({
       agent,
       sessions,
       models,
+      modelChoices,
+      statusLines: props.statusLines,
       showHistory: (messages) => {
         for (const l of transcriptLines(messages)) push(l.kind, l.text);
       },
     }),
-    [agent, sessions, models, push],
+    [agent, sessions, models, modelChoices, props.statusLines, push],
+  );
+
+  /**
+   * Runs one input (command or message); when it finishes, the next queued
+   * input runs. Inputs typed during a turn wait in the queue.
+   */
+  const run = useCallback(
+    (text: string) => {
+      const next = (): void => {
+        const [head, ...rest] = queueRef.current;
+        if (head === undefined) return;
+        setQueued(rest);
+        run(head);
+      };
+      const parsed = parseSlash(text);
+      if (parsed) {
+        void commands.dispatch(parsed, context, commandIo).finally(() => {
+          setRevision((r) => r + 1);
+          next();
+        });
+        return;
+      }
+      push('user', text);
+      const controller = new AbortController();
+      active.controller = controller;
+      busyRef.current = true;
+      setBusy(true);
+      void agent.runTurn(text, controller.signal).finally(() => {
+        if (active.controller === controller) active.controller = null;
+        busyRef.current = false;
+        setBusy(false);
+        setRevision((r) => r + 1);
+        next();
+      });
+    },
+    [active, agent, commandIo, commands, context, push, setQueued],
   );
 
   const submit = useCallback(() => {
     const text = editorRef.current.text;
     if (text.trim() === '') return;
-    if (busyRef.current) {
-      push('info', '응답이 끝난 뒤 전송할 수 있습니다 (Esc: 응답 취소).');
-      return;
-    }
     history.current.push(text);
     edit(EMPTY_EDITOR);
-
-    const parsed = parseSlash(text);
-    if (parsed) {
-      void commands.dispatch(parsed, context, commandIo).finally(() => setRevision((r) => r + 1));
+    if (busyRef.current) {
+      if (parseSlash(text)?.name === 'exit' || parseSlash(text)?.name === 'quit') {
+        active.controller?.abort();
+        exit();
+        return;
+      }
+      setQueued([...queueRef.current, text]);
       return;
     }
-    push('user', text);
-    const controller = new AbortController();
-    active.controller = controller;
-    busyRef.current = true;
-    setBusy(true);
-    void agent.runTurn(text, controller.signal).finally(() => {
-      if (active.controller === controller) active.controller = null;
-      busyRef.current = false;
-      setBusy(false);
-      setRevision((r) => r + 1);
-    });
-  }, [active, agent, commandIo, commands, context, edit, push]);
+    run(text);
+  }, [active, edit, exit, run, setQueued]);
+
+  /** Cancels the running turn and returns queued inputs to the editor so nothing is lost. */
+  const cancel = useCallback(() => {
+    const queued = queueRef.current;
+    setQueued([]);
+    if (queued.length > 0) {
+      const current = editorRef.current.text;
+      edit(setText([...queued, current].filter((t) => t !== '').join('\n')));
+    }
+    active.controller?.abort();
+  }, [active, edit, setQueued]);
 
   const cycleMode = useCallback(() => {
     const modes = availableModes(agent.profile);
@@ -325,12 +407,19 @@ export function App(props: AppProps) {
       push('info', `사용 가능한 모드: ${MODE_LABEL[agent.mode]} (다른 모드는 이후 단계에서 제공)`);
       return;
     }
-    const next = modes[(modes.indexOf(agent.mode) + 1) % modes.length] ?? 'ask';
-    push('info', `모드: ${MODE_LABEL[agent.setMode(next)]}`);
+    const nextMode = modes[(modes.indexOf(agent.mode) + 1) % modes.length] ?? 'ask';
+    push('info', `모드: ${MODE_LABEL[agent.setMode(nextMode)]}`);
     setRevision((r) => r + 1);
   }, [agent, push]);
 
-  /** Keys handled by the open slash popup. Returns true when consumed. */
+  /** The popup for the current editor text, or null when hidden. */
+  const currentPopup = useCallback((): SlashPopup | null => {
+    const text = editorRef.current.text;
+    if (dismissedRef.current === text) return null;
+    return slashPopup(commands, text, selectedRef.current, context);
+  }, [commands, context]);
+
+  /** Keys handled by the open popup. Returns true when consumed. */
   const handlePopupKey = useCallback(
     (key: Key, popup: SlashPopup): boolean => {
       const item = popup.items[popup.selected];
@@ -343,13 +432,12 @@ export function App(props: AppProps) {
           }
           return false;
         case 'tab':
-          edit(setText(`/${item.name} `));
+          edit(setText(item.fill));
           return true;
         case 'enter':
-          // Commands with a required argument (`<…>`) get completed; the rest run right away.
-          if (item.args?.startsWith('<')) edit(setText(`/${item.name} `));
+          if (item.run === null) edit(setText(item.fill));
           else {
-            edit(setText(`/${item.name}`));
+            edit(setText(item.run));
             submit();
           }
           return true;
@@ -487,19 +575,35 @@ export function App(props: AppProps) {
 
   const columns = stdout.columns > 0 ? stdout.columns : 80;
   const rows = stdout.rows > 0 ? stdout.rows : 24;
-  const popup =
-    dismissedRef.current === editor.text ? null : slashPopup(commands, editor.text, selected);
+  const banner = bannerRows(props.banner, columns);
 
-  // Scrollback printed since the previous render takes over space reserved above the live region.
+  // After the host cleared the screen, everything is printed again from the top.
+  if (epochRef.current !== layoutEpoch) {
+    epochRef.current = layoutEpoch;
+    staticCountRef.current = 0;
+    reservedRef.current = null;
+  }
+
+  const popup =
+    dismissedRef.current === editor.text
+      ? null
+      : slashPopup(commands, editor.text, selected, context);
+
+  // Scrollback printed since the previous render takes over space reserved for the live region.
   const newLines = lines.slice(staticCountRef.current);
   staticCountRef.current = lines.length;
   const newStaticRows = newLines.reduce(
-    (sum, l) => sum + scrollbackRows(l.text, columns, l.kind === 'user' ? 2 : 0),
+    (sum, l) =>
+      sum +
+      (l.kind === 'banner'
+        ? banner.length
+        : scrollbackRows(l.text, columns, l.kind === 'user' ? 2 : 0)),
     0,
   );
+  const queued = queueRows(queue, columns);
   const busyRows = busy ? 1 : 0;
   const popupRows = popup ? popup.visible.length : 0;
-  const fixedRows = busyRows + 1 + popupRows + editorRows(editor, columns) + 1;
+  const fixedRows = busyRows + queued.length + 1 + popupRows + editorRows(editor, columns) + 1;
   const layout = computeLiveLayout({
     rows,
     columns,
@@ -512,27 +616,37 @@ export function App(props: AppProps) {
 
   // Put the real terminal cursor where the editor cursor is, so the IME
   // composition window and text appear in place rather than below the UI.
-  const rowsBeforeEditor = layout.pad + layout.streamRows + busyRows + 1 + popupRows;
+  const rowsBeforeEditor =
+    layout.streamRows + busyRows + layout.pad + queued.length + 1 + popupRows;
   setCursorPosition(editorCursorPosition(editor, columns, rowsBeforeEditor));
 
-  const sessionLabel = sessions ? (sessions.currentId ?? '새 대화(첫 응답 후 저장)') : '저장 안 함';
+  const sessionLabel = sessions ? (sessions.currentId ?? '새 대화') : '저장 안 함';
   const status = popup
-    ? `↑↓ 선택 · Enter 실행 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`
-    : `${MODE_LABEL[agent.mode].split(' ')[0]} · ${agent.model} · 세션 ${sessionLabel}`;
+    ? `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`
+    : `${MODE_LABEL[agent.mode].split(' ')[0]} · ${agent.model} · 세션 ${sessionLabel} · /status`;
+  const busyText = `… 응답 생성 중 (Esc 취소 · Enter로 다음 입력 대기열에 추가)`;
 
   return (
     <Box flexDirection="column">
-      <Static items={lines}>{(line) => <LineView key={line.id} line={line} />}</Static>
-      {layout.pad > 0 ? <Box height={layout.pad} /> : null}
+      <Static key={layoutEpoch} items={lines}>
+        {(line) => <LineView key={line.id} line={line} banner={banner} />}
+      </Static>
+      {/* Streamed text starts right below the last output and grows downward. */}
       {layout.streamText !== '' ? <Text>{layout.streamText}</Text> : null}
       {busy ? (
         <Text dimColor wrap="truncate">
-          {truncateToWidth('… 응답 생성 중 (Esc 또는 Ctrl+C로 취소)', Math.max(1, columns - 1))}
+          {truncateToWidth(busyText, Math.max(1, columns - 1))}
         </Text>
       ) : null}
+      {layout.pad > 0 ? <Box height={layout.pad} /> : null}
+      {queued.map((q, i) => (
+        <Text key={i} color="yellow" dimColor wrap="truncate">
+          {q}
+        </Text>
+      ))}
       <Text dimColor>{'─'.repeat(columns)}</Text>
       {popup ? <PopupView popup={popup} columns={columns} /> : null}
-      <EditorView state={editor} placeholder={PLACEHOLDER} dimmed={busy} />
+      <EditorView state={editor} placeholder={PLACEHOLDER} dimmed={false} />
       <Text dimColor wrap="truncate">
         {truncateToWidth(status, Math.max(1, columns - 1))}
       </Text>

@@ -19,7 +19,16 @@ export interface SlashCommand<Ctx> {
   /** Argument hint shown in help, e.g. "[모델 ID]". */
   args?: string;
   description: string;
+  /** Choices for the argument, shown as a selectable list once "/name " is typed. */
+  complete?(prefix: string, ctx: Ctx): ArgChoice[];
   run(args: string, ctx: Ctx, io: CommandIo): void | Promise<void>;
+}
+
+export interface ArgChoice {
+  /** Inserted as the argument. */
+  value: string;
+  label: string;
+  description?: string;
 }
 
 export interface ParsedCommand {

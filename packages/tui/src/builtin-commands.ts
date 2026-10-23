@@ -13,6 +13,7 @@ import {
 import type { ChatMessage } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { CommandRegistry } from './commands.js';
+import { padToWidth } from './width.js';
 import type { SlashCommand } from './commands.js';
 
 /** Session operations the TUI needs; implemented by the CLI's SessionRecorder. */
@@ -41,6 +42,10 @@ export interface AppContext {
   models: ModelPort;
   /** Prints a restored conversation into the scrollback. */
   showHistory(messages: readonly ChatMessage[]): void;
+  /** Models from the server (fetched once at start), for /model choices. */
+  modelChoices: readonly ModelChoice[];
+  /** Details shown by /status (server, limits, policy). */
+  statusLines(): string[];
 }
 
 export const KEY_HELP = [
@@ -49,7 +54,8 @@ export const KEY_HELP = [
   '  ↑/↓              줄 이동, 첫/마지막 줄에서는 입력 기록',
   '  Ctrl+A/E, Home/End  줄 처음/끝   Ctrl+←/→  단어 이동',
   '  Ctrl+U/K         줄 앞/뒤 지우기   Ctrl+W  단어 지우기',
-  '  Tab              슬래시 명령 자동 완성   Shift+Tab  모드 전환',
+  '  /                명령 목록(↑↓ 선택, Enter 실행, Tab 완성, Esc 닫기)   Shift+Tab  모드 전환',
+  '  응답 중 Enter     입력을 대기열에 넣고 응답이 끝나면 차례로 처리 (Esc: 취소하고 대기열을 입력창으로)',
   '  Esc              응답 취소 / 입력 지우기   Ctrl+C  응답 취소 → 입력 지우기 → 종료',
 ].join('\n');
 
@@ -65,7 +71,7 @@ const help: SlashCommand<AppContext> = {
   run: (_args, _ctx, io) => {
     const commands = registry
       .list()
-      .map((c) => `  /${`${c.name}${c.args ? ` ${c.args}` : ''}`.padEnd(18)} ${c.description}`)
+      .map((c) => `  ${padToWidth(`/${c.name}${c.args ? ` ${c.args}` : ''}`, 20)} ${c.description}`)
       .join('\n');
     io.print('info', `${KEY_HELP}\n\n명령\n${commands}`);
   },
@@ -91,6 +97,14 @@ const model: SlashCommand<AppContext> = {
   name: 'model',
   args: '[모델 ID]',
   description: '모델 목록 보기 / 바꾸기 (정책이 허용한 모델만)',
+  complete: (prefix, ctx) =>
+    ctx.modelChoices
+      .filter((m) => m.allowed && m.id.startsWith(prefix))
+      .map((m) => ({
+        value: m.id,
+        label: `${m.id === ctx.agent.model ? '* ' : '  '}${m.id}`,
+        description: m.id === ctx.agent.model ? '현재 모델' : '',
+      })),
   run: async (args, ctx, io) => {
     if (args === '') {
       let choices: readonly { id: string; allowed: boolean }[];
@@ -126,6 +140,10 @@ const mode: SlashCommand<AppContext> = {
   name: 'mode',
   args: '[모드]',
   description: '에이전트 모드 보기 / 바꾸기',
+  complete: (prefix, ctx) =>
+    availableModes(ctx.agent.profile)
+      .filter((m) => m.startsWith(prefix))
+      .map((m) => ({ value: m, label: m, description: MODE_LABEL[m] })),
   run: (args, ctx, io) => {
     const available = availableModes(ctx.agent.profile);
     if (args === '') {
@@ -184,6 +202,16 @@ const resume: SlashCommand<AppContext> = {
   name: 'resume',
   args: '<세션 ID>',
   description: '저장된 세션 이어가기',
+  complete: (prefix, ctx) =>
+    (ctx.sessions?.list() ?? [])
+      .filter(
+        (s) => s.id.startsWith(prefix.toLowerCase()) || (prefix !== '' && s.title.includes(prefix)),
+      )
+      .map((s) => ({
+        value: s.id,
+        label: `${s.id.slice(0, 8)}  ${formatTime(s.updatedAt)}  ${String(s.messageCount).padStart(3)}개`,
+        description: s.title,
+      })),
   run: (args, ctx, io) => {
     if (!ctx.sessions) {
       io.print('info', '세션 저장이 꺼져 있어 이어갈 수 없습니다.');
@@ -203,6 +231,12 @@ const resume: SlashCommand<AppContext> = {
   },
 };
 
+const status: SlashCommand<AppContext> = {
+  name: 'status',
+  description: '모델·서버·정책·세션 상태',
+  run: (_args, ctx, io) => io.print('info', ctx.statusLines().join('\n')),
+};
+
 const exit: SlashCommand<AppContext> = {
   name: 'exit',
   aliases: ['quit'],
@@ -212,6 +246,7 @@ const exit: SlashCommand<AppContext> = {
 
 const registry = new CommandRegistry<AppContext>([
   help,
+  status,
   newConversation,
   model,
   mode,

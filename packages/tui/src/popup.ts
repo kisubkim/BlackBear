@@ -3,13 +3,23 @@
 
 import type { CommandRegistry } from './commands.js';
 
+/**
+ * Selectable list shown above the editor:
+ * - `/prefix`        → matching commands;
+ * - `/name argprefix` → the command's argument choices (sessions, models, modes).
+ */
 export interface PopupItem {
-  name: string;
-  args: string | undefined;
+  key: string;
+  label: string;
   description: string;
+  /** Editor text after Tab. */
+  fill: string;
+  /** Text submitted on Enter, or null when Enter should only fill (argument still required). */
+  run: string | null;
 }
 
 export interface SlashPopup {
+  kind: 'command' | 'argument';
   items: PopupItem[];
   /** Index into `items`, clamped. */
   selected: number;
@@ -21,28 +31,62 @@ export interface SlashPopup {
 
 export const POPUP_MAX_VISIBLE = 8;
 
-/**
- * Popup for an editor holding just `/prefix`: commands whose name starts with
- * the prefix. Returns null when the popup should not be shown.
- */
+function commandItems<Ctx>(registry: CommandRegistry<Ctx>, prefix: string): PopupItem[] {
+  return registry
+    .list()
+    .filter((c) => c.name.startsWith(prefix))
+    .map((c) => ({
+      key: c.name,
+      label: `/${c.name}${c.args ? ` ${c.args}` : ''}`,
+      description: c.description,
+      fill: `/${c.name} `,
+      // Commands with a required argument (`<…>`) wait for it; the rest run right away.
+      run: c.args?.startsWith('<') ? null : `/${c.name}`,
+    }));
+}
+
+function argumentItems<Ctx>(
+  registry: CommandRegistry<Ctx>,
+  name: string,
+  prefix: string,
+  ctx: Ctx,
+): PopupItem[] {
+  const command = registry.find(name);
+  if (!command?.complete) return [];
+  return command.complete(prefix, ctx).map((choice) => ({
+    key: choice.value,
+    label: choice.label,
+    description: choice.description ?? '',
+    fill: `/${command.name} ${choice.value}`,
+    run: `/${command.name} ${choice.value}`,
+  }));
+}
+
 export function slashPopup<Ctx>(
   registry: CommandRegistry<Ctx>,
   text: string,
   selected: number,
+  ctx: Ctx,
   maxVisible = POPUP_MAX_VISIBLE,
 ): SlashPopup | null {
-  const match = /^\/(\S*)$/.exec(text);
-  if (!match) return null;
-  const prefix = (match[1] ?? '').toLowerCase();
-  const items = registry
-    .list()
-    .filter((c) => c.name.startsWith(prefix))
-    .map((c) => ({ name: c.name, args: c.args, description: c.description }));
+  let kind: SlashPopup['kind'];
+  let items: PopupItem[];
+  const command = /^\/(\S*)$/.exec(text);
+  const argument = /^\/(\S+) (\S*)$/.exec(text);
+  if (command) {
+    kind = 'command';
+    items = commandItems(registry, (command[1] ?? '').toLowerCase());
+  } else if (argument) {
+    kind = 'argument';
+    items = argumentItems(registry, argument[1] ?? '', argument[2] ?? '', ctx);
+  } else {
+    return null;
+  }
   if (items.length === 0) return null;
   const sel = Math.min(Math.max(0, selected), items.length - 1);
   const size = Math.min(maxVisible, items.length);
   const offset = Math.min(Math.max(0, sel - size + 1), items.length - size);
-  return { items, selected: sel, visible: items.slice(offset, offset + size), offset };
+  return { kind, items, selected: sel, visible: items.slice(offset, offset + size), offset };
 }
 
 /** Selection after an up/down key, wrapping around. */

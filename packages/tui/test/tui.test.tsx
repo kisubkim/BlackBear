@@ -99,8 +99,14 @@ function setup(
     <App
       agent={agent}
       events={events}
-      title="Blackbear"
-      subtitle="test"
+      banner={{
+        name: 'Blackbear',
+        version: '0.0.0',
+        tagline: '테스트',
+        target: 'mock-echo · Mock',
+        hint: '/ 명령',
+      }}
+      statusLines={() => ['상태', '  모델      mock-echo']}
       active={active}
       keys={keys}
       sessions={sessions}
@@ -214,8 +220,9 @@ describe('TUI', () => {
     // Popup lists commands with descriptions; the first one is selected.
     expect(frame(app)).toContain('› /help');
     expect(frame(app)).toContain('Enter 실행');
+    keys.send(`${ESC}[B`); // down → /status
+    await waitFor(() => frame(app).includes('› /status'));
     keys.send(`${ESC}[B`); // down → /new
-    await waitFor(() => frame(app).includes('› /new'));
     keys.send(`${ESC}[B`); // down → /model
     keys.send(`${ESC}[B`); // down → /mode
     await waitFor(() => frame(app).includes('› /mode'));
@@ -309,6 +316,93 @@ describe('TUI', () => {
     keys.send(ENTER);
     await waitFor(() => screen().includes('알 수 없는 명령입니다: /nope'));
     expect(agent.conversation.length).toBe(0);
+    app.unmount();
+  });
+
+  it('queues input typed during a reply and sends it when the reply ends', async () => {
+    const { app, keys, agent } = setup({
+      script: [{ text: 'a b c d e f g h' }, { text: '두 번째 답' }],
+      chunkDelayMs: 30,
+    });
+    keys.send('첫 질문');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('응답 생성 중'));
+    keys.send('두 번째 질문');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('⏳ 대기 › 두 번째 질문'));
+    await waitFor(() => agent.conversation.length >= 4);
+    expect(agent.conversation.messages[2]).toEqual({ role: 'user', content: '두 번째 질문' });
+    await waitFor(() => !frame(app).includes('⏳ 대기'));
+    app.unmount();
+  });
+
+  it('on Esc cancels the reply and returns queued input to the editor', async () => {
+    const { app, keys, agent } = setup({
+      script: [{ text: 'a b c d e f g h i j k l m n o p' }],
+      chunkDelayMs: 40,
+    });
+    keys.send('첫 질문');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('응답 생성 중'));
+    keys.send('기다리던 질문');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('⏳ 대기'));
+    keys.send(ESC);
+    await waitFor(() => !frame(app).includes('응답 생성 중'));
+    expect(frame(app)).not.toContain('⏳ 대기');
+    expect(frame(app)).toContain('› 기다리던 질문');
+    expect(agent.conversation.messages.filter((m) => m.role === 'user')).toHaveLength(1);
+    app.unmount();
+  });
+
+  it('shows streamed text right below the last output, not pushed up from the input', async () => {
+    const { app, keys } = setup({
+      script: [{ text: '스트리밍 첫 줄 중간 끝' }],
+      chunkDelayMs: 60,
+    });
+    keys.send('질문');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('스트리밍'));
+    const rows = frame(app).split('\n');
+    const streamRow = rows.findIndex((r) => r.includes('스트리밍'));
+    const separatorRow = rows.findIndex((r) => /^─{20,}$/.test(r));
+    // Blank padding sits between the streamed text and the separator.
+    expect(separatorRow - streamRow).toBeGreaterThan(2);
+    expect(rows[streamRow + 2]?.trim()).toBe('');
+    app.unmount();
+  });
+
+  it('lists saved sessions to pick from after "/resume "', async () => {
+    const { app, keys, sessions, screen } = setup();
+    keys.send('/resume ');
+    await waitFor(() => frame(app).includes('abcdef12'));
+    expect(frame(app)).toContain('이전 대화');
+    expect(frame(app)).toContain('Enter 선택');
+    keys.send(ENTER);
+    await waitFor(() => sessions.currentId === 'abcdef123456');
+    await waitFor(() => screen().includes('예전 답변'));
+    app.unmount();
+  });
+
+  it('offers modes and models as argument choices', async () => {
+    const { app, keys } = setup();
+    keys.send('/mode ');
+    await waitFor(() => frame(app).includes('Ask (질의응답'));
+    keys.send('\x15'); // Ctrl+U
+    keys.send('/model ');
+    await waitFor(() => frame(app).includes('* mock-echo'));
+    // Models the policy does not allow are not offered.
+    expect(frame(app)).not.toContain('gpt-x');
+    app.unmount();
+  });
+
+  it('prints details with /status and draws the bear banner', async () => {
+    const { app, keys, screen } = setup();
+    expect(frame(app)).toContain('(_Y_)');
+    expect(frame(app)).toContain('Blackbear v0.0.0');
+    keys.send('/status');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('모델      mock-echo'));
     app.unmount();
   });
 

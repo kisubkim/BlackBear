@@ -67,22 +67,25 @@ describe('slash popup', () => {
   );
 
   it('lists all commands for a lone slash and filters by prefix', () => {
-    expect(slashPopup(registry, '/', 0)?.items).toHaveLength(7);
-    expect(slashPopup(registry, '/mo', 0)?.items.map((i) => i.name)).toEqual(['model', 'mode']);
-    expect(slashPopup(registry, '/zz', 0)).toBeNull();
-    expect(slashPopup(registry, '/model gpt', 0)).toBeNull();
-    expect(slashPopup(registry, 'hello', 0)).toBeNull();
+    expect(slashPopup(registry, '/', 0, null)?.items).toHaveLength(7);
+    expect(slashPopup(registry, '/mo', 0, null)?.items.map((i) => i.key)).toEqual([
+      'model',
+      'mode',
+    ]);
+    expect(slashPopup(registry, '/zz', 0, null)).toBeNull();
+    expect(slashPopup(registry, '/model gpt', 0, null)).toBeNull();
+    expect(slashPopup(registry, 'hello', 0, null)).toBeNull();
   });
 
   it('scrolls a window around the selection and wraps on up/down', () => {
-    const popup = slashPopup(registry, '/', 6, 4);
-    expect(popup?.visible.map((i) => i.name)).toEqual(['mode', 'sessions', 'resume', 'exit']);
+    const popup = slashPopup(registry, '/', 6, null, 4);
+    expect(popup?.visible.map((i) => i.key)).toEqual(['mode', 'sessions', 'resume', 'exit']);
     expect(popup && moveSelection(popup, 1)).toBe(0);
-    const top = slashPopup(registry, '/', 0, 4);
+    const top = slashPopup(registry, '/', 0, null, 4);
     expect(top && moveSelection(top, -1)).toBe(6);
   });
 
   it('clamps a stale selection after filtering', () => {
-    expect(slashPopup(registry, '/mo', 5)?.selected).toBe(1);
+    expect(slashPopup(registry, '/mo', 5, null)?.selected).toBe(1);
   });
 });
