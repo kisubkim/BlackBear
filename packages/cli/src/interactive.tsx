@@ -122,8 +122,11 @@ export async function runInteractive(
   const instance = render(app, {
     exitOnCtrlC: false,
     stdin: new PassThrough() as unknown as NodeJS.ReadStream,
-    // Only changed rows are rewritten, which keeps a full-screen UI from flickering.
-    incrementalRendering: true,
+    // Ink 6.8's incremental mode moves up one row too few when its output ends
+    // with a newline, so every later frame lands one row lower (stale rows, the
+    // separator and status line pushed off). The standard mode erases and
+    // rewrites the frame inside a synchronized update, which does not flicker.
+    incrementalRendering: false,
   });
 
   // After a resize the terminal may leave stale cells behind; repaint from a clean screen.

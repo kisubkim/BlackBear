@@ -524,6 +524,41 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('opens the command list over the conversation without moving it', async () => {
+    const { app, keys, agent } = setup();
+    for (let i = 1; i <= 6; i++) {
+      keys.send(`질문 ${i}`);
+      keys.send(ENTER);
+      await waitFor(() => agent.conversation.length >= i * 2);
+    }
+    await waitFor(() => frame(app).includes('입력하신 내용: 질문 6'));
+    const before = frame(app).split('\n');
+    keys.send('/');
+    await waitFor(() => frame(app).includes('› /help'));
+    const after = frame(app).split('\n');
+    expect(after).toHaveLength(before.length);
+    const popupStart = after.findIndex((r) => r.includes('› /help'));
+    expect(after.slice(0, popupStart)).toEqual(before.slice(0, popupStart));
+    app.unmount();
+  });
+
+  it('keeps counting the elapsed time while queued inputs run', async () => {
+    const { app, keys, agent } = setup({
+      script: [{ text: 'a b c d e f g h i j k l m n o p' }, { text: 'x y z' }],
+      chunkDelayMs: 80,
+    });
+    keys.send('첫 질문');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('Esc 취소'));
+    keys.send('두 번째 질문');
+    keys.send(ENTER);
+    await waitFor(() => agent.conversation.length >= 3, 5_000);
+    // The second turn starts after more than a second of work; the timer does not reset to 0.
+    await waitFor(() => /[✦✧] .*\(([1-9]\d*)초/.test(frame(app)), 300);
+    await waitFor(() => !frame(app).includes('Esc 취소'), 5_000);
+    app.unmount();
+  });
+
   it('clears input with Ctrl+C before exiting', async () => {
     const { app, keys, screen } = setup();
     keys.send('지울 내용');

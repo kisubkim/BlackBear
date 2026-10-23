@@ -285,6 +285,8 @@ export function App(props: AppProps) {
   const editorRef = useRef<EditorState>(EMPTY_EDITOR);
   const busyRef = useRef(false);
   const queueRef = useRef<string[]>([]);
+  // Start of the current stretch of work; queued inputs continue it, so the elapsed time accumulates.
+  const workSinceRef = useRef<number | null>(null);
   const selectedRef = useRef(0);
   // Editor text for which the popup was dismissed with Esc.
   const dismissedRef = useRef<string | null>(null);
@@ -356,7 +358,7 @@ export function App(props: AppProps) {
         buffer.current = '';
         const verb =
           THINKING_VERBS[Math.floor(Math.random() * THINKING_VERBS.length)] ?? '생각하는 중';
-        setActivity({ phase: 'thinking', since: Date.now(), verb });
+        setActivity({ phase: 'thinking', since: workSinceRef.current ?? Date.now(), verb });
       }),
       events.on('assistant_delta', (e) => {
         if (buffer.current === '' && e.delta !== '') {
@@ -451,13 +453,17 @@ export function App(props: AppProps) {
    * input runs. Inputs typed during a turn wait in the queue.
    */
   const run = useCallback(
-    (text: string) => {
+    (text: string, continued = false) => {
       const next = (): void => {
         const [head, ...rest] = queueRef.current;
-        if (head === undefined) return;
+        if (head === undefined) {
+          workSinceRef.current = null;
+          return;
+        }
         setQueued(rest);
-        run(head);
+        run(head, true);
       };
+      if (!continued || workSinceRef.current === null) workSinceRef.current = Date.now();
       scrollToEnd();
       const parsed = parseSlash(text);
       if (parsed) {
@@ -763,7 +769,9 @@ export function App(props: AppProps) {
   const activityLine = activityText(activity, Date.now());
   const activityRows = activityLine === '' ? 0 : 1;
   const popupRows = popupRowCount(popup);
-  const bottomRows = queued.length + activityRows + popupRows + 1 + editorRows(editor, columns) + 1;
+  // The popup is not counted here: it covers the bottom of the conversation
+  // instead of scrolling it, so opening the list does not move the text.
+  const bottomRows = queued.length + activityRows + 1 + editorRows(editor, columns) + 1;
   let viewHeight = Math.max(1, height - bottomRows);
   const scroll = scrollRef.current;
   let view = viewport(all, viewHeight, scroll.follow, scroll.top);
@@ -785,8 +793,10 @@ export function App(props: AppProps) {
       view = shorter;
     }
   }
-  const blankRows = Math.max(0, viewHeight - view.rows.length);
-  const popupTop = header.length + viewHeight + queued.length + activityRows;
+  const shownHeight = Math.max(0, viewHeight - popupRows);
+  const shownRows = view.rows.slice(0, shownHeight);
+  const blankRows = Math.max(0, shownHeight - shownRows.length);
+  const popupTop = header.length + shownHeight + queued.length + activityRows;
   screenRef.current = {
     viewHeight,
     total: all.length,
@@ -817,7 +827,7 @@ export function App(props: AppProps) {
           {text}
         </Text>
       ))}
-      {view.rows.map((row) => (
+      {shownRows.map((row) => (
         <RowView key={row.key} row={row} columns={columns} />
       ))}
       {blankRows > 0 ? <Box height={blankRows} /> : null}
