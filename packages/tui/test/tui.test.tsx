@@ -15,6 +15,12 @@ import { policyFrom } from '../../policy/test/helpers.js';
 const ESC = '\x1b';
 const ENTER = '\r';
 
+// Tests run with FORCE_COLOR, so frames carry ANSI styling; assertions look at plain text.
+const SGR = new RegExp(`${ESC}\\[[0-9;]*m`, 'g');
+const plain = (s: string): string => s.replace(SGR, '');
+const plainFrames = (frames: string[]): string[] => frames.map(plain);
+const frame = (app: { lastFrame(): string | undefined }): string => plain(app.lastFrame() ?? '');
+
 class FakeSessions implements SessionPort {
   currentId: string | undefined = undefined;
   started = 0;
@@ -103,7 +109,7 @@ function setup(
       flushMs={5}
     />,
   );
-  const screen = (): string => app.frames.join('\n');
+  const screen = (): string => plainFrames(app.frames).join('\n');
   return { app, active, keys, agent, sessions, screen };
 }
 
@@ -118,7 +124,7 @@ async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<voi
 describe('TUI', () => {
   it('starts, accepts typed input and renders the streamed answer', async () => {
     const { app, keys, screen } = setup();
-    expect(app.lastFrame()).toContain('Blackbear');
+    expect(frame(app)).toContain('Blackbear');
     keys.send('안녕');
     keys.send(ENTER);
     await waitFor(() => screen().includes('(mock) 입력하신 내용: 안녕'));
@@ -204,17 +210,17 @@ describe('TUI', () => {
   it('opens the command popup on "/", selects with arrows and runs with Enter', async () => {
     const { app, keys, agent } = setup();
     keys.send('/');
-    await waitFor(() => (app.lastFrame() ?? '').includes('단축키와 명령 목록'));
+    await waitFor(() => frame(app).includes('단축키와 명령 목록'));
     // Popup lists commands with descriptions; the first one is selected.
-    expect(app.lastFrame()).toContain('› /help');
-    expect(app.lastFrame()).toContain('Enter 실행');
+    expect(frame(app)).toContain('› /help');
+    expect(frame(app)).toContain('Enter 실행');
     keys.send(`${ESC}[B`); // down → /new
-    await waitFor(() => (app.lastFrame() ?? '').includes('› /new'));
+    await waitFor(() => frame(app).includes('› /new'));
     keys.send(`${ESC}[B`); // down → /model
     keys.send(`${ESC}[B`); // down → /mode
-    await waitFor(() => (app.lastFrame() ?? '').includes('› /mode'));
+    await waitFor(() => frame(app).includes('› /mode'));
     keys.send(ENTER);
-    await waitFor(() => app.frames.join('\n').includes('에이전트 모드'));
+    await waitFor(() => plainFrames(app.frames).join('\n').includes('에이전트 모드'));
     // The command ran; nothing was sent to the model.
     expect(agent.conversation.length).toBe(0);
     app.unmount();
@@ -223,30 +229,29 @@ describe('TUI', () => {
   it('completes commands with a required argument instead of running them', async () => {
     const { app, keys } = setup();
     keys.send('/res');
-    await waitFor(() => (app.lastFrame() ?? '').includes('› /resume'));
+    await waitFor(() => frame(app).includes('› /resume'));
     keys.send(ENTER);
     // The popup closes (text now has a space) and the editor holds "/resume " awaiting the ID.
-    await waitFor(() => !(app.lastFrame() ?? '').includes('Enter 실행'));
-    expect(app.lastFrame()).toContain('› /resume');
-    expect(app.lastFrame()).not.toContain('저장된 세션 이어가기'); // popup description gone
-    expect(app.frames.join('\n')).not.toContain('세션 ID가 필요합니다');
+    await waitFor(() => !frame(app).includes('Enter 실행'));
+    expect(frame(app)).toContain('› /resume');
+    expect(frame(app)).not.toContain('저장된 세션 이어가기'); // popup description gone
+    expect(plainFrames(app.frames).join('\n')).not.toContain('세션 ID가 필요합니다');
     app.unmount();
   });
 
   it('closes the popup with Esc but keeps the text', async () => {
     const { app, keys } = setup();
     keys.send('/he');
-    await waitFor(() => (app.lastFrame() ?? '').includes('Enter 실행'));
+    await waitFor(() => frame(app).includes('Enter 실행'));
     keys.send(ESC);
-    await waitFor(() => !(app.lastFrame() ?? '').includes('Enter 실행'));
-    expect(app.lastFrame()).toContain('› /he');
+    await waitFor(() => !frame(app).includes('Enter 실행'));
+    expect(frame(app)).toContain('› /he');
     app.unmount();
   });
 
   it('separates output and input with a line and pins the input to the bottom', () => {
     const { app } = setup();
-    const frame = app.lastFrame() ?? '';
-    const rows = frame.split('\n');
+    const rows = frame(app).split('\n');
     expect(rows.some((r) => /^─{20,}$/.test(r))).toBe(true);
     // Editor and status line are the last two rows of the live region.
     expect(rows.at(-2)).toContain('메시지를 입력하세요');
@@ -294,7 +299,7 @@ describe('TUI', () => {
 
   it('shows a restored conversation at startup', () => {
     const { app } = setup({ initial: SAVED.messages });
-    expect(app.lastFrame()).toContain('예전 질문');
+    expect(frame(app)).toContain('예전 질문');
     app.unmount();
   });
 
@@ -312,7 +317,7 @@ describe('TUI', () => {
     keys.send('지울 내용');
     await waitFor(() => screen().includes('지울 내용'));
     keys.send('\x03');
-    await waitFor(() => !(app.lastFrame() ?? '').includes('지울 내용'));
+    await waitFor(() => !frame(app).includes('지울 내용'));
     app.unmount();
   });
 });

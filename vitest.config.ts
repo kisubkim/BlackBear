@@ -24,6 +24,8 @@ export default defineConfig({
   test: {
     include: ['packages/*/test/**/*.test.{ts,tsx}', 'tools/*/test/**/*.test.ts'],
     environment: 'node',
+    // Ink only emits ANSI styles when colors are on; style regressions are tested on real SGR codes.
+    env: { FORCE_COLOR: '1' },
     testTimeout: 10_000,
   },
 });
