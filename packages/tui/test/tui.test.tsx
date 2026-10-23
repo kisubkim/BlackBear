@@ -62,6 +62,7 @@ function setup(
   options: { script?: MockTurn[]; chunkDelayMs?: number; initial?: ChatMessage[] } = {},
 ) {
   const events = new EventDispatcher();
+  const redraws: number[] = [];
   const agent = new Agent(new Conversation(), {
     provider: new MockProvider({
       ...(options.script ? { script: options.script } : {}),
@@ -114,10 +115,11 @@ function setup(
       models={models}
       initialMessages={options.initial ?? []}
       flushMs={5}
+      requestRedraw={() => redraws.push(Date.now())}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
-  return { app, active, keys, agent, sessions, screen };
+  return { app, active, keys, agent, sessions, screen, redraws };
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
@@ -439,6 +441,30 @@ describe('TUI', () => {
     // The list sits right above the separator; the input stays right below it.
     expect(rows[before - 1]).toContain('/exit');
     expect(rows[before + 1]).toContain('› /');
+    app.unmount();
+  });
+
+  it('clears the screen for /resume and /new instead of appending below the old chat', async () => {
+    const { app, keys, sessions, redraws } = setup();
+    keys.send('/resume ');
+    await waitFor(() => frame(app).includes('마지막 질문'));
+    keys.send(ENTER);
+    await waitFor(() => sessions.currentId === 'abcdef123456');
+    expect(redraws).toHaveLength(1);
+    await waitFor(() => frame(app).includes('이전 대화를 이어갑니다'));
+    expect(frame(app)).toContain('예전 답변');
+    keys.send('/new');
+    keys.send(ENTER);
+    await waitFor(() => redraws.length === 2);
+    expect(sessions.started).toBe(1);
+    app.unmount();
+  });
+
+  it('shows mode and model in the status line, without session details', () => {
+    const { app } = setup();
+    const status = frame(app).split('\n').at(-1) ?? '';
+    expect(status).toContain('Ask · mock-echo');
+    expect(status).not.toContain('세션');
     app.unmount();
   });
 

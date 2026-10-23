@@ -86,6 +86,9 @@ export async function runInteractive(
   }
   const models = createModelPort(runtime, setup, session.agent);
   const status = (): string[] => statusLines(runtime, setup, session);
+  // Clears Ink's output and the screen, then prints everything again (resize, /new, /resume).
+  let epoch = 0;
+  let redraw = (): void => undefined;
   const element = (layoutEpoch: number) => (
     <App
       agent={session.agent}
@@ -99,6 +102,7 @@ export async function runInteractive(
       initialMessages={session.resumed?.messages ?? []}
       pinInput={ui.pinInput}
       layoutEpoch={layoutEpoch}
+      requestRedraw={() => redraw()}
     />
   );
   const instance = render(element(0), {
@@ -109,16 +113,16 @@ export async function runInteractive(
   // On resize the terminal reflows old output unpredictably. Once the size
   // settles, start over: clear the screen and print the conversation again at
   // the new width with the input pinned to the new bottom.
-  let epoch = 0;
+  redraw = () => {
+    instance.clear();
+    process.stdout.write(CLEAR_SCREEN);
+    instance.rerender(element(++epoch));
+  };
   let resizeTimer: NodeJS.Timeout | undefined;
   const onResize = (): void => {
     if (!ui.pinInput) return;
     if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      instance.clear();
-      process.stdout.write(CLEAR_SCREEN);
-      instance.rerender(element(++epoch));
-    }, RESIZE_SETTLE_MS);
+    resizeTimer = setTimeout(redraw, RESIZE_SETTLE_MS);
   };
   process.stdout.on('resize', onResize);
 

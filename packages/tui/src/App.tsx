@@ -67,6 +67,11 @@ export interface AppProps {
    * scrollback is printed again from the top and the layout restarts.
    */
   layoutEpoch?: number;
+  /**
+   * Asks the host to clear the screen and Ink's output state so the whole
+   * scrollback can be printed again (used by /new and /resume).
+   */
+  requestRedraw?: () => void;
   /** Interval for flushing streamed text to the screen. */
   flushMs?: number;
 }
@@ -256,7 +261,7 @@ function editorRows(state: EditorState, columns: number): number {
 }
 
 export function App(props: AppProps) {
-  const { agent, events, active, keys, sessions, models, flushMs = 40 } = props;
+  const { agent, events, active, keys, sessions, models, requestRedraw, flushMs = 40 } = props;
   const pinInput = props.pinInput ?? true;
   const layoutEpoch = props.layoutEpoch ?? 0;
   const { exit } = useApp();
@@ -290,7 +295,10 @@ export function App(props: AppProps) {
   // Live-region bookkeeping for the pinned layout.
   const reservedRef = useRef<number | null>(null);
   const staticCountRef = useRef(0);
-  const epochRef = useRef(layoutEpoch);
+  // Bumped when the conversation on screen is replaced (/new, /resume).
+  const [screenEpoch, setScreenEpoch] = useState(0);
+  const staticKey = `${layoutEpoch}:${screenEpoch}`;
+  const epochRef = useRef(staticKey);
 
   const push = useCallback((kind: LineKind, text: string) => {
     setLines((prev) => [...prev, { id: nextId.current++, kind, text }]);
@@ -393,11 +401,16 @@ export function App(props: AppProps) {
       models,
       modelChoices,
       statusLines: props.statusLines,
-      showHistory: (messages) => {
-        for (const l of transcriptLines(messages)) push(l.kind, l.text);
+      resetScreen: (messages, note) => {
+        const next: Line[] = [{ id: nextId.current++, kind: 'banner', text: '' }];
+        for (const l of transcriptLines(messages)) next.push({ id: nextId.current++, ...l });
+        if (note) next.push({ id: nextId.current++, kind: 'info', text: note });
+        setLines(next);
+        setScreenEpoch((e) => e + 1);
+        requestRedraw?.();
       },
     }),
-    [agent, sessions, models, modelChoices, props.statusLines, push],
+    [agent, sessions, models, modelChoices, props.statusLines, push, requestRedraw],
   );
 
   /**
@@ -641,8 +654,8 @@ export function App(props: AppProps) {
   const banner = bannerRows(props.banner, columns);
 
   // After the host cleared the screen, everything is printed again from the top.
-  if (epochRef.current !== layoutEpoch) {
-    epochRef.current = layoutEpoch;
+  if (epochRef.current !== staticKey) {
+    epochRef.current = staticKey;
     staticCountRef.current = 0;
     reservedRef.current = null;
   }
@@ -680,15 +693,20 @@ export function App(props: AppProps) {
     layout.streamRows + busyRows + layout.pad + queued.length + popupRows + 1;
   setCursorPosition(editorCursorPosition(editor, columns, rowsBeforeEditor));
 
-  const sessionLabel = sessions ? (sessions.currentId ?? '새 대화') : '저장 안 함';
-  const status = popup
+  const popupHint = popup
     ? `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`
-    : `${MODE_LABEL[agent.mode].split(' ')[0]} · ${agent.model} · 세션 ${sessionLabel} · /status`;
+    : null;
+  const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
+  // Mode and model get their own colors; the model name is cut so the line never wraps.
+  const modelText = truncateToWidth(
+    agent.model,
+    Math.max(4, columns - 1 - textWidth(modeName) - 14),
+  );
   const busyText = '… 응답 생성 중 (Esc 취소 · 입력 후 Enter는 대기열에 추가)';
 
   return (
     <Box flexDirection="column">
-      <Static key={layoutEpoch} items={lines}>
+      <Static key={staticKey} items={lines}>
         {(line) => <LineView key={line.id} line={line} banner={banner} />}
       </Static>
       {/* Streamed text starts right below the last output and grows downward. */}
@@ -714,9 +732,20 @@ export function App(props: AppProps) {
       {popup ? <PopupView popup={popup} columns={columns} /> : null}
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <EditorView state={editor} placeholder={PLACEHOLDER} dimmed={false} />
-      <Text dimColor wrap="truncate">
-        {truncateToWidth(status, Math.max(1, columns - 1))}
-      </Text>
+      {popupHint ? (
+        <Text dimColor wrap="truncate">
+          {truncateToWidth(popupHint, Math.max(1, columns - 1))}
+        </Text>
+      ) : (
+        <Text wrap="truncate">
+          <Text color="magenta" bold>
+            {modeName}
+          </Text>
+          <Text dimColor>{' · '}</Text>
+          <Text color="cyan">{modelText}</Text>
+          <Text dimColor>{'  /status'}</Text>
+        </Text>
+      )}
     </Box>
   );
 }

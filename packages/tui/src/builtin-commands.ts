@@ -41,7 +41,12 @@ export interface AppContext {
   sessions: SessionPort | null;
   models: ModelPort;
   /** Prints a restored conversation into the scrollback. */
-  showHistory(messages: readonly ChatMessage[]): void;
+  /**
+   * Clears the screen and shows only the banner, `messages` (a restored or
+   * new conversation) and an optional note: the previous conversation is not
+   * left on screen.
+   */
+  resetScreen(messages: readonly ChatMessage[], note?: string): void;
   /** Models from the server (fetched once at start), for /model choices. */
   modelChoices: readonly ModelChoice[];
   /** Details shown by /status (server, limits, policy). */
@@ -81,13 +86,13 @@ const newConversation: SlashCommand<AppContext> = {
   name: 'new',
   aliases: ['clear'],
   description: '새 대화 시작 (이전 대화는 세션으로 남음)',
-  run: (_args, ctx, io) => {
+  run: (_args, ctx) => {
     if (ctx.sessions) ctx.sessions.startNew();
     else ctx.agent.conversation.clear();
-    io.print(
-      'info',
+    ctx.resetScreen(
+      [],
       ctx.sessions
-        ? '새 대화를 시작합니다. 이전 대화는 /sessions에서 볼 수 있습니다.'
+        ? '새 대화를 시작합니다. 이전 대화는 /resume 으로 다시 열 수 있습니다.'
         : '대화 기록을 초기화했습니다.',
     );
   },
@@ -227,8 +232,7 @@ const resume: SlashCommand<AppContext> = {
     }
     try {
       const loaded = ctx.sessions.resume(args);
-      io.print('info', `세션 ${loaded.summary.id}을(를) 이어갑니다: ${loaded.summary.title}`);
-      ctx.showHistory(loaded.messages);
+      ctx.resetScreen(loaded.messages, `이전 대화를 이어갑니다: ${loaded.summary.title}`);
     } catch (err) {
       io.print('error', err instanceof Error ? err.message : String(err));
     }
