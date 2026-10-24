@@ -1,0 +1,255 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+/**
+ * Portable release packages (ROADMAP Phase 8, option B): the release bundle
+ * (`npm run bundle`) plus the official Node.js runtime, launchers and
+ * per-user install scripts.
+ *
+ *   dist/release/Blackbear-<version>-win-x64.zip
+ *   dist/release/Blackbear-<version>-linux-x64.tar.gz
+ *
+ * Node.js downloads are verified against the release's SHASUMS256.txt and
+ * cached in `.cache/node/`. Archives are written by this script (zip and tar
+ * with Node's zlib) so the result is the same on Windows and Linux, and the
+ * Linux files keep their executable bits.
+ */
+
+import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { crc32, deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
+
+/** Runtime shipped in the packages (Node.js LTS). */
+const NODE_VERSION = '24.22.1';
+const NODE_DIST = `https://nodejs.org/dist/v${NODE_VERSION}`;
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const release = join(root, 'dist', 'release');
+const templates = join(root, 'tools', 'build', 'templates');
+const cache = join(root, '.cache', 'node', `v${NODE_VERSION}`);
+const version = JSON.parse(
+  readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8'),
+).version;
+
+function fail(message) {
+  process.stderr.write(`${message}\n`);
+  process.exit(1);
+}
+
+if (!existsSync(join(release, 'blackbear.mjs'))) {
+  fail('dist/release/blackbear.mjs가 없습니다. 먼저 npm run bundle을 실행하세요.');
+}
+
+// ---- Node.js runtime (downloaded once, checksum verified) ----
+
+async function download(name) {
+  const path = join(cache, name.replaceAll('/', '_'));
+  if (existsSync(path)) return readFileSync(path);
+  process.stdout.write(`내려받는 중: ${NODE_DIST}/${name}\n`);
+  const res = await globalThis.fetch(`${NODE_DIST}/${name}`);
+  if (!res.ok) fail(`내려받기 실패 (HTTP ${res.status}): ${name}`);
+  const data = Buffer.from(await res.arrayBuffer());
+  mkdirSync(cache, { recursive: true });
+  writeFileSync(path, data);
+  return data;
+}
+
+const sums = (await download('SHASUMS256.txt')).toString('utf8');
+async function verified(name) {
+  const data = await download(name);
+  const line = sums.split('\n').find((l) => l.trim().endsWith(`  ${name}`));
+  const expected = line?.split(/\s+/)[0];
+  const actual = createHash('sha256').update(data).digest('hex');
+  if (!expected || expected !== actual) fail(`체크섬 불일치: ${name}`);
+  return data;
+}
+
+/** Reads entries of a (gzipped) ustar archive: name → { data, mode }. */
+function readTar(gz, wanted) {
+  const tar = gunzipSync(gz);
+  const found = new Map();
+  for (let at = 0; at + 512 <= tar.length;) {
+    const header = tar.subarray(at, at + 512);
+    if (header.every((b) => b === 0)) break;
+    const field = (from, len) =>
+      header
+        .subarray(from, from + len)
+        .toString('utf8')
+        .replace(/\0.*$/s, '');
+    const size = parseInt(field(124, 12).trim() || '0', 8);
+    const prefix = field(345, 155);
+    const name = prefix ? `${prefix}/${field(0, 100)}` : field(0, 100);
+    const type = String.fromCharCode(header[156] || 48);
+    if (type === '0' && wanted.includes(name)) {
+      found.set(name, {
+        data: Buffer.from(tar.subarray(at + 512, at + 512 + size)),
+        mode: parseInt(field(100, 8).trim() || '644', 8),
+      });
+    }
+    at += 512 + Math.ceil(size / 512) * 512;
+  }
+  return found;
+}
+
+const nodeExe = await verified('win-x64/node.exe');
+const linuxName = `node-v${NODE_VERSION}-linux-x64`;
+const linuxTar = readTar(await verified(`${linuxName}.tar.gz`), [
+  `${linuxName}/bin/node`,
+  `${linuxName}/LICENSE`,
+]);
+const nodeLinux = linuxTar.get(`${linuxName}/bin/node`);
+const nodeLicense = linuxTar.get(`${linuxName}/LICENSE`);
+if (!nodeLinux || !nodeLicense) fail('Node.js 배포본에서 bin/node 또는 LICENSE를 찾지 못했습니다.');
+
+// ---- Package contents ----
+
+const text = (path) => readFileSync(path, 'utf8');
+const fill = (s) =>
+  s.replaceAll('{{VERSION}}', version).replaceAll('{{NODE_VERSION}}', NODE_VERSION);
+/** Windows text files: CRLF; PowerShell scripts also need a BOM to read Korean text as UTF-8. */
+const windowsText = (s, bom = false) =>
+  Buffer.from((bom ? '﻿' : '') + s.replace(/\r?\n/g, '\r\n'), 'utf8');
+
+const common = [
+  { path: 'blackbear.mjs', data: readFileSync(join(release, 'blackbear.mjs')) },
+  { path: 'COPYRIGHT', data: readFileSync(join(release, 'COPYRIGHT')) },
+  { path: 'THIRD_PARTY_NOTICES.txt', data: readFileSync(join(release, 'THIRD_PARTY_NOTICES.txt')) },
+  { path: 'node/LICENSE', data: nodeLicense.data },
+  ...readdirSync(join(root, 'examples'))
+    .filter((f) => f.endsWith('.json'))
+    .map((f) => ({ path: `examples/${f}`, data: readFileSync(join(root, 'examples', f)) })),
+];
+const guide = fill(text(join(templates, 'common', 'README-설치.txt')));
+
+const win = [
+  ...common,
+  { path: 'README-설치.txt', data: windowsText(guide, true) },
+  { path: 'node/node.exe', data: nodeExe },
+  ...['blackbear.cmd', 'install.cmd', 'uninstall.cmd'].map((f) => ({
+    path: f,
+    data: windowsText(text(join(templates, 'win', f))),
+  })),
+  { path: 'bb.cmd', data: windowsText(text(join(templates, 'win', 'blackbear.cmd'))) },
+  ...['install.ps1', 'uninstall.ps1'].map((f) => ({
+    path: f,
+    data: windowsText(text(join(templates, 'win', f)), true),
+  })),
+];
+
+const linux = [
+  ...common,
+  { path: 'README-설치.txt', data: Buffer.from(guide, 'utf8') },
+  { path: 'node/node', data: nodeLinux.data, mode: 0o755 },
+  ...['blackbear', 'install.sh', 'uninstall.sh'].map((f) => ({
+    path: f,
+    data: Buffer.from(text(join(templates, 'linux', f)).replace(/\r\n/g, '\n'), 'utf8'),
+    mode: 0o755,
+  })),
+];
+
+// ---- Archive writers ----
+
+/** DOS date/time of the build, stored in zip entries. */
+function dosTime(d) {
+  return {
+    time: (d.getHours() << 11) | (d.getMinutes() << 5) | Math.floor(d.getSeconds() / 2),
+    date: ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate(),
+  };
+}
+
+function zip(entries) {
+  const { time, date } = dosTime(new Date());
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.path, 'utf8');
+    const packed = deflateRawSync(entry.data, { level: 9 });
+    const crc = crc32(entry.data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0x0800, 6); // UTF-8 names
+    local.writeUInt16LE(8, 8); // deflate
+    local.writeUInt16LE(time, 10);
+    local.writeUInt16LE(date, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(packed.length, 18);
+    local.writeUInt32LE(entry.data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    locals.push(local, name, packed);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x0800, 8);
+    central.writeUInt16LE(8, 10);
+    central.writeUInt16LE(time, 12);
+    central.writeUInt16LE(date, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(packed.length, 20);
+    central.writeUInt32LE(entry.data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, name);
+    offset += local.length + name.length + packed.length;
+  }
+  const directory = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, directory, end]);
+}
+
+function tarGz(entries) {
+  const blocks = [];
+  const mtime = Math.floor(Date.now() / 1000);
+  const dirs = new Set();
+  for (const entry of entries) {
+    const parts = entry.path.split('/');
+    for (let i = 1; i < parts.length; i++) dirs.add(`${parts.slice(0, i).join('/')}/`);
+  }
+  const header = (name, size, mode, type) => {
+    const h = Buffer.alloc(512);
+    const nameBytes = Buffer.from(name, 'utf8');
+    if (nameBytes.length > 100) fail(`tar 경로가 너무 깁니다: ${name}`);
+    nameBytes.copy(h, 0);
+    const octal = (value, at, len) =>
+      h.write(`${value.toString(8).padStart(len - 1, '0')}\0`, at, 'ascii');
+    octal(mode, 100, 8);
+    octal(0, 108, 8);
+    octal(0, 116, 8);
+    octal(size, 124, 12);
+    octal(mtime, 136, 12);
+    h.write('        ', 148, 'ascii');
+    h.write(type, 156, 'ascii');
+    h.write('ustar\0', 257, 'ascii');
+    h.write('00', 263, 'ascii');
+    const sum = h.reduce((a, b) => a + b, 0);
+    h.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'ascii');
+    return h;
+  };
+  for (const dir of [...dirs].sort()) blocks.push(header(dir, 0, 0o755, '5'));
+  for (const entry of entries) {
+    blocks.push(header(entry.path, entry.data.length, entry.mode ?? 0o644, '0'), entry.data);
+    const pad = (512 - (entry.data.length % 512)) % 512;
+    if (pad > 0) blocks.push(Buffer.alloc(pad));
+  }
+  blocks.push(Buffer.alloc(1024));
+  return gzipSync(Buffer.concat(blocks), { level: 9 });
+}
+
+const prefix = (entries, top) => entries.map((e) => ({ ...e, path: `${top}/${e.path}` }));
+const winName = `Blackbear-${version}-win-x64`;
+const linuxNameOut = `Blackbear-${version}-linux-x64`;
+writeFileSync(join(release, `${winName}.zip`), zip(prefix(win, winName)));
+writeFileSync(join(release, `${linuxNameOut}.tar.gz`), tarGz(prefix(linux, linuxNameOut)));
+process.stdout.write(
+  `dist/release/${winName}.zip\ndist/release/${linuxNameOut}.tar.gz\n(Node.js v${NODE_VERSION} 포함)\n`,
+);

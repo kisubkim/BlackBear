@@ -15,7 +15,7 @@
 | 5    | 실행 도구·OS 집행 어댑터   | 예정(결정 필요 항목 있음)                        |
 | 6    | 관측성(OpenTelemetry)·진단 | 예정                                             |
 | 7    | 기업 정책                  | 예정                                             |
-| 8    | 패키징·배포                | 예정                                             |
+| 8    | 패키징·배포                | 1차(포터블 zip·tar.gz) 완료, 설치 프로그램 예정  |
 
 ## Phase 1 - 최소 동작 CLI (프로토타입 존재)
 
@@ -145,3 +145,10 @@
 - 서명된 바이너리, SBOM·고지 파일 동봉
 
 완료 기준: 깨끗한 VM(Windows 11, Ubuntu, WSL)에서 설치→`doctor`→대화→제거 시나리오 통과, `bb` 충돌 시 미등록 테스트.
+
+1차 구현(2026-10-24, Phase 7 전 사내 시험용):
+
+- `npm run package`: esbuild 단일 번들 + Node.js 공식 런타임(체크섬 검증) + 실행·설치·제거 스크립트 → Windows x64 zip, Linux x64 tar.gz. 사용자 단위 설치(관리자 권한 없음), `bb` 충돌 시 미등록.
+- 확인: 개발 PC(Windows 11)에서 압축 풀기→설치→`doctor`→질문→제거(PATH 복원), WSL Ubuntu 24.04에서 같은 순서, 번들 TUI를 가상 터미널로 실행해 vLLM과 대화. 깨끗한 VM 검증과 `bb` 충돌 시나리오는 아직.
+- Node SEA 단일 exe는 보류: Node 24의 SEA는 CommonJS만 받는데 Ink·yoga-layout이 최상위 await을 써서 묶이지 않음.
+- 남은 것: 정책 폴더 ACL을 다루는 설치 프로그램(Phase 7과 함께), 코드 서명, macOS·ARM 패키지.

@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-24 · 포터블 배포 파일 (Phase 8 1차)
+
+- 사람의 결정: Windows·Linux 모두 필요, 사용자 PC에 Node가 없을 수 있음, 관리자 정책은 본인이 따로 배포, Phase 7 전까지 B안(포터블 zip + 설치 스크립트)으로 진행.
+- 구현: `npm run package`(`tools/build/package.mjs`, 템플릿 `tools/build/templates/`). Node.js v24.22.1 공식 배포본을 SHASUMS256으로 검증해 동봉. zip·tar는 외부 도구 없이 Node zlib로 작성(Linux 실행 권한 유지). PowerShell 스크립트는 BOM·CRLF로 저장(Windows PowerShell 5.1이 한글을 읽도록).
+- 확인: Windows에서 설치→doctor→제거(PATH 복원), WSL에서 같은 순서와 실제 vLLM 질문, 번들 TUI 가상 터미널 실행. 실행 중인 `uninstall.cmd`가 들어 있는 폴더를 지우면 cmd가 "경로를 찾을 수 없음"을 내서, 폴더 삭제를 배치 파일 종료 후로 미룸.
+- 실수 기록: WSL 시험 명령의 임시 폴더 변수가 비어 `/inst`·`/root`·`/home/logs`·`/policy.json`에 시험 파일이 생겼고, 확인 후 그 파일만 지움. 이후 시험은 스크립트 파일로 실행.
+- 의존성 변경: 없음(배포물에 Node.js 런타임과 그 LICENSE 포함).
+
 ## 2026-10-24 · 배포 방식 검토, 단일 파일 번들 (사용자 요청)
 
 - 사람의 요청: 다른 사람도 쓸 수 있게 설치 파일이나 파일 하나로 실행하는 방식을 고민. 상태줄은 진행 방식을 맨 왼쪽에, 문맥 표시는 "context"로.

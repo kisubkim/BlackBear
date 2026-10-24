@@ -1,0 +1,4 @@
+#!/bin/sh
+# Blackbear launcher: runs the bundled CLI with the Node.js runtime shipped next to it.
+DIR=$(dirname "$(readlink -f "$0")")
+exec "$DIR/node/node" "$DIR/blackbear.mjs" "$@"

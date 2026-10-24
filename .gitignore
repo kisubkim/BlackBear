@@ -30,3 +30,6 @@ THIRD_PARTY_NOTICES.txt
 .idea/
 .DS_Store
 Thumbs.db
+
+# 빌드 캐시 (배포용 Node.js 런타임)
+.cache/

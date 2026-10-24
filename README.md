@@ -34,7 +34,23 @@
 | [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                        |
 | [ADR](docs/ADR/)                               | 기술 스택(0001), 보안 정책(0002), 전체 화면 TUI(0003), 프로세스 없는 Git 조회(0004) 결정 |
 
-## 요구 사항
+## 배포 파일로 설치 (사용자)
+
+Node.js를 따로 설치할 필요가 없습니다. 배포 파일에 Node.js 실행 파일이 들어 있습니다.
+
+| OS          | 파일                                | 설치                                                             |
+| ----------- | ----------------------------------- | ---------------------------------------------------------------- |
+| Windows x64 | `Blackbear-<버전>-win-x64.zip`      | 압축을 풀고 `install.cmd` (관리자 권한 불필요, 사용자 PATH 등록) |
+| Linux x64   | `Blackbear-<버전>-linux-x64.tar.gz` | 압축을 풀고 `./install.sh` (root 불필요, `~/.local/bin`)         |
+
+- 설치하지 않고 압축을 푼 폴더에서 `blackbear.cmd` / `./blackbear`로 바로 실행해도 됩니다.
+- `bb` 단축 명령은 같은 이름의 다른 명령(예: babashka)이 없을 때만 등록합니다.
+- 설치 후 관리자 정책(`policy.json`)을 두고 `blackbear doctor`로 점검하세요. 자세한 내용은 배포 파일 안의 `README-설치.txt`.
+- 제거: 설치 폴더의 `uninstall.cmd` / `uninstall.sh` (설정·세션·로그 `~/.blackbear`는 남김).
+
+배포 파일 만들기(개발자): `npm run package` → `dist/release/`. 처음 한 번 Node.js 공식 배포본을 내려받아 체크섬(SHASUMS256)을 확인하고 `.cache/node/`에 보관합니다. 번들만 필요하면 `npm run bundle`(`dist/release/blackbear.mjs`, Node 22.13+로 `node blackbear.mjs` 실행).
+
+## 요구 사항 (개발)
 
 - Node.js 22.13 이상 (개발 권장: Node 24, `.nvmrc`). Node 20은 2026-04에 지원 종료
 - npm 10 이상
