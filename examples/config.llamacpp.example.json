@@ -1,0 +1,31 @@
+{
+  "provider": {
+    "type": "openai-compatible",
+    "server": "llama.cpp",
+    "baseUrl": "http://127.0.0.1:8080/v1",
+    "model": "local-model",
+    "timeoutMs": 60000,
+    "stream": true,
+    "toolCalling": true,
+    "contextTokens": 32768
+  },
+  "agent": {
+    "mode": "ask",
+    "maxIterations": 8,
+    "turnTimeoutMs": 300000
+  },
+  "logging": {
+    "level": "info"
+  },
+  "restrictions": {
+    "disabledTools": [],
+    "deniedFiles": [],
+    "approval": {
+      "read": "ask"
+    }
+  },
+  "session": {
+    "enabled": true,
+    "retentionDays": 30
+  }
+}

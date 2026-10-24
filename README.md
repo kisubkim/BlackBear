@@ -281,9 +281,26 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 - `timeoutMs`: 비스트리밍은 요청 전체, 스트리밍은 첫 응답까지와 청크 사이 최대 대기 시간입니다.
 - `contextTokens`: 서버의 컨텍스트 길이(vLLM `--max-model-len`). 지정하면 토큰 예산으로 오래된 대화를 잘라냅니다. 토큰 수는 근사치로 시작해 서버가 알려 주는 `usage.prompt_tokens`로 보정합니다. 지정하지 않으면 문자 수(`agent.maxContextChars`) 기준입니다.
 - `reasoningEffort`: 추론 수준(`low`/`medium`/`high`)을 `reasoning_effort`로 보냅니다. 지원하는 모델(예: vLLM의 gpt-oss)에서만 의미가 있고, 빼면 아무것도 보내지 않습니다(서버 기본값). TUI에서 `/level`로 바꿀 수 있습니다.
-- `toolCalling`: vLLM을 `--enable-auto-tool-choice --tool-call-parser <parser>`로 띄운 경우에만 `true`로 하세요. 지원하지 않는 서버·모델에서는 HTTP 400이 나며, 화면에 서버 메시지가 함께 표시됩니다.
+- `toolCalling`: 서버가 도구 호출을 지원하도록 띄운 경우에만 `true`로 하세요(아래 "LLM 서버별 연결"). 지원하지 않는 서버·모델에서는 HTTP 400이 나며, 화면에 서버 메시지가 함께 표시됩니다.
 - API 키는 설정 파일에 넣을 수 없습니다. 키를 담은 **환경 변수 이름**만 `apiKeyEnv`에 적습니다.
 - 사용자 설정은 정책을 **좁히기만** 할 수 있습니다: `restrictions.allowedEndpoints`(관리자 허용 범위 안의 항목만 유효), `restrictions.disabledTools`, `restrictions.deniedFiles`(민감 파일 추가), `restrictions.approval.read`·`restrictions.approval.write`(더 엄격하게만, 예: `"ask"`), 더 낮은 `agent.maxIterations`·`session.retentionDays`.
+
+#### LLM 서버별 연결
+
+세 서버 모두 OpenAI 호환 API(`/v1/chat/completions`)로 같은 방식으로 연결합니다. `provider.server`는 상태 표시와 `doctor`의 안내만 바꿉니다. 관리자 정책의 `network.model.allow`에 해당 주소가 있어야 합니다.
+
+| 서버      | `server`    | 기본 `baseUrl`              | 도구 호출 조건                                                          | 예시 설정                                                               |
+| --------- | ----------- | --------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| vLLM      | `vllm`      | `http://<서버>:8000/v1`     | `vllm serve <모델> --enable-auto-tool-choice --tool-call-parser <파서>` | [`config.example.json`](examples/config.example.json)                   |
+| Ollama    | `ollama`    | `http://127.0.0.1:11434/v1` | 모델에 `tools` 기능(`ollama show <모델>`의 Capabilities)                | [`config.ollama.example.json`](examples/config.ollama.example.json)     |
+| llama.cpp | `llama.cpp` | `http://127.0.0.1:8080/v1`  | `llama-server -m <모델.gguf> --jinja --alias local-model -c 32768`      | [`config.llamacpp.example.json`](examples/config.llamacpp.example.json) |
+
+- `contextTokens`는 **서버가 실제로 쓰는** 문맥 길이와 맞추세요. 더 크게 적으면 서버가 앞부분을 잘라 시스템 지시나 도구 설명이 사라질 수 있습니다.
+  - Ollama: `ollama ps`의 CONTEXT 열이 실제 값입니다. 늘리려면 환경 변수 `OLLAMA_CONTEXT_LENGTH`(예: 32768)를 설정하고 Ollama를 다시 시작합니다.
+  - llama.cpp: `-c` 값, vLLM: `--max-model-len` 값.
+- llama.cpp의 모델 이름은 `--alias`로 정한 이름(없으면 파일 경로)입니다. `blackbear model list`로 확인하세요.
+- 스트리밍 응답의 토큰 사용량은 `stream_options.include_usage`로 요청합니다(세 서버 모두 지원). 토큰 예산 보정과 "출력 N 토큰" 표시에 쓰입니다.
+- 여러 서버를 오가며 쓸 때는 설정 파일을 서버별로 두고 `-c`로 고릅니다: `blackbear -c ~/.blackbear/config.vllm.json`.
 
 ### 3. 확인과 대화
 

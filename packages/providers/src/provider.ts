@@ -43,7 +43,7 @@ export interface ModelInfo {
  */
 export interface LlmProvider {
   readonly id: string;
-  /** Human-readable target for status lines, e.g. `vllm @ http://10.0.0.5:8000/v1`. */
+  /** Human-readable target for status lines, e.g. `ollama @ http://127.0.0.1:11434/v1`. */
   readonly label: string;
   readonly supportsTools: boolean;
   listModels(signal?: AbortSignal): Promise<ModelInfo[]>;

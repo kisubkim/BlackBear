@@ -7,6 +7,10 @@ import { AGENT_MODES } from './modes.js';
 import { APPROVAL_RULES } from './approval.js';
 import { APPROVAL_MODES } from './approval-mode.js';
 
+/** OpenAI-compatible servers with known setup (`provider.server`). */
+export const LLM_SERVERS = ['vllm', 'ollama', 'llama.cpp', 'openai-compatible'] as const;
+export type LlmServer = (typeof LLM_SERVERS)[number];
+
 /** Hard ceiling on agent iterations; no configuration can exceed it. */
 export const HARD_MAX_ITERATIONS = 50;
 export const DEFAULT_MAX_ITERATIONS = 8;
@@ -211,6 +215,11 @@ export const UserConfigSchema = z
     provider: z
       .object({
         type: z.enum(['openai-compatible', 'mock']).default('openai-compatible'),
+        /**
+         * Which OpenAI-compatible server this is. Only the label and setup hints
+         * depend on it; every server is spoken to the same way.
+         */
+        server: z.enum(LLM_SERVERS).default('openai-compatible'),
         baseUrl: z.string().min(1).optional(),
         model: z.string().min(1).optional(),
         timeoutMs: z.number().int().min(1_000).max(600_000).default(60_000),

@@ -65,7 +65,12 @@ describe('OpenAICompatibleProvider (against a local fake vLLM)', () => {
       reason: 'stop',
       usage: { promptTokens: 5, completionTokens: 3 },
     });
-    expect(server.requests[0]?.body).toMatchObject({ model: 'test-model', stream: true });
+    expect(server.requests[0]?.body).toMatchObject({
+      model: 'test-model',
+      stream: true,
+      // vLLM, Ollama and llama.cpp only report usage in a stream when asked.
+      stream_options: { include_usage: true },
+    });
   });
 
   it('supports non-streaming mode', async () => {
@@ -75,6 +80,7 @@ describe('OpenAICompatibleProvider (against a local fake vLLM)', () => {
       { type: 'text', delta: 'vLLM says: hello' },
       { type: 'finish', reason: 'stop' },
     ]);
+    expect(server.requests[0]?.body).not.toHaveProperty('stream_options');
   });
 
   it('assembles tool calls split across chunks and sends tools only when enabled', async () => {

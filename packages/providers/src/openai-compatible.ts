@@ -330,6 +330,9 @@ export class OpenAICompatibleProvider implements LlmProvider {
       messages: request.messages.map(toWire),
       stream: this.options.stream,
     };
+    // vLLM, Ollama and llama.cpp report token usage in a stream only when asked;
+    // it drives the token budget calibration (context-manager.ts).
+    if (this.options.stream) body['stream_options'] = { include_usage: true };
     if (request.temperature !== undefined) body['temperature'] = request.temperature;
     if (request.maxTokens !== undefined) body['max_tokens'] = request.maxTokens;
     if (request.reasoningEffort !== undefined) body['reasoning_effort'] = request.reasoningEffort;

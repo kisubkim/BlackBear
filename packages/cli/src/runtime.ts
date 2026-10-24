@@ -201,7 +201,7 @@ export function createProvider(
     onRedirectBlocked: (status) =>
       recordAudit(logger, { type: 'endpoint.redirect_blocked', host, status }),
     logger,
-    name: 'vllm',
+    name: p.server,
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
   });
   return { provider, model: p.model, apiKeyMissing };

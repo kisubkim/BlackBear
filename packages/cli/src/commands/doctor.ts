@@ -8,6 +8,7 @@ import type { Io } from '../io.js';
 import { createProvider, loadRuntime } from '../runtime.js';
 import type { Runtime, RuntimeDeps } from '../runtime.js';
 import type { GlobalOptions } from '../args.js';
+import type { LlmServer } from '@blackbear/policy';
 
 type Status = 'OK' | 'WARN' | 'FAIL' | 'SKIP';
 
@@ -19,6 +20,14 @@ interface Check {
 
 const MIN_NODE: readonly [number, number] = [22, 13];
 const CONNECT_TIMEOUT_MS = 5_000;
+
+/** What each server needs for tool calling (provider.server). */
+const TOOL_CALLING_HINT: Record<LlmServer, string> = {
+  vllm: 'vLLM은 --enable-auto-tool-choice --tool-call-parser <모델에 맞는 파서>로 실행해야 함',
+  ollama: '모델에 tools 기능이 있어야 함(ollama show <모델>의 Capabilities)',
+  'llama.cpp': 'llama-server는 --jinja로 실행해야 함',
+  'openai-compatible': '서버가 OpenAI tools 형식을 지원해야 함',
+};
 
 function nodeVersionOk(version: string): boolean {
   const [major = 0, minor = 0] = version.split('.').map(Number);
@@ -140,6 +149,15 @@ async function runtimeChecks(
   else add('WARN', '모델', 'provider.model이 설정되지 않았습니다');
   if (setup.apiKeyMissing)
     add('WARN', 'API 키', `환경 변수 ${config.provider.apiKeyEnv}가 비어 있습니다`);
+  const toolHint = TOOL_CALLING_HINT[config.provider.server];
+  if (config.provider.toolCalling) add('OK', '도구 호출', `켜짐 - ${toolHint}`);
+  else {
+    add(
+      'WARN',
+      '도구 호출',
+      `꺼져 있어 모델이 파일을 읽거나 고칠 수 없습니다. ${toolHint} 후 provider.toolCalling: true`,
+    );
+  }
 
   try {
     const models = await setup.provider.listModels(AbortSignal.timeout(CONNECT_TIMEOUT_MS));
