@@ -54,8 +54,8 @@ function statusLines(runtime: Runtime, setup: ProviderSetup, session: Session): 
   const percent = ctx.limit > 0 ? Math.round((ctx.used / ctx.limit) * 100) : 0;
   const contextLine =
     ctx.unit === 'tokens'
-      ? `  문맥      약 ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 토큰 (${percent}%, 서버 보고로 보정한 추정)`
-      : `  문맥      ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 자 (${percent}%, provider.contextTokens를 설정하면 토큰 기준)`;
+      ? `  context   약 ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 토큰 (${percent}%, 서버 보고로 보정한 추정)`
+      : `  context   ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 자 (${percent}%, provider.contextTokens를 설정하면 토큰 기준)`;
   return [
     '상태',
     `  모델      ${agent.model}`,

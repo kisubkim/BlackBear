@@ -158,7 +158,7 @@ const CONTEXT_WARN = 70;
 const CONTEXT_FULL = 90;
 
 /**
- * Status line text for the context fill level, e.g. "문맥 21% (3.4K/16.4K)".
+ * Status line text for the context fill level, e.g. "context 21% (3.4K/16.4K)".
  * Without a known context window the character budget is used and only the share is shown.
  */
 export function contextStatus(usage: ContextUsage): {
@@ -168,8 +168,8 @@ export function contextStatus(usage: ContextUsage): {
   const percent = usage.limit > 0 ? Math.round((usage.used / usage.limit) * 100) : 0;
   const text =
     usage.unit === 'tokens'
-      ? `문맥 ${percent}% (${compactCount(usage.used)}/${compactCount(usage.limit)})`
-      : `문맥 ${percent}%`;
+      ? `context ${percent}% (${compactCount(usage.used)}/${compactCount(usage.limit)})`
+      : `context ${percent}%`;
   const level = percent >= CONTEXT_FULL ? 'full' : percent >= CONTEXT_WARN ? 'warn' : 'ok';
   return { text, level };
 }
@@ -1415,7 +1415,7 @@ export function App(props: AppProps) {
   const inputTop = popupTop + popupRows + queued.length + 1 + 1;
   const statusRow = inputTop + inputRows + 1; // below the input and its lower separator
 
-  // ---- Status line: mode · model level · folder · conversation title, alerts on the right ----
+  // ---- Status line: approval mode · mode · model level · context · folder · title, alerts right ----
   const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
   const approvalMode = agent.approvalMode;
   const approvalName = APPROVAL_MODE_LABEL[approvalMode];
@@ -1432,7 +1432,7 @@ export function App(props: AppProps) {
         : '';
   const sep = ' · ';
   const leftFixed = textWidth(
-    `${modeName}${sep}${approvalName}${sep}${modelText} ${levelText}${sep}${contextShown.text}`,
+    `${approvalName}${sep}${modeName}${sep}${modelText} ${levelText}${sep}${contextShown.text}`,
   );
   const right = alertText === '' ? 0 : textWidth(alertText) + 2;
   let room = columns - 1 - leftFixed - right;
@@ -1543,17 +1543,17 @@ export function App(props: AppProps) {
       <EditorView state={editor} placeholder="" dimmed={false} />
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <Text wrap="truncate">
-        <Text color="magenta" bold>
-          {modeName}
-        </Text>
-        <Text dimColor>{sep}</Text>
-        {/* Automatic modes stand out: changes are applied without a question. */}
+        {/* Approval mode first: automatic modes stand out, as changes apply without a question. */}
         <Text
           {...(approvalMode === 'manual'
             ? { dimColor: true }
             : { color: approvalMode === 'auto' ? 'red' : 'yellow', bold: true })}
         >
           {approvalName}
+        </Text>
+        <Text dimColor>{sep}</Text>
+        <Text color="magenta" bold>
+          {modeName}
         </Text>
         <Text dimColor>{sep}</Text>
         <Text color="cyan">{modelText}</Text>

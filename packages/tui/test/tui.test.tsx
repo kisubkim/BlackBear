@@ -525,7 +525,7 @@ describe('TUI', () => {
   it('shows mode and model in the status line, without session details', () => {
     const { app } = setup();
     const status = frame(app).split('\n').at(-2) ?? '';
-    expect(status).toContain('Ask · 수동 · mock-echo 기본 · 문맥 1% · 새 대화');
+    expect(status).toContain('수동 · Ask · mock-echo 기본 · context 1% · 새 대화');
     expect(status).not.toContain('세션');
     app.unmount();
   });
@@ -711,7 +711,9 @@ describe('TUI', () => {
   it('shows folder, conversation title and reasoning level in the status line', async () => {
     const { app, keys, agent } = setup({ workspace: 'D:\\work\\demo-project' });
     let status = frame(app).split('\n').at(-2) ?? '';
-    expect(status).toBe('Ask · 수동 · mock-echo 기본 · 문맥 1% · D:\\work\\demo-project · 새 대화');
+    expect(status).toBe(
+      '수동 · Ask · mock-echo 기본 · context 1% · D:\\work\\demo-project · 새 대화',
+    );
     keys.send('첫 질문은 이것');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('입력하신 내용: 첫 질문은 이것'));
@@ -967,10 +969,10 @@ describe('TUI: file changes (Phase 4)', () => {
       writes: { root, rule: 'allow', modes: ['manual', 'auto-edit'] },
       script: [editPort, { text: '끝' }],
     });
-    expect(frame(app).split('\n').at(-2)).toContain('Code · 수동 ·');
+    expect(frame(app).split('\n').at(-2)).toContain('수동 · Code ·');
     keys.send(`${ESC}[Z`);
     await waitFor(() => agent.approvalMode === 'auto-edit');
-    await waitFor(() => (frame(app).split('\n').at(-2) ?? '').includes('Code · 편집 자동 ·'));
+    await waitFor(() => (frame(app).split('\n').at(-2) ?? '').includes('편집 자동 · Code ·'));
     // auto-edit: applied without a question, and the transcript says so.
     keys.send('포트 바꿔');
     keys.send(ENTER);
@@ -1012,7 +1014,7 @@ describe('context usage in the status line', () => {
   it('formats tokens with the window size and colors by fill level', () => {
     expect(contextStatus({ unit: 'tokens', used: 3412, limit: 16384, droppedMessages: 0 })).toEqual(
       {
-        text: '문맥 21% (3.4K/16.4K)',
+        text: 'context 21% (3.4K/16.4K)',
         level: 'ok',
       },
     );
@@ -1020,20 +1022,20 @@ describe('context usage in the status line', () => {
       contextStatus({ unit: 'tokens', used: 12000, limit: 16384, droppedMessages: 0 }).level,
     ).toBe('warn');
     expect(contextStatus({ unit: 'tokens', used: 950, limit: 1000, droppedMessages: 2 })).toEqual({
-      text: '문맥 95% (950/1K)',
+      text: 'context 95% (950/1K)',
       level: 'full',
     });
     // Without a known context window only the share of the character budget is shown.
     expect(
       contextStatus({ unit: 'chars', used: 500, limit: 10_000, droppedMessages: 0 }).text,
-    ).toBe('문맥 5%');
+    ).toBe('context 5%');
     expect(compactCount(131072)).toBe('131K');
   });
 
   it('grows as the conversation grows', async () => {
     const { app, keys } = setup();
     const percent = (): number =>
-      Number(/문맥 (\d+)%/.exec(frame(app).split('\n').at(-2) ?? '')?.[1] ?? NaN);
+      Number(/context (\d+)%/.exec(frame(app).split('\n').at(-2) ?? '')?.[1] ?? NaN);
     const before = percent();
     keys.send('가'.repeat(2000));
     keys.send(ENTER);
