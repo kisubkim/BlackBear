@@ -251,6 +251,8 @@ export const UserConfigSchema = z
         printTranscriptOnExit: z.boolean().default(true),
         /** Show answers formatted as Markdown (headings, lists, tables, code); /raw switches it. */
         markdown: z.boolean().default(true),
+        /** Show the state in the terminal (tab) title: a spinner while working. */
+        terminalTitle: z.boolean().default(true),
       })
       .strict()
       .default({}),

@@ -13,6 +13,8 @@ import type { Agent, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
 import { AlertCenter } from './alerts.js';
 import type { FooterLine } from './footer.js';
+import { TITLE_APPROVAL_MARK, TITLE_IDLE_MARK, TITLE_SPINNER } from './title.js';
+import type { TitlePort } from './title.js';
 import type { Alert } from './alerts.js';
 import { approvalChoices } from './approvals.js';
 import type { PendingApproval, PromptApprovals } from './approvals.js';
@@ -88,7 +90,13 @@ export interface AppProps {
    * without it the guidance row is part of the frame (tests, plain output).
    */
   footer?: FooterLine;
+  /** Terminal title, animated while Blackbear works (`ui.terminalTitle`). */
+  title?: TitlePort;
+  /** Interval of the title spinner. */
+  titleFrameMs?: number;
 }
+
+const APP_NAME = 'Blackbear';
 
 const ESC_CHAR = String.fromCharCode(27);
 const dimText = (text: string): string => `${ESC_CHAR}[2m${text}${ESC_CHAR}[22m`;
@@ -687,6 +695,28 @@ export function App(props: AppProps) {
     return () => clearInterval(timer);
   }, [activity.phase, activityFrameMs]);
 
+  // Terminal title: still while idle, a turning spinner while working, paused for approval.
+  const titlePort = props.title;
+  const titleFrameMs = props.titleFrameMs ?? 100;
+  useEffect(() => {
+    if (!titlePort) return undefined;
+    if (activity.phase === 'idle') {
+      titlePort.set(`${TITLE_IDLE_MARK} ${APP_NAME}`);
+      return undefined;
+    }
+    if (activity.phase === 'approval') {
+      titlePort.set(`${TITLE_APPROVAL_MARK} ${APP_NAME} · 승인 대기`);
+      return undefined;
+    }
+    let i = 0;
+    titlePort.set(`${TITLE_SPINNER[0]} ${APP_NAME}`);
+    const timer = setInterval(() => {
+      i = (i + 1) % TITLE_SPINNER.length;
+      titlePort.set(`${TITLE_SPINNER[i] ?? TITLE_SPINNER[0]} ${APP_NAME}`);
+    }, titleFrameMs);
+    return () => clearInterval(timer);
+  }, [activity.phase, titlePort, titleFrameMs]);
+
   const commandIo: CommandIo = useMemo(() => ({ print: push, exit }), [push, exit]);
   const context: AppContext = useMemo(
     () => ({
@@ -1204,7 +1234,10 @@ export function App(props: AppProps) {
 
   // Put the real terminal cursor where the editor cursor is, so the IME
   // composition window and text appear in place.
-  setCursorPosition(editorCursorPosition(editor, columns, inputTop));
+  const inputCursor = editorCursorPosition(editor, columns, inputTop);
+  setCursorPosition(inputCursor);
+  // The frame starts at the top-left corner, so this is also the absolute position (footer.ts).
+  props.footer?.setCursor(inputCursor);
 
   // ---- Guidance row under the status line ----
   let hint = KEY_HINTS;

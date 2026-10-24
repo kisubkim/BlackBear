@@ -72,6 +72,7 @@ function setup(
   const events = new EventDispatcher();
   const approvals = new PromptApprovals();
   const alerts = new AlertCenter();
+  const titles: string[] = [];
   const agent = new Agent(new Conversation(), {
     provider: new MockProvider({
       ...(options.script ? { script: options.script } : {}),
@@ -130,11 +131,13 @@ function setup(
       flushMs={5}
       approvals={approvals}
       alerts={alerts}
+      title={{ set: (t: string) => titles.push(t) }}
+      titleFrameMs={20}
       {...(options.workspace ? { workspace: options.workspace } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
-  return { app, active, keys, agent, sessions, screen, alerts };
+  return { app, active, keys, agent, sessions, screen, alerts, titles };
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
@@ -752,6 +755,38 @@ describe('TUI', () => {
     expect(frame(app).split('\n').at(-3)?.trim()).toBe('›');
     keys.send('왜?');
     await waitFor(() => frame(app).includes('› 왜?'));
+    app.unmount();
+  });
+
+  it('animates the terminal title while working and keeps it still when idle', async () => {
+    const { app, keys, titles } = setup({
+      script: [{ text: 'a b c d e f g h i j k l m n o p' }],
+      chunkDelayMs: 30,
+    });
+    await waitFor(() => titles.includes('✧ Blackbear'));
+    keys.send('질문');
+    keys.send(ENTER);
+    // Several different spinner frames while the answer streams.
+    await waitFor(
+      () => new Set(titles.filter((t) => /^[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] Blackbear$/.test(t))).size >= 3,
+    );
+    await waitFor(() => titles.at(-1) === '✧ Blackbear');
+    const settled = titles.length;
+    await new Promise((r) => setTimeout(r, 100));
+    expect(titles).toHaveLength(settled); // no animation while idle
+    app.unmount();
+  });
+
+  it('shows a paused title while waiting for approval', async () => {
+    const { app, keys, titles } = setup({
+      askRead: true,
+      script: [{ toolCalls: [{ name: 'list_dir', arguments: {} }] }, { text: '끝' }],
+    });
+    keys.send('목록');
+    keys.send(ENTER);
+    await waitFor(() => titles.at(-1) === '⏸ Blackbear · 승인 대기');
+    keys.send('3');
+    await waitFor(() => titles.at(-1) === '✧ Blackbear');
     app.unmount();
   });
 

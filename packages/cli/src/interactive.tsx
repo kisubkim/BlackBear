@@ -18,6 +18,7 @@ import {
   App,
   PromptApprovals,
   FooterLine,
+  TerminalTitle,
   createTerminalKeySource,
   withFooter,
   renderMarkdown,
@@ -31,7 +32,6 @@ import type { ActiveTurn, BannerInfo } from '@blackbear/tui';
  */
 const ALT_SCREEN_ON = '\x1b[?1049h\x1b[2J\x1b[H';
 const ALT_SCREEN_OFF = '\x1b[?1049l';
-const CLEAR_SCREEN = '\x1b[2J\x1b[H';
 /** Wait for the window to stop changing size before redrawing. */
 const RESIZE_SETTLE_MS = 120;
 
@@ -123,6 +123,11 @@ export async function runInteractive(
   const notices: string[] = [];
   const alerts = new AlertCenter();
   const footer = new FooterLine();
+  const screen = withFooter(process.stdout, footer);
+  // Written straight to the terminal: the title is not part of Ink's frames.
+  const title = ui.terminalTitle
+    ? new TerminalTitle((data) => process.stdout.write(data))
+    : undefined;
   if (session.recorder) {
     session.recorder.onError = (e) => {
       notices.push(`[${e.code}] ${e.message}`);
@@ -153,12 +158,13 @@ export async function runInteractive(
       workspace={io.cwd}
       markdown={ui.markdown}
       footer={footer}
+      {...(title ? { title } : {})}
     />
   );
   const instance = render(app, {
     exitOnCtrlC: false,
     // The guidance row is written into the last screen row after each frame (footer.ts).
-    stdout: withFooter(process.stdout, footer),
+    stdout: screen.stream,
     stdin: new PassThrough() as unknown as NodeJS.ReadStream,
     // Ink 6.8's incremental mode moves up one row too few when its output ends
     // with a newline, so every later frame lands one row lower (stale rows, the
@@ -171,11 +177,8 @@ export async function runInteractive(
   let resizeTimer: NodeJS.Timeout | undefined;
   const onResize = (): void => {
     if (resizeTimer) clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      instance.clear();
-      process.stdout.write(CLEAR_SCREEN);
-      instance.rerender(app);
-    }, RESIZE_SETTLE_MS);
+    // By now Ink has drawn the frame for the new size; repaint it on a clean screen.
+    resizeTimer = setTimeout(() => screen.repaint(), RESIZE_SETTLE_MS);
   };
   process.stdout.on('resize', onResize);
 
@@ -196,6 +199,7 @@ export async function runInteractive(
     process.off('SIGHUP', shutdown);
     active.controller?.abort();
     keys.dispose();
+    title?.reset();
     process.stdout.write(ALT_SCREEN_OFF);
     session.close();
     logger.info('tui.exit');

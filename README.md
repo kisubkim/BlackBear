@@ -92,6 +92,7 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · 휠/PgUp 스�
 - **Ctrl+O**: 도구가 돌려준 결과(파일 내용, 목록, 검색 결과, diff)를 도구 줄 아래에 최대 40줄 펼치거나 접습니다. 모델이 무엇을 보고 답했는지 확인할 때 씁니다.
 - 알림: 정책 경고(무시된 사용자 설정 등), 세션 저장 실패, 서버 오류, 민감 파일 거부, 비밀값 가림, 컨텍스트 축소. 상태줄 오른쪽 알림을 클릭하거나 `/alerts`로 목록을 열고 Esc로 닫습니다.
 - `?`(입력창이 비었을 때)는 단축키 도움말을 보여 줍니다.
+- 터미널 탭 제목: 쉴 때 `✧ Blackbear`, 일하는 동안 `⠋ Blackbear`처럼 회전 표시가 돌고, 승인을 기다릴 때 `⏸ Blackbear · 승인 대기`. 다른 탭에 있어도 상태를 알 수 있습니다. `ui.terminalTitle: false`로 끕니다. 종료하면 원래 제목으로 돌아갑니다.
 
 | 키                                   | 동작                                                         |
 | ------------------------------------ | ------------------------------------------------------------ |
@@ -238,7 +239,7 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
   },
   "agent": { "mode": "ask" },
   "session": { "enabled": true, "retentionDays": 30 },
-  "ui": { "mouse": true, "printTranscriptOnExit": true, "markdown": true }
+  "ui": { "mouse": true, "printTranscriptOnExit": true, "markdown": true, "terminalTitle": true }
 }
 ```
 
