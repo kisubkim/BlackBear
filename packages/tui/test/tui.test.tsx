@@ -703,6 +703,20 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('shows when the last work finished while idle', async () => {
+    const { app, keys } = setup();
+    const idleRow = (): string =>
+      frame(app)
+        .split('\n')
+        .find((r) => r.startsWith('✧ 대기 중')) ?? '';
+    expect(idleRow()).not.toContain('마지막 작업 완료'); // nothing has run yet
+    keys.send('질문');
+    keys.send(ENTER);
+    await waitFor(() => /마지막 작업 완료 \d\d:\d\d:\d\d$/.test(idleRow()));
+    expect(idleRow()).toMatch(/^✧ 대기 중 · 누적 작업 \d+초 · 마지막 작업 완료 \d\d:\d\d:\d\d$/);
+    app.unmount();
+  });
+
   it('opens and closes the alert list with F2', async () => {
     const { app, keys, alerts } = setup();
     alerts.push('error', '세션 저장 실패');

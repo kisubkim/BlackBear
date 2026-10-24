@@ -143,15 +143,29 @@ export function formatDuration(ms: number): string {
   return `${s}초`;
 }
 
+/** "14:32:05" (24-hour clock, local time). */
+export function clockTime(at: Date): string {
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${two(at.getHours())}:${two(at.getMinutes())}:${two(at.getSeconds())}`;
+}
+
 /**
  * The line above the input, always shown. `workMs` is the time Blackbear has
  * spent working in this run, summed over all turns (it does not restart per message).
+ * While idle it also says when the last piece of work finished.
  */
-function activityText(activity: Activity, workMs: number): { label: string; detail: string } {
+function activityText(
+  activity: Activity,
+  workMs: number,
+  lastDone: Date | null,
+): { label: string; detail: string } {
   const work = `누적 작업 ${formatDuration(workMs)}`;
   switch (activity.phase) {
     case 'idle':
-      return { label: '대기 중', detail: ` · ${work}` };
+      return {
+        label: '대기 중',
+        detail: ` · ${work}${lastDone ? ` · 마지막 작업 완료 ${clockTime(lastDone)}` : ''}`,
+      };
     case 'approval':
       return {
         label: `승인 기다리는 중: ${activity.tool}`,
@@ -502,6 +516,8 @@ export function App(props: AppProps) {
   // Working time summed over finished turns, and the start of the running turn.
   const workDoneRef = useRef(0);
   const turnStartRef = useRef<number | null>(null);
+  // When the last turn finished (shown while idle).
+  const lastDoneRef = useRef<Date | null>(null);
   const alerts = useMemo(() => props.alerts ?? new AlertCenter(), [props.alerts]);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const alertsOpenRef = useRef(false);
@@ -702,6 +718,7 @@ export function App(props: AppProps) {
           workDoneRef.current += Date.now() - turnStartRef.current;
           turnStartRef.current = null;
         }
+        lastDoneRef.current = new Date();
         // A cancelled/failed stream never produced assistant_message: keep what was shown.
         if (buffer.current.trim() !== '')
           push('assistant', `${buffer.current.trimEnd()} …(중단됨)`);
@@ -1196,7 +1213,7 @@ export function App(props: AppProps) {
   const now = Date.now();
   const workMs =
     workDoneRef.current + (turnStartRef.current === null ? 0 : now - turnStartRef.current);
-  const activityParts = activityText(activity, workMs);
+  const activityParts = activityText(activity, workMs, lastDoneRef.current);
   // Cut to the screen width; the label keeps its shimmer only while it is whole.
   const activityRoom = Math.max(1, columns - 3);
   const activityFull = truncateToWidth(activityParts.label + activityParts.detail, activityRoom);
