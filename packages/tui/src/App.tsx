@@ -10,7 +10,7 @@ import {
   MODE_LABEL,
   TOOL_REASON_TEXT,
 } from '@blackbear/policy';
-import type { Agent, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
+import type { Agent, ContextUsage, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
 import { AlertCenter } from './alerts.js';
 import type { FooterLine } from './footer.js';
@@ -144,6 +144,34 @@ export function formatDuration(ms: number): string {
   if (h > 0) return `${h}시간 ${two(m)}분`;
   if (m > 0) return `${m}분 ${two(s)}초`;
   return `${s}초`;
+}
+
+/** "950", "3.4K", "128K". */
+export function compactCount(n: number): string {
+  if (n < 1000) return String(Math.round(n));
+  const k = n / 1000;
+  return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
+}
+
+/** Context share above which the status line warns (yellow), and where it is nearly full (red). */
+const CONTEXT_WARN = 70;
+const CONTEXT_FULL = 90;
+
+/**
+ * Status line text for the context fill level, e.g. "문맥 21% (3.4K/16.4K)".
+ * Without a known context window the character budget is used and only the share is shown.
+ */
+export function contextStatus(usage: ContextUsage): {
+  text: string;
+  level: 'ok' | 'warn' | 'full';
+} {
+  const percent = usage.limit > 0 ? Math.round((usage.used / usage.limit) * 100) : 0;
+  const text =
+    usage.unit === 'tokens'
+      ? `문맥 ${percent}% (${compactCount(usage.used)}/${compactCount(usage.limit)})`
+      : `문맥 ${percent}%`;
+  const level = percent >= CONTEXT_FULL ? 'full' : percent >= CONTEXT_WARN ? 'warn' : 'ok';
+  return { text, level };
 }
 
 /** "14:32:05" (24-hour clock, local time). */
@@ -582,7 +610,7 @@ export function App(props: AppProps) {
   const [activity, setActivity] = useState<Activity>({ phase: 'idle' });
   const [frame, setFrame] = useState(0);
   // Bumped after commands that change model/mode, on scroll and on resize.
-  const [, setRevision] = useState(0);
+  const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision((r) => r + 1), []);
   const buffer = useRef('');
   const editorRef = useRef<EditorState>(EMPTY_EDITOR);
@@ -1299,6 +1327,9 @@ export function App(props: AppProps) {
     };
   }, [stdout, refresh]);
 
+  // Context fill level; recomputed when the conversation, model or mode changes.
+  const contextUsage = useMemo(() => agent.contextUsage(), [agent, lines, revision]);
+
   // ---- Layout: the whole screen, top to bottom ----
   const columns = stdout.columns > 0 ? stdout.columns : 80;
   const rows = stdout.rows > 0 ? stdout.rows : 24;
@@ -1390,6 +1421,7 @@ export function App(props: AppProps) {
   const approvalName = APPROVAL_MODE_LABEL[approvalMode];
   const modelText = truncateToWidth(agent.model, Math.max(8, Math.floor(columns / 3)));
   const levelText = agent.reasoningEffort ?? '기본';
+  const contextShown = contextStatus(contextUsage);
   const firstQuestion = agent.conversation.messages.find((m) => m.role === 'user')?.content ?? '';
   const title = firstQuestion.split('\n')[0]?.trim() || '새 대화';
   const alertText =
@@ -1399,7 +1431,9 @@ export function App(props: AppProps) {
         ? `알림 ${alerts.total}`
         : '';
   const sep = ' · ';
-  const leftFixed = textWidth(`${modeName}${sep}${approvalName}${sep}${modelText} ${levelText}`);
+  const leftFixed = textWidth(
+    `${modeName}${sep}${approvalName}${sep}${modelText} ${levelText}${sep}${contextShown.text}`,
+  );
   const right = alertText === '' ? 0 : textWidth(alertText) + 2;
   let room = columns - 1 - leftFixed - right;
   let cwdText = '';
@@ -1525,6 +1559,15 @@ export function App(props: AppProps) {
         <Text color="cyan">{modelText}</Text>
         <Text color="cyan" dimColor={agent.reasoningEffort === undefined}>
           {` ${levelText}`}
+        </Text>
+        <Text dimColor>{sep}</Text>
+        {/* Turns yellow, then red, as the conversation fills the model's context window. */}
+        <Text
+          {...(contextShown.level === 'ok'
+            ? { dimColor: true }
+            : { color: contextShown.level === 'full' ? 'red' : 'yellow', bold: true })}
+        >
+          {contextShown.text}
         </Text>
         {cwdText ? <Text dimColor>{sep}</Text> : null}
         {cwdText ? <Text>{cwdText}</Text> : null}

@@ -86,7 +86,7 @@ Ask · 수동 · gemma4:12b 기본 · D:\work\project · README 요약      ⚠ 
 Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 휠/PgUp 스크롤
 ```
 
-- 상태줄: 역할 모드 · 진행 방식(자동 계열은 색으로 강조) · 모델 · 추론 수준(`/level`, `기본`은 서버 기본값) · 작업 폴더 · 대화 제목(첫 질문), 오른쪽 끝에 알림. 그 아래 줄은 상황에 맞는 안내입니다.
+- 상태줄: 역할 모드 · 진행 방식(자동 계열은 색으로 강조) · 모델 · 추론 수준 · **문맥 사용량**(`문맥 21% (3.4K/16.4K)`: 다음 요청에 들어갈 시스템 지시·대화·도구 설명의 추정 토큰 수 / `contextTokens`, 70% 이상 노랑·90% 이상 빨강, `/status`에 자세히)(`/level`, `기본`은 서버 기본값) · 작업 폴더 · 대화 제목(첫 질문), 오른쪽 끝에 알림. 그 아래 줄은 상황에 맞는 안내입니다.
 - 작업 상태 줄은 항상 입력창 바로 위에 있습니다. 일하는 동안에는 "연어 낚는 중…" 같은 문구 위로 밝은 빛이 왼쪽에서 오른쪽으로 지나갑니다. 시간은 이번 실행에서 Blackbear가 일한 시간의 **누적**이며 메시지마다 0으로 돌아가지 않습니다. 쉬는 동안에는 마지막 작업이 끝난 시각도 함께 보입니다(`✧ 대기 중 · 누적 작업 1분 05초 · 마지막 작업 완료 14:32:05`).
 - 입력창에는 안내 문구를 두지 않습니다. 터미널은 조합 중인 한글을 프로그램에 보내지 않고 커서 위치에 직접 그리기 때문에, 안내 문구가 있으면 조합 중 글자와 겹쳐 보입니다. 안내는 상태줄 아래 줄에 있습니다.
 - 답변은 Markdown 서식으로 표시합니다(`ui.markdown`, 기본 켬). `/raw`로 원문 보기와 전환합니다. 세션 저장과 모델 전송은 원문 그대로입니다. 한국어에서 표준 규칙상 굵게가 풀리는 `**'강조'**에` 같은 형태도 굵게로 보정합니다.
@@ -300,6 +300,9 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
   - llama.cpp: `-c` 값, vLLM: `--max-model-len` 값.
 - llama.cpp의 모델 이름은 `--alias`로 정한 이름(없으면 파일 경로)입니다. `blackbear model list`로 확인하세요.
 - 스트리밍 응답의 토큰 사용량은 `stream_options.include_usage`로 요청합니다(세 서버 모두 지원). 토큰 예산 보정과 "출력 N 토큰" 표시에 쓰입니다.
+- WSL의 Docker로 vLLM 띄우기(개발 PC 예, GPU 메모리 35%만 사용):
+  `docker run -d --name blackbear-vllm --gpus all --ipc=host -p 8000:8000 -v /root/.cache/huggingface:/root/.cache/huggingface vllm/vllm-openai:latest --model Qwen/Qwen2.5-1.5B-Instruct --enable-auto-tool-choice --tool-call-parser hermes --max-model-len 16384 --gpu-memory-utilization 0.35`
+  Windows에서 `http://127.0.0.1:8000/v1`로 접근됩니다. 1.5B 같은 작은 모델은 연결 확인용이고, `edit_file`의 문자열을 정확히 고르지 못하는 경우가 많습니다.
 - 여러 서버를 오가며 쓸 때는 설정 파일을 서버별로 두고 `-c`로 고릅니다: `blackbear -c ~/.blackbear/config.vllm.json`.
 
 ### 3. 확인과 대화

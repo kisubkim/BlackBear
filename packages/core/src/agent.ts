@@ -33,6 +33,7 @@ import type {
   ToolContextScope,
 } from '@blackbear/policy';
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
+import { charSize } from './context/conversation.js';
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type { LlmProvider, ReasoningEffort, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
@@ -68,6 +69,16 @@ export interface AgentOptions {
   maxTokens?: number | undefined;
   /** Reasoning effort; omitted = the server's default (nothing is sent). */
   reasoningEffort?: ReasoningEffort | undefined;
+}
+
+/** Context fill level for display (see Agent.contextUsage). */
+export interface ContextUsage {
+  /** Tokens when the server's context window is configured, otherwise characters. */
+  unit: 'tokens' | 'chars';
+  used: number;
+  limit: number;
+  /** Oldest messages that no longer fit and would be left out of the next request. */
+  droppedMessages: number;
 }
 
 export interface TurnResult {
@@ -200,6 +211,35 @@ export class Agent {
   /** Forgets "for this session" approvals, e.g. when a new conversation starts. */
   resetApprovals(): void {
     this.approvals.reset();
+  }
+
+  /**
+   * How full the model's context is with the conversation as it stands: the
+   * request the next turn would send (system prompt with role, kept history,
+   * tool definitions). Token counts are estimates corrected by the server's
+   * reported usage; without a known context window the budget is characters.
+   */
+  contextUsage(): ContextUsage {
+    const { provider, tools, policy, contextTokens, maxContextChars } = this.options;
+    const scope = this.scope();
+    this.conversation.setRole(MODE_INSTRUCTIONS[scope.mode]);
+    const specs = provider.supportsTools ? tools.allowedSpecs(policy, scope) : [];
+    const build = this.context.build(this.conversation, estimateToolSpecTokens(specs));
+    if (contextTokens === undefined) {
+      const used = build.messages.reduce((sum, m) => sum + charSize(m), 0);
+      return {
+        unit: 'chars',
+        used,
+        limit: maxContextChars,
+        droppedMessages: build.droppedMessages,
+      };
+    }
+    return {
+      unit: 'tokens',
+      used: build.estimatedTokens,
+      limit: contextTokens,
+      droppedMessages: build.droppedMessages,
+    };
   }
 
   get maxIterations(): number {

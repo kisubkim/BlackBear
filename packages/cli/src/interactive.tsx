@@ -50,12 +50,22 @@ function statusLines(runtime: Runtime, setup: ProviderSetup, session: Session): 
   const agent = session.agent;
   const admin = policy.sources.admin;
   const endpoints = policy.network.allowedEndpoints.map(formatEndpoint);
+  const ctx = agent.contextUsage();
+  const percent = ctx.limit > 0 ? Math.round((ctx.used / ctx.limit) * 100) : 0;
+  const contextLine =
+    ctx.unit === 'tokens'
+      ? `  문맥      약 ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 토큰 (${percent}%, 서버 보고로 보정한 추정)`
+      : `  문맥      ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 자 (${percent}%, provider.contextTokens를 설정하면 토큰 기준)`;
   return [
     '상태',
     `  모델      ${agent.model}`,
     `  모드      ${MODE_LABEL[agent.mode]}`,
     `  서버      ${setup.provider.label}`,
     `  최대 반복 ${agent.maxIterations}회`,
+    contextLine,
+    ...(ctx.droppedMessages > 0
+      ? [`            오래된 메시지 ${ctx.droppedMessages}개는 다음 요청에서 제외됨`]
+      : []),
     `  도구      ${agent.profile.tools.join(', ') || '없음'} (셸 실행 비활성화)`,
     `  허용 엔드포인트 ${endpoints.length === 0 ? '없음' : endpoints.join(', ')}`,
     `  관리자 정책 ${admin.status === 'loaded' ? '적용' : admin.status === 'absent' ? '없음(기본 거부)' : '무효(기본 거부)'}${admin.override ? ' · 개발용 경로' : ''}`,

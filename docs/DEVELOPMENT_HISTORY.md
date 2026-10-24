@@ -6,6 +6,13 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-24 · LLM 서버별 연결, 문맥 사용량 표시 (사용자 요청)
+
+- 사람의 요청: vLLM·llama.cpp·Ollama 연결 설정, WSL로 vLLM을 띄워 확인, 기본을 vLLM으로, 문맥 사용량 표시(위치는 AI가 결정).
+- 구현: `provider.server`(표시·doctor 안내), 스트리밍 `stream_options.include_usage`(Ollama·vLLM은 요청해야 사용량을 보냄 → 그동안 토큰 보정이 안 되고 있었음), 상태줄 `문맥 N% (사용/창)`와 `/status` 상세(`Agent.contextUsage`).
+- 검증: Ollama(gemma4:12b) 읽기→수정→자동 적용 성공. WSL Docker `vllm/vllm-openai` + Qwen2.5-1.5B-Instruct(hermes 파서) 연결·도구 호출 성공, 다만 1.5B는 `old_string`을 짧게 골라 "여러 번 나옴"으로 거부됨(파일 불변). llama.cpp는 서버가 없어 미확인.
+- 의존성 변경: 없음.
+
 ## 2026-10-24 · Phase 4 쓰기 도구·diff 승인·역할 모드·진행 방식
 
 - 수행: Claude Code (모델: Claude Opus 5.5), 사람의 지시

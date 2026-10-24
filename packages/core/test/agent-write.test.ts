@@ -399,3 +399,29 @@ describe('prompt injection', () => {
     expect(config()).toBe(ORIGINAL);
   });
 });
+
+describe('context usage', () => {
+  it('reports tokens against the configured window, including tool definitions', async () => {
+    const make = (contextTokens?: number) =>
+      new Agent(new Conversation('system'), {
+        provider: new MockProvider({ script: [done, done] }),
+        model: 'mock-echo',
+        mode: 'code',
+        tools: new ToolRegistry(builtinTools()),
+        policy: policyFrom(admin()),
+        events: new EventDispatcher(),
+        maxIterations: 4,
+        turnTimeoutMs: 5_000,
+        maxContextChars: 100_000,
+        contextTokens,
+        workspaceRoot: workspace,
+      });
+    const agent = make(8192);
+    const empty = agent.contextUsage();
+    expect(empty).toMatchObject({ unit: 'tokens', limit: 8192, droppedMessages: 0 });
+    expect(empty.used).toBeGreaterThan(0); // system prompt, role and tool definitions
+    await agent.runTurn('질문 '.repeat(200));
+    expect(agent.contextUsage().used).toBeGreaterThan(empty.used);
+    expect(make(undefined).contextUsage()).toMatchObject({ unit: 'chars', limit: 100_000 });
+  });
+});
