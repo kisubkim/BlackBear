@@ -32,8 +32,14 @@ export type ProviderChunk =
 
 export interface ModelInfo {
   id: string;
+  /** "vllm", "llamacpp", "library" (Ollama), ... - hints which server this is. */
   ownedBy?: string;
+  /** Context window the server runs the model with, when it says (vLLM `max_model_len`). */
+  contextLength?: number;
 }
+
+/** Whether the server accepts OpenAI `tools` for a model (see probeToolCalling). */
+export type ToolCallingProbe = { supported: true } | { supported: false; hint?: string };
 
 /**
  * LLM provider abstraction. Implementations must:

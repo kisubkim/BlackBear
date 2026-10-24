@@ -24,6 +24,9 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
   blackbear sessions delete <ID>   세션 삭제 (--all: 전체 삭제)
   blackbear doctor                 설정·정책·서버 연결 진단
   blackbear model list             허용된 LLM 서버의 모델 목록
+  blackbear server [list]          저장된 LLM 서버 연결 목록 (TUI의 /server)
+  blackbear server add <주소> [이름]  서버를 살펴보고 저장, 기본 연결로 지정
+  blackbear server use <이름>       기본 연결 바꾸기
   blackbear config show            적용 중인 사용자 설정 표시
   blackbear policy show            적용 중인 보안 정책(우선순위 반영 결과) 표시
   blackbear help <명령>            명령별 도움말
@@ -58,6 +61,18 @@ API 키 값은 저장·표시하지 않으며, 키를 담은 환경 변수 이�
 승인할 사람이 없으므로 승인이 필요한 호출(수동 방식의 파일 쓰기 등)은 거부합니다.
 대화는 세션으로 저장되며(정책이 허용할 때), --resume/--continue로 이어갈 수 있습니다.
 Ctrl+C로 취소할 수 있습니다.`,
+  server: `blackbear server [list] [--json]
+blackbear server add <주소> [이름] [key=환경변수] [context=토큰수]
+blackbear server use <이름>
+blackbear server remove <이름>
+
+OpenAI 호환 서버(vLLM, Ollama, llama.cpp 등) 연결을 사용자 설정에 저장하고 고릅니다.
+add는 /models로 모델과 서버 종류(vLLM은 context 길이도)를 알아내고, 정책이 허용한 모델로
+도구 호출 지원 여부를 시험한 뒤 저장하고 기본 연결로 지정합니다.
+주소는 관리자 정책(network.model.allow)이 허용한 것만 등록할 수 있습니다.
+vLLM은 context 길이를 알려 주고, Ollama·llama.cpp는 context=<토큰 수>로 지정합니다
+(Ollama: ollama ps의 CONTEXT 열, llama.cpp: -c 값).
+"http://호스트:포트"만 주면 /v1을 붙입니다. API 키는 값이 아니라 환경 변수 이름(key=VLLM_API_KEY)으로 지정합니다.`,
   sessions: `blackbear sessions list [--all] [--json]
 blackbear sessions delete <ID>
 blackbear sessions delete --all

@@ -11,6 +11,7 @@ import type {
   LlmProvider,
   ModelInfo,
   ProviderChunk,
+  ToolCallingProbe,
   Usage,
 } from './provider.js';
 import { readSseData } from './sse.js';
@@ -261,10 +262,70 @@ export class OpenAICompatibleProvider implements LlmProvider {
         const id = model?.['id'];
         if (typeof id !== 'string') return [];
         const ownedBy = model?.['owned_by'];
-        return [typeof ownedBy === 'string' ? { id, ownedBy } : { id }];
+        const contextLength = model?.['max_model_len'];
+        return [
+          {
+            id,
+            ...(typeof ownedBy === 'string' ? { ownedBy } : {}),
+            ...(typeof contextLength === 'number' && contextLength > 0 ? { contextLength } : {}),
+          },
+        ];
       });
     } catch (err) {
       throw this.normalize(err, deadline);
+    } finally {
+      deadline.dispose();
+    }
+  }
+
+  /**
+   * Asks for one token with a dummy tool defined. Servers that cannot do tool
+   * calling for this model answer 4xx (vLLM without --enable-auto-tool-choice,
+   * an Ollama model without the tools capability); the 4xx is the answer, other
+   * failures (network, timeout, 5xx) are thrown.
+   */
+  async probeToolCalling(model: string, signal?: AbortSignal): Promise<ToolCallingProbe> {
+    const deadline = withDeadline(signal, this.options.timeoutMs);
+    try {
+      const body = {
+        model,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 1,
+        stream: false,
+        tools: [
+          {
+            type: 'function',
+            function: {
+              name: 'ping',
+              description: 'Connectivity check.',
+              parameters: { type: 'object', properties: {} },
+            },
+          },
+        ],
+        tool_choice: 'auto',
+      };
+      const res = await this.send(
+        `${this.baseUrl}/chat/completions`,
+        { method: 'POST', headers: this.headers(), body: JSON.stringify(body) },
+        deadline,
+      );
+      await res.body?.cancel().catch(() => undefined);
+      return { supported: true };
+    } catch (err) {
+      const error = this.normalize(err, deadline);
+      const status = error.details['status'];
+      if (
+        typeof status === 'number' &&
+        status >= 400 &&
+        status < 500 &&
+        status !== 401 &&
+        status !== 403
+      ) {
+        return error.hint === undefined
+          ? { supported: false }
+          : { supported: false, hint: error.hint };
+      }
+      throw error;
     } finally {
       deadline.dispose();
     }

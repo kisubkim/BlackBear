@@ -5,6 +5,8 @@ import { parseArgs } from 'node:util';
 import { isLogLevel } from '@blackbear/telemetry';
 import type { LogLevel } from '@blackbear/telemetry';
 import { APPROVAL_MODES, isApprovalMode } from '@blackbear/policy';
+import { parseServerAdd } from '@blackbear/tui';
+import type { ServerAddOptions } from '@blackbear/tui';
 import type { ApprovalMode } from '@blackbear/policy';
 
 export interface GlobalOptions {
@@ -38,12 +40,24 @@ export type Command =
   | { name: 'policy-show' }
   | { name: 'ask'; prompt: string }
   | { name: 'sessions-list' }
-  | { name: 'sessions-delete'; id?: string };
+  | { name: 'sessions-delete'; id?: string }
+  | { name: 'server-list' }
+  | { name: 'server-add'; url: string; options: ServerAddOptions }
+  | { name: 'server-use'; serverName: string }
+  | { name: 'server-remove'; serverName: string };
 
 export type ParseResult =
   { ok: true; command: Command; options: GlobalOptions } | { ok: false; message: string };
 
-export const COMMAND_TOPICS = ['doctor', 'model', 'config', 'policy', 'ask', 'sessions'] as const;
+export const COMMAND_TOPICS = [
+  'doctor',
+  'model',
+  'server',
+  'config',
+  'policy',
+  'ask',
+  'sessions',
+] as const;
 
 const OPTIONS = {
   help: { type: 'boolean', short: 'h' },
@@ -169,6 +183,26 @@ export function parseCli(argv: readonly string[]): ParseResult {
           ? 'sessions 하위 명령이 필요합니다: list, delete'
           : `알 수 없는 sessions 하위 명령: ${sub}`,
       );
+    case 'server': {
+      if (sub === undefined || sub === 'list') return noExtra(2, { name: 'server-list' });
+      if (sub === 'add') {
+        const parsedAdd = parseServerAdd(rest);
+        if (!parsedAdd.ok) return fail(parsedAdd.message);
+        return ok({ name: 'server-add', url: parsedAdd.url, options: parsedAdd.options });
+      }
+      if (sub === 'use' || sub === 'remove') {
+        const target = rest[0];
+        if (target === undefined)
+          return fail(`연결 이름이 필요합니다: blackbear server ${sub} <이름>`);
+        return noExtra(
+          3,
+          sub === 'use'
+            ? { name: 'server-use', serverName: target }
+            : { name: 'server-remove', serverName: target },
+        );
+      }
+      return fail(`알 수 없는 server 하위 명령: ${sub} (list, add, use, remove)`);
+    }
     case 'ask': {
       const prompt = [sub, ...rest]
         .filter((p) => p !== undefined)

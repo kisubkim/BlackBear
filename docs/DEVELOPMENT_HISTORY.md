@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-24 · 서버 등록·전환 (`/server`, `blackbear server`)
+
+- 사람의 요청: Blackbear 안에서 OpenAI 호환 서버(vLLM, Ollama, llama.cpp 등)를 등록할 수 있게.
+- 구현: 사용자 설정 `connections`(이름별 연결)와 `provider.connection`, `updateUserConfigFile`(검증 후 원자적 저장), `ConnectionManager`(추가·전환·삭제, `/model` 선택 저장), `Agent.setConnection`(대화 유지, 토큰 보정 새로 시작), 프로바이더 `probeToolCalling`(도구 하나 넣은 1토큰 요청, 4xx면 미지원)과 `/models`의 `owned_by`·`max_model_len`으로 서버 종류·context 감지.
+- 정책 원칙: 등록은 정책을 넓히지 않음. 주소는 관리자 허용 목록에 있어야 하고(없으면 서버에 요청하지 않고 거부), 모델은 프로필이 있어야 함. Ollama의 context 길이는 고유 API(`/api/ps`)로 알 수 있지만 허용된 `/v1` 경로 밖이라 쓰지 않고 `context=`로 지정.
+- 실제 서버 확인: vLLM(Qwen2.5-1.5B, context 16384 감지), Ollama(qwen2.5vl은 도구 미지원으로 건너뛰고 gemma4 선택), TUI에서 등록 직후 전환해 답변.
+- 의존성 변경: 없음.
+
 ## 2026-10-24 · 포터블 배포 파일 (Phase 8 1차)
 
 - 사람의 결정: Windows·Linux 모두 필요, 사용자 PC에 Node가 없을 수 있음, 관리자 정책은 본인이 따로 배포, Phase 7 전까지 B안(포터블 zip + 설치 스크립트)으로 진행.

@@ -107,7 +107,9 @@ const CANCELLED_MARKER = '[사용자가 응답을 중단했습니다]';
  */
 export class Agent {
   private readonly logger: Logger;
-  readonly context: ContextManager;
+  private contextManager: ContextManager;
+  private provider: LlmProvider;
+  private contextTokens: number | undefined;
   private currentModel: string;
   private requestedMode: AgentMode;
   private requestedApprovalMode: ApprovalMode;
@@ -121,6 +123,8 @@ export class Agent {
     private readonly options: AgentOptions,
   ) {
     this.logger = options.logger ?? Logger.silent();
+    this.provider = options.provider;
+    this.contextTokens = options.contextTokens;
     this.currentModel = options.model;
     this.requestedMode = options.mode ?? 'ask';
     this.requestedApprovalMode = options.approvalMode ?? 'manual';
@@ -131,11 +135,37 @@ export class Agent {
       options.approvals ?? NON_INTERACTIVE_APPROVALS,
     );
     this.files = new SensitivePathMatcher(options.policy.files.deny);
-    this.context = new ContextManager({
-      maxChars: options.maxContextChars,
-      contextTokens: options.contextTokens,
-      reserveOutputTokens: options.maxTokens,
+    this.contextManager = this.newContextManager();
+  }
+
+  private newContextManager(): ContextManager {
+    return new ContextManager({
+      maxChars: this.options.maxContextChars,
+      contextTokens: this.contextTokens,
+      reserveOutputTokens: this.options.maxTokens,
     });
+  }
+
+  /** Budgets and calibrates the messages sent to the model. */
+  get context(): ContextManager {
+    return this.contextManager;
+  }
+
+  /** The LLM server in use. */
+  get llm(): LlmProvider {
+    return this.provider;
+  }
+
+  /**
+   * Switches to another LLM server (`/server`). The conversation is kept; the
+   * token estimate starts calibrating afresh for the new server. Callers check
+   * the endpoint and model against the policy first.
+   */
+  setConnection(provider: LlmProvider, model: string, contextTokens: number | undefined): void {
+    this.provider = provider;
+    this.currentModel = model;
+    this.contextTokens = contextTokens;
+    this.contextManager = this.newContextManager();
   }
 
   get model(): string {
@@ -220,7 +250,8 @@ export class Agent {
    * reported usage; without a known context window the budget is characters.
    */
   contextUsage(): ContextUsage {
-    const { provider, tools, policy, contextTokens, maxContextChars } = this.options;
+    const { tools, policy, maxContextChars } = this.options;
+    const { provider, contextTokens } = this;
     const scope = this.scope();
     this.conversation.setRole(MODE_INSTRUCTIONS[scope.mode]);
     const specs = provider.supportsTools ? tools.allowedSpecs(policy, scope) : [];
@@ -257,7 +288,8 @@ export class Agent {
   }
 
   async runTurn(input: string, signal?: AbortSignal): Promise<TurnResult> {
-    const { events, provider, policy } = this.options;
+    const { events, policy } = this.options;
+    const provider = this.provider;
     const opId = newOperationId('turn');
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);
     const scope = this.scope();

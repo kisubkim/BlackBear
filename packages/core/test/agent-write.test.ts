@@ -425,3 +425,29 @@ describe('context usage', () => {
     expect(make(undefined).contextUsage()).toMatchObject({ unit: 'chars', limit: 100_000 });
   });
 });
+
+describe('switching servers', () => {
+  it('keeps the conversation and uses the new server, model and context window', async () => {
+    const first = new MockProvider({ script: [done] });
+    const agent = new Agent(new Conversation('system'), {
+      provider: first,
+      model: 'mock-echo',
+      tools: new ToolRegistry(builtinTools()),
+      policy: policyFrom(admin()),
+      events: new EventDispatcher(),
+      maxIterations: 4,
+      turnTimeoutMs: 5_000,
+      maxContextChars: 100_000,
+      workspaceRoot: workspace,
+    });
+    await agent.runTurn('첫 질문');
+    const second = new MockProvider({ script: [done] });
+    agent.setConnection(second, 'other-model', 4096);
+    expect(agent.llm).toBe(second);
+    expect(agent.model).toBe('other-model');
+    expect(agent.contextUsage()).toMatchObject({ unit: 'tokens', limit: 4096 });
+    await agent.runTurn('두 번째 질문');
+    expect(second.requests[0]?.model).toBe('other-model');
+    expect(JSON.stringify(second.requests[0]?.messages)).toContain('첫 질문');
+  });
+});

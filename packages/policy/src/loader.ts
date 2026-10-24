@@ -1,9 +1,17 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { UserConfigSchema, describeIssues, parseAdminPolicy } from './schema.js';
 import type { AdminPolicy, SchemaIssue, UserConfig } from './schema.js';
@@ -153,4 +161,35 @@ export function loadUserConfig(path: string): UserConfigLoad {
     );
   }
   return { source: { status: 'loaded', path }, config: parsed.data };
+}
+
+/**
+ * Changes the user configuration file (`/server`, `/model`): reads the raw
+ * JSON, applies `change`, validates the result and replaces the file
+ * atomically (owner-only on POSIX). The admin policy is not involved; what the
+ * file says is still narrowed by it when loaded.
+ */
+export function updateUserConfigFile(
+  path: string,
+  change: (raw: Record<string, unknown>) => void,
+): UserConfig {
+  const current = existsSync(path) ? readJson(path, ErrorCode.ConfigReadFailed) : {};
+  if (typeof current !== 'object' || current === null || Array.isArray(current)) {
+    throw new BlackbearError(ErrorCode.ConfigInvalid, `사용자 설정이 객체가 아닙니다: ${path}`);
+  }
+  const raw = current as Record<string, unknown>;
+  change(raw);
+  const parsed = UserConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    const list = describeIssues(parsed.error)
+      .map((i) => `${i.path}: ${i.message}`)
+      .join('; ');
+    throw new BlackbearError(ErrorCode.ConfigInvalid, `설정을 저장하지 않았습니다 - ${list}`);
+  }
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+  const tmp = `${path}.${process.pid}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(raw, null, 2)}\n`, { mode: 0o600 });
+  if (process.platform !== 'win32') chmodSync(tmp, 0o600);
+  renameSync(tmp, path);
+  return parsed.data;
 }

@@ -210,8 +210,35 @@ export function parseAdminPolicy(raw: unknown): AdminPolicyParse {
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 /** User configuration (`~/.blackbear/config.json`). */
+/** Names of saved connections (`/server`): short, file- and command-friendly. */
+export const CONNECTION_NAME = /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,39}$/u;
+
+/**
+ * A saved LLM server connection. Saving one never widens the policy: the
+ * endpoint and model are checked against the admin policy every time it is used.
+ */
+const connectionSchema = z
+  .object({
+    server: z.enum(LLM_SERVERS).default('openai-compatible'),
+    baseUrl: z.string().min(1),
+    model: z.string().min(1).optional(),
+    apiKeyEnv: z.string().regex(ENV_NAME, '환경 변수 이름 형식이어야 합니다').optional(),
+    toolCalling: z.boolean().default(false),
+    contextTokens: z.number().int().min(512).optional(),
+  })
+  .strict();
+
+export type ConnectionConfig = z.infer<typeof connectionSchema>;
+
 export const UserConfigSchema = z
   .object({
+    /** Saved connections by name; `provider` is the one in use. */
+    connections: z
+      .record(
+        z.string().regex(CONNECTION_NAME, '연결 이름은 글자·숫자·.-_ 40자 이내(공백 없음)'),
+        connectionSchema,
+      )
+      .default({}),
     provider: z
       .object({
         type: z.enum(['openai-compatible', 'mock']).default('openai-compatible'),
@@ -220,6 +247,8 @@ export const UserConfigSchema = z
          * depend on it; every server is spoken to the same way.
          */
         server: z.enum(LLM_SERVERS).default('openai-compatible'),
+        /** Name of the saved connection this provider came from (display only). */
+        connection: z.string().regex(CONNECTION_NAME).optional(),
         baseUrl: z.string().min(1).optional(),
         model: z.string().min(1).optional(),
         timeoutMs: z.number().int().min(1_000).max(600_000).default(60_000),

@@ -21,7 +21,7 @@ import {
   contextStatus,
   textWidth,
 } from '@blackbear/tui';
-import type { ActiveTurn, ModelPort, SessionPort } from '@blackbear/tui';
+import type { ActiveTurn, ModelPort, ServerPort, SessionPort } from '@blackbear/tui';
 import type { ApprovalMode } from '@blackbear/policy';
 import { policyFrom } from '../../policy/test/helpers.js';
 
@@ -81,6 +81,7 @@ function setup(
     workspace?: string;
     /** Enable the write tools in this folder, with the given admin write rule and modes. */
     writes?: { root: string; rule?: 'allow' | 'ask'; modes?: ApprovalMode[] };
+    servers?: ServerPort;
   } = {},
 ) {
   const events = new EventDispatcher();
@@ -158,6 +159,7 @@ function setup(
       titleFrameMs={20}
       shimmerFrameMs={20}
       {...(options.workspace ? { workspace: options.workspace } : {})}
+      {...(options.servers ? { servers: options.servers } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -252,7 +254,7 @@ describe('TUI', () => {
 
   it('completes slash commands with Tab and lists suggestions', async () => {
     const { app, keys, screen } = setup();
-    keys.send('/se');
+    keys.send('/ses');
     await waitFor(() => screen().includes('저장된 세션 목록'));
     keys.send('\t');
     keys.send(ENTER);
@@ -273,6 +275,7 @@ describe('TUI', () => {
     await waitFor(() => frame(app).includes('› /status'));
     keys.send(`${ESC}[B`); // down → /new
     keys.send(`${ESC}[B`); // down → /model
+    keys.send(`${ESC}[B`); // down → /server
     keys.send(`${ESC}[B`); // down → /mode
     await waitFor(() => frame(app).includes('› /mode'));
     keys.send(ENTER);
@@ -1040,6 +1043,92 @@ describe('context usage in the status line', () => {
     keys.send('가'.repeat(2000));
     keys.send(ENTER);
     await waitFor(() => percent() > before);
+    app.unmount();
+  });
+});
+
+describe('TUI: /server', () => {
+  function fakeServers() {
+    const calls: string[] = [];
+    const port: ServerPort = {
+      list: () => [
+        {
+          name: 'gpu',
+          server: 'vllm',
+          baseUrl: 'http://10.0.0.5:8000/v1',
+          model: 'qwen-coder',
+          toolCalling: true,
+          contextTokens: 32768,
+          current: true,
+        },
+        {
+          name: 'old',
+          server: 'ollama',
+          baseUrl: 'http://10.0.0.9:11434/v1',
+          toolCalling: false,
+          current: false,
+          denied: '허용 목록에 없음',
+        },
+      ],
+      add: (url, options) => {
+        calls.push(`add ${url} ${options.name ?? ''}`);
+        return Promise.resolve([
+          '연결을 저장하고 전환했습니다: lab',
+          '  서버 종류: ollama (자동 감지)',
+        ]);
+      },
+      use: (name) => {
+        calls.push(`use ${name}`);
+        return name === 'old'
+          ? Promise.reject(new Error('관리자 정책이 허용하지 않은 주소'))
+          : Promise.resolve(`서버를 바꿨습니다: ${name}`);
+      },
+      remove: (name) => {
+        calls.push(`remove ${name}`);
+      },
+    };
+    return { port, calls };
+  }
+
+  it('lists saved connections with the current one and policy problems', async () => {
+    const { port } = fakeServers();
+    const { app, keys } = setup({ servers: port });
+    // Like /model, Enter on "/server" opens the saved connections to pick from.
+    keys.send('/server');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('gpu (현재)'));
+    expect(frame(app)).toContain('qwen-coder · 도구 O');
+    expect(frame(app)).toContain('정책상 사용 불가: 허용 목록에 없음');
+    expect(frame(app)).toContain('add <주소> [이름]');
+    app.unmount();
+
+    // "/server list" prints the list with usage.
+    const second = setup({ servers: port });
+    second.keys.send('/server list');
+    second.keys.send(ESC);
+    second.keys.send(ENTER);
+    await waitFor(() => second.screen().includes('저장된 연결'));
+    expect(second.screen()).toContain('* gpu');
+    expect(second.screen()).toContain('context 32,768');
+    second.app.unmount();
+  });
+
+  it('adds, switches and removes, and reports refusals', async () => {
+    const { port, calls } = fakeServers();
+    const { app, keys, screen } = setup({ servers: port });
+    keys.send('/server add http://127.0.0.1:11434 lab');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('서버 종류: ollama'));
+    keys.send('/server gpu');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('서버를 바꿨습니다: gpu'));
+    keys.send('/server old');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('관리자 정책이 허용하지 않은 주소'));
+    keys.send('/server remove lab');
+    keys.send(ENTER);
+    await waitFor(() => calls.includes('remove lab'));
+    expect(calls).toEqual(['add http://127.0.0.1:11434 lab', 'use gpu', 'use old', 'remove lab']);
     app.unmount();
   });
 });

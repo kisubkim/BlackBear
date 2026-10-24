@@ -24,7 +24,13 @@ import { diffRows, sanitizeForScreen } from './diff-view.js';
 import type { DiffTone } from './diff-view.js';
 import type { BannerInfo } from './banner.js';
 import { builtinCommands } from './builtin-commands.js';
-import type { AppContext, ModelChoice, ModelPort, SessionPort } from './builtin-commands.js';
+import type {
+  AppContext,
+  ModelChoice,
+  ModelPort,
+  ServerPort,
+  SessionPort,
+} from './builtin-commands.js';
 import { parseSlash } from './commands.js';
 import type { CommandIo, CommandRegistry, OutputKind } from './commands.js';
 import {
@@ -73,6 +79,8 @@ export interface AppProps {
   keys: KeySource;
   sessions: SessionPort | null;
   models: ModelPort;
+  /** Saved LLM server connections (`/server`); null where switching servers is not offered. */
+  servers?: ServerPort | null;
   /** Conversation restored with --resume/--continue, shown at start. */
   initialMessages?: readonly ChatMessage[];
   commands?: CommandRegistry<AppContext>;
@@ -743,6 +751,9 @@ export function App(props: AppProps) {
   );
 
   // Model list for /model choices; a failure only leaves the list empty.
+  // Reloaded when /server switches to another server.
+  const [modelsVersion, setModelsVersion] = useState(0);
+  const reloadModels = useCallback(() => setModelsVersion((v) => v + 1), []);
   useEffect(() => {
     let alive = true;
     models
@@ -750,11 +761,13 @@ export function App(props: AppProps) {
       .then((list) => {
         if (alive) setModelChoices(list);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (alive) setModelChoices([]);
+      });
     return () => {
       alive = false;
     };
-  }, [models]);
+  }, [models, modelsVersion]);
 
   useEffect(() => {
     const offs = [
@@ -906,7 +919,9 @@ export function App(props: AppProps) {
       agent,
       sessions,
       models,
+      servers: props.servers ?? null,
       modelChoices,
+      reloadModels,
       statusLines: props.statusLines,
       resetScreen: (messages, note) => {
         const next: Line[] = [{ id: nextId.current++, kind: 'banner', text: '' }];
@@ -922,7 +937,17 @@ export function App(props: AppProps) {
       },
       openAlerts: () => showAlerts(true),
     }),
-    [agent, sessions, models, modelChoices, props.statusLines, scrollToEnd, showAlerts],
+    [
+      agent,
+      sessions,
+      models,
+      props.servers,
+      modelChoices,
+      reloadModels,
+      props.statusLines,
+      scrollToEnd,
+      showAlerts,
+    ],
   );
 
   /**

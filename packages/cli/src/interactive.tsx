@@ -13,6 +13,7 @@ import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
 import type { Session, SessionOptions } from './session.js';
 import { createModelPort } from './model-port.js';
+import { ConnectionManager } from './connections.js';
 import {
   AlertCenter,
   App,
@@ -23,7 +24,7 @@ import {
   withFooter,
   renderMarkdown,
 } from '@blackbear/tui';
-import type { ActiveTurn, BannerInfo } from '@blackbear/tui';
+import type { ActiveTurn, BannerInfo, ServerPort } from '@blackbear/tui';
 
 /**
  * Full-screen mode uses the terminal's alternate screen (like vim or htop):
@@ -45,7 +46,7 @@ function serverLabel(runtime: Runtime, setup: ProviderSetup): string {
 }
 
 /** Details for /status; read fresh each time so model/mode changes show up. */
-function statusLines(runtime: Runtime, setup: ProviderSetup, session: Session): string[] {
+function statusLines(runtime: Runtime, session: Session): string[] {
   const { policy } = runtime;
   const agent = session.agent;
   const admin = policy.sources.admin;
@@ -60,7 +61,7 @@ function statusLines(runtime: Runtime, setup: ProviderSetup, session: Session): 
     '상태',
     `  모델      ${agent.model}`,
     `  모드      ${MODE_LABEL[agent.mode]}`,
-    `  서버      ${setup.provider.label}`,
+    `  서버      ${agent.llm.label}${runtime.config.provider.connection ? ` (연결: ${runtime.config.provider.connection})` : ''}`,
     `  최대 반복 ${agent.maxIterations}회`,
     contextLine,
     ...(ctx.droppedMessages > 0
@@ -72,6 +73,22 @@ function statusLines(runtime: Runtime, setup: ProviderSetup, session: Session): 
     `  세션      ${session.recorder ? `${session.recorder.currentId ?? '새 대화'} · 보존 ${policy.session.retentionDays}일` : '저장 안 함'}`,
     `  로그      ${runtime.logFile}`,
   ];
+}
+
+/** `/server` backend: saved connections, checked against the policy by ConnectionManager. */
+function serverPort(connections: ConnectionManager): ServerPort {
+  return {
+    list: () => connections.list(),
+    add: async (url, options) => {
+      const result = await connections.add(url, options);
+      return [`연결을 저장하고 전환했습니다: ${result.name}`, ...result.notes.map((n) => `  ${n}`)];
+    },
+    use: async (name) => {
+      const used = await connections.use(name);
+      return `서버를 바꿨습니다: ${name} (${used.server} · ${used.baseUrl} · ${used.model ?? ''}). 다음 실행부터도 이 연결을 씁니다.`;
+    },
+    remove: (name) => connections.remove(name),
+  };
 }
 
 /**
@@ -113,6 +130,7 @@ export async function runInteractive(
   const setup = createProvider(runtime, deps);
   const approvals = new PromptApprovals();
   const session = await createSession(runtime, setup, { ...sessionOptions, approvals });
+  const connections = new ConnectionManager(runtime, session.agent, deps.fetch);
   const active: ActiveTurn = { controller: null };
   const { ui } = runtime.config;
 
@@ -157,11 +175,12 @@ export async function runInteractive(
       agent={session.agent}
       events={session.events}
       banner={banner}
-      statusLines={() => statusLines(runtime, setup, session)}
+      statusLines={() => statusLines(runtime, session)}
       active={active}
       keys={keys}
       sessions={session.recorder}
-      models={createModelPort(runtime, setup, session.agent)}
+      models={createModelPort(runtime, session.agent, connections)}
+      servers={serverPort(connections)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
       alerts={alerts}

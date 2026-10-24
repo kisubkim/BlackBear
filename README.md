@@ -302,6 +302,25 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 - API 키는 설정 파일에 넣을 수 없습니다. 키를 담은 **환경 변수 이름**만 `apiKeyEnv`에 적습니다.
 - 사용자 설정은 정책을 **좁히기만** 할 수 있습니다: `restrictions.allowedEndpoints`(관리자 허용 범위 안의 항목만 유효), `restrictions.disabledTools`, `restrictions.deniedFiles`(민감 파일 추가), `restrictions.approval.read`·`restrictions.approval.write`(더 엄격하게만, 예: `"ask"`), 더 낮은 `agent.maxIterations`·`session.retentionDays`.
 
+#### 서버 등록과 전환 (`/server`, `blackbear server`)
+
+설정 파일을 직접 고치지 않고 Blackbear 안에서 OpenAI 호환 서버를 등록하고 바꿀 수 있습니다.
+
+```text
+/server add http://10.0.0.5:8000 사내vllm          # vLLM: 모델·context 길이 자동 감지
+/server add http://127.0.0.1:11434 ollama context=16384
+/server add http://gpu01:8080 llama context=32768 key=LLAMA_API_KEY
+/server                                             # 저장된 연결 고르기 (Enter로 목록)
+/server list                                        # 목록과 사용법
+/server remove 사내vllm
+```
+
+- `add`는 `/models`로 모델과 서버 종류를 알아내고(vLLM은 context 길이도), 정책이 허용한 모델 중 **도구 호출이 되는 모델**을 골라(임베딩 모델 제외, 최대 3개 시험) 저장한 뒤 바로 전환합니다.
+- **관리자 정책이 허용한 주소와 모델만** 등록·사용할 수 있습니다. 등록해도 정책이 넓어지지 않으며, 쓸 때마다 다시 검사합니다. 정책에서 빠진 연결은 목록에 "정책상 사용 불가"로 보입니다.
+- 고른 연결과 `/model`로 고른 모델은 사용자 설정(`connections`, `provider`)에 저장되어 다음 실행의 기본값이 됩니다. 대화는 서버를 바꿔도 이어집니다.
+- API 키는 값이 아니라 환경 변수 이름(`key=VLLM_API_KEY`)으로만 저장합니다.
+- 터미널에서는 같은 기능을 `blackbear server [list|add|use|remove]`로 씁니다.
+
 #### LLM 서버별 연결
 
 세 서버 모두 OpenAI 호환 API(`/v1/chat/completions`)로 같은 방식으로 연결합니다. `provider.server`는 상태 표시와 `doctor`의 안내만 바꿉니다. 관리자 정책의 `network.model.allow`에 해당 주소가 있어야 합니다.

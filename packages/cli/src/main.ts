@@ -13,6 +13,7 @@ import { doctor } from './commands/doctor.js';
 import { modelList } from './commands/model-list.js';
 import { configShow, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
+import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
 import type { SessionOptions } from './session.js';
 
 export interface MainDeps extends RuntimeDeps {
@@ -68,6 +69,25 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         return await sessionsList(runtime, options.all, options.json);
       case 'sessions-delete':
         return await sessionsDelete(runtime, command.id);
+      case 'server-list':
+        return serverList(runtime, options.json);
+      case 'server-add':
+        return await serverAdd(
+          runtime,
+          command.url,
+          command.options,
+          deps.signal ?? new AbortController().signal,
+          deps,
+        );
+      case 'server-use':
+        return await serverUse(
+          runtime,
+          command.serverName,
+          deps.signal ?? new AbortController().signal,
+          deps,
+        );
+      case 'server-remove':
+        return serverRemove(runtime, command.serverName);
       case 'ask':
         return await ask(
           runtime,

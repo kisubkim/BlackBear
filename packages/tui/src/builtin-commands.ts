@@ -42,10 +42,70 @@ export interface ModelPort {
   select(id: string): { ok: true } | { ok: false; reason: string };
 }
 
+/** A saved LLM server connection as `/server` shows it. */
+export interface ServerEntry {
+  name: string;
+  server: string;
+  baseUrl: string;
+  model?: string | undefined;
+  toolCalling: boolean;
+  contextTokens?: number | undefined;
+  current: boolean;
+  /** Why the admin policy does not allow this address now. */
+  denied?: string | undefined;
+}
+
+export interface ServerAddOptions {
+  name?: string;
+  /** Environment variable holding the API key (never the key itself). */
+  apiKeyEnv?: string;
+  /** Context window when the server does not report it (Ollama, llama.cpp). */
+  contextTokens?: number;
+}
+
+/** "<url> [name] [key=ENV] [context=N]" → url and options, or an error message. */
+export function parseServerAdd(
+  tokens: readonly string[],
+): { ok: true; url: string; options: ServerAddOptions } | { ok: false; message: string } {
+  const [url, ...rest] = tokens;
+  if (url === undefined) {
+    return { ok: false, message: '주소가 필요합니다. 예: add http://10.0.0.5:8000 사내vllm' };
+  }
+  const options: ServerAddOptions = {};
+  for (const token of rest) {
+    if (token.startsWith('key=')) options.apiKeyEnv = token.slice(4);
+    else if (token.startsWith('context=')) {
+      const value = Number(token.slice(8));
+      if (!Number.isInteger(value) || value < 512) {
+        return { ok: false, message: 'context= 에는 512 이상의 정수(토큰 수)를 적으세요.' };
+      }
+      options.contextTokens = value;
+    } else if (options.name === undefined) options.name = token;
+    else return { ok: false, message: `불필요한 인자입니다: ${token}` };
+  }
+  return { ok: true, url, options };
+}
+
+/**
+ * Saved connections. The implementation checks every address and model
+ * against the admin policy; methods throw with a message for the person.
+ */
+export interface ServerPort {
+  list(): ServerEntry[];
+  /** Looks at the server, saves it and switches to it; returns what was found. */
+  add(url: string, options: ServerAddOptions): Promise<string[]>;
+  /** Switches to a saved connection; returns a one-line summary. */
+  use(name: string): Promise<string>;
+  remove(name: string): void;
+}
+
 export interface AppContext {
   agent: Agent;
   sessions: SessionPort | null;
   models: ModelPort;
+  servers: ServerPort | null;
+  /** Fetches the model list again (after switching servers). */
+  reloadModels(): void;
   /** Prints a restored conversation into the scrollback. */
   /**
    * Clears the screen and shows only the banner, `messages` (a restored or
@@ -295,6 +355,104 @@ const changes: SlashCommand<AppContext> = {
   },
 };
 
+const SERVER_USAGE = [
+  '서버 연결 (OpenAI 호환: vLLM, Ollama, llama.cpp 등)',
+  '  /server                       저장된 연결 고르기 (Enter로 목록 열기)',
+  '  /server list                  저장된 연결 목록과 이 사용법',
+  '  /server add <주소> [이름] [key=환경변수] [context=토큰수]   서버를 살펴보고 저장한 뒤 전환',
+  '    context= 는 서버가 context 길이를 알려 주지 않을 때(Ollama: ollama ps의 CONTEXT, llama.cpp: -c 값)',
+  '  /server <이름>                 저장된 연결로 전환 (다음 실행의 기본값이 됨)',
+  '  /server remove <이름>          연결 삭제',
+  '  주소는 관리자 정책이 허용한 것만 등록됩니다. 예: /server add http://10.0.0.5:8000 사내vllm',
+].join('\n');
+
+function describeServer(s: ServerEntry): string {
+  const tools = s.toolCalling ? '도구 O' : '도구 X';
+  const ctx = s.contextTokens ? ` · context ${s.contextTokens.toLocaleString()}` : '';
+  return `${s.server} · ${s.baseUrl} · ${s.model ?? '모델 미정'} · ${tools}${ctx}`;
+}
+
+const server: SlashCommand<AppContext> = {
+  name: 'server',
+  aliases: ['servers'],
+  args: '[이름 | add <주소> | remove <이름>]',
+  description: 'LLM 서버 연결 목록 / 추가 / 전환',
+  complete: (prefix, ctx) => {
+    if (!ctx.servers || prefix.includes(' ')) return [];
+    const saved = ctx.servers
+      .list()
+      .filter((s) => s.name.startsWith(prefix))
+      .map((s) => ({
+        value: s.name,
+        label: s.current ? `${s.name} (현재)` : s.name,
+        description: s.denied ? `정책상 사용 불가: ${s.denied}` : describeServer(s),
+      }));
+    const extra = [
+      {
+        value: 'add',
+        label: 'add <주소> [이름]',
+        description: '새 서버 등록 (주소를 이어서 입력)',
+      },
+      { value: 'list', label: 'list', description: '저장된 연결 목록과 사용법' },
+    ].filter((c) => c.value.startsWith(prefix));
+    return [...saved, ...extra];
+  },
+  run: async (args, ctx, io) => {
+    const servers = ctx.servers;
+    if (!servers) {
+      io.print('info', '이 실행에서는 서버를 바꿀 수 없습니다.');
+      return;
+    }
+    const [sub = '', ...rest] = args.split(/\s+/).filter((t) => t !== '');
+    try {
+      if (sub === '' || sub === 'list') {
+        const list = servers.list();
+        const lines = list.map(
+          (s) =>
+            `  ${s.current ? '*' : ' '} ${s.name.padEnd(16)} ${s.denied ? `(정책상 사용 불가: ${s.denied}) ` : ''}${describeServer(s)}`,
+        );
+        io.print(
+          'info',
+          [
+            list.length === 0 ? '저장된 연결이 없습니다.' : '저장된 연결',
+            ...lines,
+            '',
+            SERVER_USAGE,
+          ].join('\n'),
+        );
+        return;
+      }
+      if (sub === 'add') {
+        const parsed = parseServerAdd(rest);
+        if (!parsed.ok) {
+          io.print('error', parsed.message);
+          return;
+        }
+        io.print('info', `${parsed.url} 확인 중… (모델 목록, 도구 호출 지원 여부)`);
+        const lines = await servers.add(parsed.url, parsed.options);
+        ctx.reloadModels();
+        io.print('info', lines.join('\n'));
+        return;
+      }
+      if (sub === 'remove' || sub === 'rm') {
+        const name = rest[0];
+        if (!name) {
+          io.print('error', '삭제할 연결 이름이 필요합니다.');
+          return;
+        }
+        servers.remove(name);
+        io.print('info', `연결을 삭제했습니다: ${name}`);
+        return;
+      }
+      const summary = await servers.use(sub);
+      ctx.reloadModels();
+      io.print('info', summary);
+    } catch (err) {
+      io.print('error', err instanceof Error ? err.message : String(err));
+    }
+  },
+};
+
 const sessions: SlashCommand<AppContext> = {
   name: 'sessions',
   args: '[all]',
@@ -432,6 +590,7 @@ const registry = new CommandRegistry<AppContext>([
   status,
   newConversation,
   model,
+  server,
   mode,
   approval,
   undo,
