@@ -34,12 +34,27 @@ export interface ModelChoice {
   id: string;
   /** False when the admin policy has no profile for this model. */
   allowed: boolean;
+  /** Saved connection (`/server`) serving the model; absent for the unsaved current server. */
+  connection?: string | undefined;
+  /** The model in use right now. */
+  current?: boolean | undefined;
 }
 
-/** Model operations; the implementation enforces the policy and audits changes. */
+/**
+ * Model operations; the implementation enforces the policy and audits changes.
+ * The list covers every saved connection, so choosing a model on another
+ * server switches to that server.
+ */
 export interface ModelPort {
   list(): Promise<ModelChoice[]>;
-  select(id: string): { ok: true } | { ok: false; reason: string };
+  select(id: string, connection?: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+}
+
+/** "/model gemma4:12b @ollama" → model and connection ("@연결" is optional). */
+export function parseModelArg(args: string): { id: string; connection?: string } {
+  const at = args.lastIndexOf(' @');
+  if (at < 0) return { id: args.trim() };
+  return { id: args.slice(0, at).trim(), connection: args.slice(at + 2).trim() };
 }
 
 /** A saved LLM server connection as `/server` shows it. */
@@ -179,19 +194,21 @@ const newConversation: SlashCommand<AppContext> = {
 
 const model: SlashCommand<AppContext> = {
   name: 'model',
-  args: '[모델 ID]',
-  description: '모델 목록 보기 / 바꾸기 (정책이 허용한 모델만)',
+  args: '[모델 ID] [@연결]',
+  description: '모델 목록 보기 / 바꾸기 (저장된 모든 서버, 정책이 허용한 모델만)',
   complete: (prefix, ctx) =>
     ctx.modelChoices
       .filter((m) => m.allowed && m.id.startsWith(prefix))
       .map((m) => ({
-        value: m.id,
+        value: m.connection ? `${m.id} @${m.connection}` : m.id,
         label: m.id,
-        description: m.id === ctx.agent.model ? '현재 모델' : '',
+        description: [m.connection ? `@${m.connection}` : '', m.current ? '현재 모델' : '']
+          .filter((t) => t !== '')
+          .join(' · '),
       })),
   run: async (args, ctx, io) => {
     if (args === '') {
-      let choices: readonly { id: string; allowed: boolean }[];
+      let choices: readonly ModelChoice[];
       try {
         choices = await ctx.models.list();
       } catch (err) {
@@ -203,7 +220,7 @@ const model: SlashCommand<AppContext> = {
       }
       const lines = choices.map(
         (c) =>
-          `  ${c.id === ctx.agent.model ? '*' : ' '} ${c.id}${c.allowed ? '' : '  (정책상 사용 불가)'}`,
+          `  ${c.current ? '*' : ' '} ${c.id}${c.connection ? `  @${c.connection}` : ''}${c.allowed ? '' : '  (정책상 사용 불가)'}`,
       );
       io.print(
         'info',
@@ -211,12 +228,17 @@ const model: SlashCommand<AppContext> = {
       );
       return;
     }
-    const result = ctx.models.select(args);
+    const { id, connection } = parseModelArg(args);
+    const result = await ctx.models.select(id, connection);
     if (!result.ok) {
       io.print('error', result.reason);
       return;
     }
-    io.print('info', `모델을 ${args}(으)로 바꿨습니다. 모드: ${MODE_LABEL[ctx.agent.mode]}`);
+    ctx.reloadModels();
+    io.print(
+      'info',
+      `모델을 ${id}(으)로 바꿨습니다${connection ? ` (연결: ${connection})` : ''}. 모드: ${MODE_LABEL[ctx.agent.mode]}`,
+    );
   },
 };
 

@@ -10,6 +10,12 @@ import type { MainDeps } from '../src/main.js';
 import type { Io } from '../src/io.js';
 import { detectServer, normalizeBaseUrl } from '../src/connections.js';
 import { parseCli } from '../src/args.js';
+import { ConnectionManager } from '../src/connections.js';
+import { createModelPort } from '../src/model-port.js';
+import { createProvider, loadRuntime } from '../src/runtime.js';
+import type { GlobalOptions } from '../src/args.js';
+import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
+import { ToolRegistry } from '@blackbear/tools';
 
 /** A fake OpenAI-compatible server per address: its models and which of them can call tools. */
 interface FakeLlm {
@@ -25,11 +31,9 @@ beforeEach(() => {
   config = join(home, 'config.json');
 });
 
-function run(args: string[], servers: Record<string, FakeLlm>, policy: unknown) {
-  let out = '';
-  let err = '';
-  const requests: string[] = [];
-  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+/** Fake fetch answering like the given servers; every request is recorded. */
+function fakeFetch(servers: Record<string, FakeLlm>, requests: string[]): typeof fetch {
+  return (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input));
     requests.push(`${init?.method ?? 'GET'} ${url.href}`);
     const llm = servers[url.origin];
@@ -53,6 +57,13 @@ function run(args: string[], servers: Record<string, FakeLlm>, policy: unknown) 
       },
     );
   }) as typeof fetch;
+}
+
+function run(args: string[], servers: Record<string, FakeLlm>, policy: unknown) {
+  let out = '';
+  let err = '';
+  const requests: string[] = [];
+  const fetchImpl = fakeFetch(servers, requests);
   const policyPath = join(home, 'policy.json');
   writeFileSync(policyPath, JSON.stringify(policy));
   const io: Io = {
@@ -221,5 +232,53 @@ describe('server helpers', () => {
     });
     expect(parseCli(['server', 'use'])).toMatchObject({ ok: false });
     expect(parseCli(['server', 'bogus'])).toMatchObject({ ok: false });
+  });
+});
+
+describe('/model across saved servers', () => {
+  it('lists the models of every saved server and switches servers when one is picked', async () => {
+    await run(['server', 'add', VLLM, 'gpu'], servers, policy);
+    await run(['server', 'add', OLLAMA, 'local'], servers, policy);
+    const deps = { systemPolicyPath: join(home, 'policy.json'), fetch: fakeFetch(servers, []) };
+    const io: Io = {
+      stdout: { write: () => undefined },
+      stderr: { write: () => undefined },
+      stdinIsTty: false,
+      env: { BLACKBEAR_HOME: home },
+      cwd: home,
+    };
+    const options: GlobalOptions = {
+      config,
+      mock: false,
+      json: false,
+      continueLatest: false,
+      ephemeral: true,
+      all: false,
+    };
+    const runtime = loadRuntime(options, io, deps);
+    const setup = createProvider(runtime, deps);
+    const agent = new Agent(new Conversation('system'), {
+      provider: setup.provider,
+      model: setup.model ?? '',
+      tools: new ToolRegistry([]),
+      policy: runtime.policy,
+      events: new EventDispatcher(),
+      maxIterations: 2,
+      turnTimeoutMs: 5_000,
+      maxContextChars: 10_000,
+      workspaceRoot: home,
+    });
+    const port = createModelPort(runtime, agent, new ConnectionManager(runtime, agent, deps.fetch));
+    const list = await port.list();
+    expect(list.map((m) => `${m.id}@${m.connection}`)).toEqual(
+      expect.arrayContaining(['qwen-coder@gpu', 'gemma4:12b@local', 'qwen2.5vl:7b@local']),
+    );
+    expect(list.find((m) => m.current)).toMatchObject({ id: 'gemma4:12b', connection: 'local' });
+
+    expect(await port.select('qwen-coder', 'gpu')).toEqual({ ok: true });
+    expect(agent.model).toBe('qwen-coder');
+    expect(agent.llm.label).toContain('10.0.0.5:8000');
+    expect(agent.contextUsage()).toMatchObject({ unit: 'tokens', limit: 32768 });
+    expect(saved().provider).toMatchObject({ connection: 'gpu', model: 'qwen-coder' });
   });
 });

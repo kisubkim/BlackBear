@@ -214,17 +214,35 @@ export class ConnectionManager {
     return { name, connection, models, notes };
   }
 
-  /** Switches the running agent to a saved connection and makes it the default. */
-  async use(name: string, signal?: AbortSignal): Promise<ConnectionConfig> {
+  /** Models served by a saved connection (asked fresh; the address is policy-checked). */
+  async listModels(name: string, signal?: AbortSignal): Promise<ModelInfo[]> {
     const saved = this.saved[name];
     if (!saved) throw new BlackbearError(ErrorCode.CliUsage, `저장된 연결이 없습니다: ${name}`);
-    let model = saved.model;
-    if (model === undefined || !isModelAllowed(model, this.runtime.policy)) {
+    return this.probeProvider(saved.baseUrl, saved.apiKeyEnv).listModels(
+      signal ?? AbortSignal.timeout(LIST_TIMEOUT_MS),
+    );
+  }
+
+  /** Name of the saved connection in use, if the current server is a saved one. */
+  get currentName(): string | undefined {
+    return this.runtime.config.provider.connection;
+  }
+
+  /**
+   * Switches the running agent to a saved connection and makes it the
+   * default; `model` picks one of its models instead of the saved one.
+   */
+  async use(name: string, signal?: AbortSignal, model?: string): Promise<ConnectionConfig> {
+    const found = this.saved[name];
+    if (!found) throw new BlackbearError(ErrorCode.CliUsage, `저장된 연결이 없습니다: ${name}`);
+    const saved = model === undefined ? found : { ...found, model };
+    let chosen = saved.model;
+    if (chosen === undefined || !isModelAllowed(chosen, this.runtime.policy)) {
       const models = await this.probeProvider(saved.baseUrl, saved.apiKeyEnv).listModels(
         signal ?? AbortSignal.timeout(LIST_TIMEOUT_MS),
       );
-      model = models.find((m) => isModelAllowed(m.id, this.runtime.policy))?.id;
-      if (model === undefined) {
+      chosen = models.find((m) => isModelAllowed(m.id, this.runtime.policy))?.id;
+      if (chosen === undefined) {
         throw new BlackbearError(
           ErrorCode.PolicyModelDenied,
           '이 서버에 정책이 허용한 모델이 없습니다.',
@@ -237,7 +255,7 @@ export class ConnectionManager {
       server: saved.server,
       connection: name,
       baseUrl: saved.baseUrl,
-      model,
+      model: chosen,
       toolCalling: saved.toolCalling,
     };
     delete provider.apiKeyEnv;
@@ -248,7 +266,7 @@ export class ConnectionManager {
     // Same checks and audit records as at start-up (endpoint, model, API key).
     const next = { ...this.runtime, config: { ...this.runtime.config, provider } };
     const setup = createProvider(next);
-    this.agent?.setConnection(setup.provider, model, provider.contextTokens);
+    this.agent?.setConnection(setup.provider, chosen, provider.contextTokens);
     this.runtime.config = next.config;
     this.save((raw) => {
       // Settings of the previous server (key, context window) do not carry over.
@@ -263,14 +281,18 @@ export class ConnectionManager {
         server: saved.server,
         connection: name,
         baseUrl: saved.baseUrl,
-        model,
+        model: chosen,
         toolCalling: saved.toolCalling,
         ...(saved.apiKeyEnv ? { apiKeyEnv: saved.apiKeyEnv } : {}),
         ...(saved.contextTokens !== undefined ? { contextTokens: saved.contextTokens } : {}),
       };
+      // The model in use becomes this connection's default too.
+      const connections = raw['connections'] as Record<string, Record<string, unknown>> | undefined;
+      const entry = connections?.[name];
+      if (entry) entry['model'] = chosen;
     });
     this.runtime.logger.info('connection.used', { data: { server: saved.server } });
-    return { ...saved, model };
+    return { ...saved, model: chosen };
   }
 
   remove(name: string): void {

@@ -125,14 +125,17 @@ function setup(
   const models: ModelPort = {
     list: () =>
       Promise.resolve([
-        { id: 'mock-echo', allowed: true },
+        { id: 'mock-echo', allowed: true, current: true },
         { id: 'gpt-x', allowed: false },
       ]),
     select: (id) => {
       if (id !== 'other')
-        return { ok: false, reason: `관리자 정책이 허용하지 않은 모델입니다: ${id}` };
+        return Promise.resolve({
+          ok: false,
+          reason: `관리자 정책이 허용하지 않은 모델입니다: ${id}`,
+        });
       agent.setModel(id);
-      return { ok: true };
+      return Promise.resolve({ ok: true });
     },
   };
   const app = render(
