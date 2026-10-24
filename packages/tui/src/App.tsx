@@ -161,6 +161,9 @@ export function compactCount(n: number): string {
   return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
 }
 
+/** Status line color of each approval mode: green asks, yellow edits alone, red runs alone. */
+const APPROVAL_MODE_COLOR = { manual: 'green', 'auto-edit': 'yellow', auto: 'red' } as const;
+
 /** Context share above which the status line warns (yellow), and where it is nearly full (red). */
 const CONTEXT_WARN = 70;
 const CONTEXT_FULL = 90;
@@ -598,8 +601,9 @@ interface ScreenMap {
   popup: SlashPopup | null;
   /** 0-based screen row of the status line. */
   statusRow: number;
-  /** First column of the alert indicator, or -1 when it is not shown. */
+  /** First column of the alert indicator, or -1 when it is not shown, and its width. */
   alertsX: number;
+  alertsWidth: number;
   /** Approval question: rows from its heading to the first choice, and the diff scroll range. */
   approvalChoicesTop: number;
   approvalPage: number;
@@ -660,6 +664,7 @@ export function App(props: AppProps) {
     popup: null,
     statusRow: -1,
     alertsX: -1,
+    alertsWidth: 0,
     approvalChoicesTop: 1,
     approvalPage: 1,
     approvalMaxOffset: 0,
@@ -1165,7 +1170,14 @@ export function App(props: AppProps) {
       if (key.action !== 'press') return;
       // The alert indicator at the right end of the status line opens or closes the list.
       const { statusRow, alertsX } = screenRef.current;
-      if (alertsX >= 0 && key.y - 1 === statusRow && key.x - 1 >= alertsX) {
+      const { alertsWidth } = screenRef.current;
+      const column = key.x - 1;
+      if (
+        alertsX >= 0 &&
+        key.y - 1 === statusRow &&
+        column >= alertsX &&
+        column < alertsX + alertsWidth
+      ) {
         showAlerts(!alertsOpenRef.current);
         return;
       }
@@ -1472,11 +1484,12 @@ export function App(props: AppProps) {
         ? `알림 ${alerts.total}`
         : '';
   const sep = ' · ';
-  const leftFixed = textWidth(
-    `${approvalName}${sep}${modeName}${sep}${modelText} ${levelText}${sep}${contextShown.text}`,
-  );
-  const right = alertText === '' ? 0 : textWidth(alertText) + 2;
-  let room = columns - 1 - leftFixed - right;
+  const leftFixed = textWidth(`${approvalName}${sep}${modeName}${sep}${modelText} ${levelText}`);
+  // Right end: alerts (when any), then the context fill level at the very end.
+  const alertGap = '  ';
+  const rightWidth =
+    textWidth(contextShown.text) + (alertText === '' ? 0 : textWidth(alertText) + alertGap.length);
+  let room = columns - 1 - leftFixed - rightWidth - 1;
   let cwdText = '';
   let titleText = '';
   const workspace = props.workspace ?? '';
@@ -1493,8 +1506,8 @@ export function App(props: AppProps) {
     leftFixed +
     (cwdText ? sep.length + textWidth(cwdText) : 0) +
     (titleText ? sep.length + textWidth(titleText) : 0);
-  const alertsX = alertText === '' ? -1 : columns - 1 - textWidth(alertText);
-  const gap = Math.max(1, columns - 1 - leftWidth - textWidth(alertText));
+  const alertsX = alertText === '' ? -1 : columns - 1 - rightWidth;
+  const gap = Math.max(1, columns - 1 - leftWidth - rightWidth);
 
   screenRef.current = {
     viewHeight,
@@ -1503,6 +1516,7 @@ export function App(props: AppProps) {
     popup,
     statusRow,
     alertsX,
+    alertsWidth: textWidth(alertText),
     approvalChoicesTop: approvalShape?.choicesTop ?? 1,
     approvalPage: approvalShape?.diffShown ?? 1,
     approvalMaxOffset,
@@ -1585,12 +1599,8 @@ export function App(props: AppProps) {
       <EditorView state={editor} placeholder="" dimmed={false} />
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <Text wrap="truncate">
-        {/* Approval mode first: automatic modes stand out, as changes apply without a question. */}
-        <Text
-          {...(approvalMode === 'manual'
-            ? { dimColor: true }
-            : { color: approvalMode === 'auto' ? 'red' : 'yellow', bold: true })}
-        >
+        {/* Approval mode first, colored by how much runs without a question. */}
+        <Text color={APPROVAL_MODE_COLOR[approvalMode]} bold>
           {approvalName}
         </Text>
         <Text dimColor>{sep}</Text>
@@ -1602,8 +1612,21 @@ export function App(props: AppProps) {
         <Text color="cyan" dimColor={agent.reasoningEffort === undefined}>
           {` ${levelText}`}
         </Text>
-        <Text dimColor>{sep}</Text>
-        {/* Turns yellow, then red, as the conversation fills the model's context window. */}
+        {cwdText ? <Text dimColor>{sep}</Text> : null}
+        {cwdText ? <Text>{cwdText}</Text> : null}
+        {titleText ? <Text dimColor>{sep}</Text> : null}
+        {titleText ? <Text color="blue">{titleText}</Text> : null}
+        <Text>{' '.repeat(gap)}</Text>
+        {alertText ? (
+          <Text
+            color={alerts.unread > 0 ? 'yellow' : undefined}
+            dimColor={alerts.unread === 0}
+            bold={alerts.unread > 0}
+          >
+            {`${alertText}${alertGap}`}
+          </Text>
+        ) : null}
+        {/* Right end: turns yellow, then red, as the conversation fills the context window. */}
         <Text
           {...(contextShown.level === 'ok'
             ? { dimColor: true }
@@ -1611,19 +1634,6 @@ export function App(props: AppProps) {
         >
           {contextShown.text}
         </Text>
-        {cwdText ? <Text dimColor>{sep}</Text> : null}
-        {cwdText ? <Text>{cwdText}</Text> : null}
-        {titleText ? <Text dimColor>{sep}</Text> : null}
-        {titleText ? <Text color="blue">{titleText}</Text> : null}
-        {alertText ? (
-          <Text
-            color={alerts.unread > 0 ? 'yellow' : undefined}
-            dimColor={alerts.unread === 0}
-            bold={alerts.unread > 0}
-          >
-            {`${' '.repeat(gap)}${alertText}`}
-          </Text>
-        ) : null}
       </Text>
       {props.footer ? null : (
         <Text

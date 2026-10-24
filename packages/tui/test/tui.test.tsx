@@ -528,7 +528,7 @@ describe('TUI', () => {
   it('shows mode and model in the status line, without session details', () => {
     const { app } = setup();
     const status = frame(app).split('\n').at(-2) ?? '';
-    expect(status).toContain('수동 · Ask · mock-echo 기본 · context 1% · 새 대화');
+    expect(status).toMatch(/^수동 · Ask · mock-echo 기본 · 새 대화 +context 1%$/);
     expect(status).not.toContain('세션');
     app.unmount();
   });
@@ -714,8 +714,9 @@ describe('TUI', () => {
   it('shows folder, conversation title and reasoning level in the status line', async () => {
     const { app, keys, agent } = setup({ workspace: 'D:\\work\\demo-project' });
     let status = frame(app).split('\n').at(-2) ?? '';
-    expect(status).toBe(
-      '수동 · Ask · mock-echo 기본 · context 1% · D:\\work\\demo-project · 새 대화',
+    // The context fill level sits at the right end of the line.
+    expect(status).toMatch(
+      /^수동 · Ask · mock-echo 기본 · D:\\work\\demo-project · 새 대화 +context 1%$/,
     );
     keys.send('첫 질문은 이것');
     keys.send(ENTER);
@@ -732,7 +733,7 @@ describe('TUI', () => {
   it('cuts the folder from the left so its name stays visible', () => {
     const { app } = setup({ workspace: `D:\\${'very-long-folder\\'.repeat(8)}blackbear` });
     const status = frame(app).split('\n').at(-2) ?? '';
-    expect(status).toMatch(/· ….*\\blackbear · 새 대화$/);
+    expect(status).toMatch(/· ….*\\blackbear · 새 대화 +context \d+%$/);
     app.unmount();
   });
 
@@ -796,19 +797,25 @@ describe('TUI', () => {
   it('counts unread alerts on the right and lists them with /alerts or a click', async () => {
     const { app, keys, alerts } = setup();
     alerts.push('warn', '정책: 사용자 설정 항목을 무시했습니다');
-    await waitFor(() => (frame(app).split('\n').at(-2) ?? '').endsWith('⚠ 새 알림 1'));
+    await waitFor(() => /⚠ 새 알림 1 {2}context \d+%$/.test(frame(app).split('\n').at(-2) ?? ''));
     keys.send('/alerts');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('알림 1개 (최근 1개) · Esc 닫기'));
     expect(frame(app)).toMatch(/\d\d:\d\d ⚠ 정책: 사용자 설정 항목을 무시했습니다/);
     // Opening marks them read; the indicator stays as a plain count.
-    expect(frame(app).split('\n').at(-2)).toMatch(/ 알림 1$/);
+    expect(frame(app).split('\n').at(-2)).toMatch(/ 알림 1 {2}context \d+%$/);
     keys.send(ESC);
     await waitFor(() => !frame(app).includes('Esc 닫기'));
     // Clicking the indicator opens the list again.
     const rows = frame(app).split('\n');
     const y = rows.length - 1; // 1-based row of the status line
-    const x = textWidth(rows.at(-2) ?? ''); // last column: inside the indicator
+    const status = rows.at(-2) ?? '';
+    // A click on the context text at the right end does nothing.
+    keys.send(`${ESC}[<0;${textWidth(status)};${y}M`);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(frame(app)).not.toContain('Esc 닫기');
+    // A click inside the indicator, just left of it, opens the list.
+    const x = textWidth(status.slice(0, status.indexOf('알림 1') + 2));
     keys.send(`${ESC}[<0;${x};${y}M`);
     await waitFor(() => frame(app).includes('Esc 닫기'));
     app.unmount();
