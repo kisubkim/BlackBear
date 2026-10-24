@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { createHash } from 'node:crypto';
 import type { Logger, WritableLevel } from '@blackbear/telemetry';
 import type { EndpointDenyReason } from './endpoint.js';
 import type { SourceStatus } from './policy.js';
@@ -44,7 +45,40 @@ export type SecurityAuditEvent =
   /** `pattern` is the matched deny-list entry; the requested path is not recorded. */
   | { type: 'file.sensitive_blocked'; tool: string; callId: string; pattern: string }
   | { type: 'tool.secret_masked'; tool: string; callId: string; count: number }
+  /**
+   * File writes. `pathHash` is the first 12 hex digits of the SHA-256 of the
+   * workspace-relative path: it links the records of one file without naming it.
+   */
+  | {
+      type: 'file.write_requested';
+      tool: string;
+      callId: string;
+      pathHash: string;
+      created: boolean;
+      added: number;
+      removed: number;
+    }
+  | {
+      type: 'file.written';
+      tool: string;
+      callId: string;
+      pathHash: string;
+      added: number;
+      removed: number;
+      by: ApprovalOutcome['by'];
+    }
+  | {
+      type: 'file.write_rejected';
+      tool: string;
+      callId: string;
+      pathHash: string;
+      reason: FileWriteRejectReason;
+    }
+  | { type: 'file.undone'; pathHash: string; deleted: boolean }
   | { type: 'secret.missing'; envName: string };
+
+/** Why a prepared write was not carried out. */
+export type FileWriteRejectReason = 'approval' | 'conflict' | 'failed';
 
 export type SecurityAuditType = SecurityAuditEvent['type'];
 
@@ -62,10 +96,19 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'approval.resolved': 'info',
   'file.sensitive_blocked': 'warn',
   'tool.secret_masked': 'warn',
+  'file.write_requested': 'info',
+  'file.written': 'info',
+  'file.write_rejected': 'warn',
+  'file.undone': 'info',
   'secret.missing': 'warn',
 };
 
 export function recordAudit(logger: Logger, event: SecurityAuditEvent, opId?: string): void {
   const { type, ...data } = event;
   logger.security(LEVEL[type], `security.${type}`, { opId, data });
+}
+
+/** First 12 hex digits of the SHA-256 of a workspace-relative path (see `file.*` events). */
+export function auditPathHash(relativePath: string): string {
+  return createHash('sha256').update(relativePath).digest('hex').slice(0, 12);
 }

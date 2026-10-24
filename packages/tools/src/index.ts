@@ -5,3 +5,6 @@ export * from './tools.js';
 export * from './fs-tools.js';
 export * from './git-tools.js';
 export * from './workspace.js';
+export * from './changes.js';
+export * from './diff.js';
+export * from './write-tools.js';

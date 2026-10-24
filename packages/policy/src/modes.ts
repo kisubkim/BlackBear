@@ -21,13 +21,13 @@ export const MODE_TOOL_CATEGORIES: Record<AgentMode, readonly ToolCategory[]> = 
  * Modes whose safeguards exist in the current build. A mode is only offered
  * once the approval engine and tools it relies on are implemented (ROADMAP).
  */
-export const IMPLEMENTED_MODES: readonly AgentMode[] = ['ask'];
+export const IMPLEMENTED_MODES: readonly AgentMode[] = ['ask', 'plan', 'architect', 'code'];
 
 export const MODE_LABEL: Record<AgentMode, string> = {
   ask: 'Ask (질의응답, 읽기 전용)',
   plan: 'Plan (계획 수립, 읽기 전용)',
-  architect: 'Architect (설계 문서)',
-  code: 'Code (코드 수정, 승인 필요)',
+  architect: 'Architect (설계·구조, 파일 쓰기)',
+  code: 'Code (코드 수정, 파일 쓰기)',
   debug: 'Debug (명령 실행, 승인·OS 격리 필요)',
 };
 

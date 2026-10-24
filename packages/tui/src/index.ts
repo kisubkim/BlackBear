@@ -17,3 +17,4 @@ export * from './markdown.js';
 export * from './alerts.js';
 export * from './footer.js';
 export * from './title.js';
+export * from './diff-view.js';

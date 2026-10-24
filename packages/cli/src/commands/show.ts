@@ -1,7 +1,13 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { IMPLEMENTED_MODES, MODE_LABEL, TOOL_REASON_TEXT, formatEndpoint } from '@blackbear/policy';
+import {
+  APPROVAL_MODE_LABEL,
+  IMPLEMENTED_MODES,
+  MODE_LABEL,
+  TOOL_REASON_TEXT,
+  formatEndpoint,
+} from '@blackbear/policy';
 import type { EffectivePolicy, ModelProfile } from '@blackbear/policy';
 import { ExitCode } from '../io.js';
 import type { Runtime } from '../runtime.js';
@@ -13,6 +19,13 @@ const APPROVAL_RULE_TEXT = {
   allow: '바로 실행',
   ask: '매번 사용자 승인',
   deny: '실행하지 않음',
+} as const;
+
+/** For writes, "allow" only lets an automatic approval mode skip the question. */
+const WRITE_RULE_TEXT = {
+  allow: '진행 방식이 편집 자동·자동이면 바로 적용, 수동이면 승인',
+  ask: '매번 사용자 승인 (진행 방식과 관계없이)',
+  deny: '쓰지 않음',
 } as const;
 
 export function configShow(runtime: Runtime, json: boolean): number {
@@ -39,13 +52,18 @@ export function configShow(runtime: Runtime, json: boolean): number {
 
 function profileLine(id: string, p: ModelProfile): string {
   const name = id === '*' ? '* (그 밖의 모든 모델)' : id;
-  return `  - ${name}: 최대 모드 ${p.maxMode}, 도구 [${p.tools.join(', ') || '없음'}], 최대 반복 ${p.maxIterations}`;
+  return `  - ${name}: 최대 모드 ${p.maxMode}, 도구 [${p.tools.join(', ') || '없음'}], 최대 반복 ${p.maxIterations}, 진행 방식 상한 ${APPROVAL_MODE_LABEL[p.maxApprovalMode]}`;
 }
 
 /** Scope that only exercises locks and the admin allowlist (no profile or mode limits). */
 function adminOnlyScope(policy: EffectivePolicy) {
   return {
-    profile: { maxMode: 'debug' as const, tools: policy.tools.allowed, maxIterations: 1 },
+    profile: {
+      maxMode: 'debug' as const,
+      tools: policy.tools.allowed,
+      maxIterations: 1,
+      maxApprovalMode: 'auto' as const,
+    },
     mode: 'debug' as const,
   };
 }
@@ -108,11 +126,13 @@ export function policyShow(runtime: Runtime, json: boolean): number {
         `  ${t.allowed ? '허용' : '거부'}  ${t.name} [${t.capabilities.join(', ')}]${t.reason ? ` - ${TOOL_REASON_TEXT[t.reason]}` : ''}`,
     ),
     '',
-    '[승인 - 허용된 도구를 실행하기 전]',
+    '[승인 - 허용된 도구를 실행하기 전 (범주별 상한)]',
     `  읽기 도구: ${APPROVAL_RULE_TEXT[policy.approval.read ?? 'ask']}`,
+    `  파일 쓰기: ${WRITE_RULE_TEXT[policy.approval.write ?? 'ask']}`,
+    `  고를 수 있는 진행 방식: ${policy.approvalModes.map((m) => APPROVAL_MODE_LABEL[m]).join(', ')}`,
     '  ※ 비대화형 실행(ask 명령)에서는 승인이 필요한 호출을 거부합니다.',
     '',
-    `[민감 파일 - 도구가 읽기·목록·검색에서 제외 (애플리케이션 수준 L1)]`,
+    `[민감 파일 - 도구가 읽기·목록·검색·쓰기에서 제외 (애플리케이션 수준 L1)]`,
     `  내장 ${policy.files.builtinCount}개: ${policy.files.deny.slice(0, policy.files.builtinCount).join(' ')}`,
     `  추가 ${policy.files.deny.length - policy.files.builtinCount}개: ${policy.files.deny.slice(policy.files.builtinCount).join(' ') || '(없음)'}`,
     '  ※ 경로 이름 기준 검사입니다(심볼릭 링크는 실제 경로도 검사). 하드 링크·복사본은 막지 못합니다.',

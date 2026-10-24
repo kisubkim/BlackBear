@@ -4,6 +4,7 @@
 import type { BannerRow } from './banner.js';
 import { wrapLikeInk } from './cursor.js';
 import { renderMarkdown } from './markdown.js';
+import { diffRows } from './diff-view.js';
 
 /**
  * The conversation as terminal rows. In full-screen mode the app draws the
@@ -11,18 +12,32 @@ import { renderMarkdown } from './markdown.js';
  * message is pre-wrapped here and the viewport shows a window of rows.
  */
 
-export type LineKind = 'banner' | 'user' | 'assistant' | 'tool' | 'error' | 'info';
+export type LineKind = 'banner' | 'user' | 'assistant' | 'tool' | 'diff' | 'error' | 'info';
 
 export interface Line {
   id: number;
   kind: LineKind;
   text: string;
-  /** Tool lines: result preview shown when tool details are expanded (Ctrl+O). */
+  /**
+   * Tool lines: result preview shown when tool details are expanded (Ctrl+O).
+   * Diff lines: the diff rows ("+added", "-removed", ...), joined with newlines.
+   */
   detail?: string;
 }
 
 export type RowTone =
-  'user' | 'assistant' | 'tool' | 'detail' | 'error' | 'info' | 'banner' | 'blank' | 'busy';
+  | 'user'
+  | 'assistant'
+  | 'tool'
+  | 'detail'
+  | 'added'
+  | 'removed'
+  | 'hunk'
+  | 'error'
+  | 'info'
+  | 'banner'
+  | 'blank'
+  | 'busy';
 
 export interface DisplayRow {
   key: string;
@@ -60,6 +75,8 @@ function wrap(text: string, width: number): string[] {
 
 /** Indentation of expanded tool details. */
 const DETAIL_INDENT = 4;
+/** Diff rows shown under a file change while tool details are collapsed. */
+export const DIFF_COLLAPSED_ROWS = 12;
 
 export interface RowOptions {
   /** Show tool result previews under tool lines (Ctrl+O). */
@@ -103,7 +120,7 @@ export function lineRows(
         key: key(n + 1),
         gutter: n === 0 ? prefix : ' '.repeat(GUTTER),
         text,
-        tone: line.kind,
+        tone: line.kind === 'user' ? ('user' as const) : ('assistant' as const),
         userStart: line.kind === 'user' && n === 0,
       }));
       return [{ ...base, key: key(0), gutter: '', text: '', tone: 'blank' }, ...body];
@@ -129,13 +146,41 @@ export function lineRows(
       }));
       return [...head, ...detail];
     }
+    case 'diff': {
+      const head = wrap(line.text, columns - GUTTER).map((text, n) => ({
+        ...base,
+        key: key(n),
+        gutter: ' '.repeat(GUTTER),
+        text,
+        tone: 'tool' as const,
+      }));
+      const all = diffRows((line.detail ?? '').split('\n'), columns - DETAIL_INDENT - 1);
+      const shown = expanded ? all : all.slice(0, DIFF_COLLAPSED_ROWS);
+      const body: DisplayRow[] = shown.map((row, n) => ({
+        ...base,
+        key: key(`d${n}`),
+        gutter: ' '.repeat(DETAIL_INDENT),
+        text: row.text,
+        tone: row.tone === 'context' ? 'detail' : row.tone,
+      }));
+      if (shown.length < all.length) {
+        body.push({
+          ...base,
+          key: key('more'),
+          gutter: ' '.repeat(DETAIL_INDENT),
+          text: `… ${all.length - shown.length}줄 더 · Ctrl+O로 전체 보기`,
+          tone: 'detail',
+        });
+      }
+      return [...head, ...body];
+    }
     case 'error':
       return wrap(line.text, columns - GUTTER).map((text, n) => ({
         ...base,
         key: key(n),
         gutter: ' '.repeat(GUTTER),
         text,
-        tone: line.kind,
+        tone: 'error' as const,
       }));
     case 'info':
       return wrap(line.text, columns).map((text, n) => ({

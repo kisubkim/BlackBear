@@ -4,6 +4,8 @@
 import { parseArgs } from 'node:util';
 import { isLogLevel } from '@blackbear/telemetry';
 import type { LogLevel } from '@blackbear/telemetry';
+import { APPROVAL_MODES, isApprovalMode } from '@blackbear/policy';
+import type { ApprovalMode } from '@blackbear/policy';
 
 export interface GlobalOptions {
   /** Path to the user config file (overrides BLACKBEAR_CONFIG and the default). */
@@ -13,6 +15,8 @@ export interface GlobalOptions {
   model?: string;
   baseUrl?: string;
   logLevel?: LogLevel;
+  /** Approval mode to start in (still limited by the admin policy). */
+  approval?: ApprovalMode;
   json: boolean;
   /** Session ID (or unique prefix) to resume. */
   resume?: string;
@@ -49,6 +53,7 @@ const OPTIONS = {
   model: { type: 'string', short: 'm' },
   'base-url': { type: 'string' },
   'log-level': { type: 'string' },
+  approval: { type: 'string' },
   json: { type: 'boolean' },
   resume: { type: 'string', short: 'r' },
   continue: { type: 'boolean' },
@@ -95,6 +100,14 @@ export function parseCli(argv: readonly string[]): ParseResult {
     if (!isLogLevel(level))
       return fail(`--log-level 값이 올바르지 않습니다: ${level} (debug|info|warn|error|silent)`);
     options.logLevel = level;
+  }
+
+  if (values.approval !== undefined) {
+    const mode = values.approval;
+    if (!isApprovalMode(mode)) {
+      return fail(`--approval 값이 올바르지 않습니다: ${mode} (${APPROVAL_MODES.join('|')})`);
+    }
+    options.approval = mode;
   }
 
   const ok = (command: Command): ParseResult => ({ ok: true, command, options });

@@ -3,6 +3,8 @@
 
 import { stricterRule } from './approval.js';
 import type { ApprovalRule, ApprovalRules } from './approval.js';
+import { APPROVAL_MODES } from './approval-mode.js';
+import type { ApprovalMode } from './approval-mode.js';
 import { BUILTIN_SENSITIVE_PATTERNS, filePatternIssue } from './files.js';
 import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
@@ -62,6 +64,8 @@ export interface ModelProfile {
   /** Tools this model may use; always a subset of `tools.allowed`. */
   tools: readonly string[];
   maxIterations: number;
+  /** Most permissive approval mode this model may run in. */
+  maxApprovalMode: ApprovalMode;
 }
 
 export interface EffectivePolicy {
@@ -81,6 +85,8 @@ export interface EffectivePolicy {
   files: { deny: readonly string[]; builtinCount: number };
   /** Approval rule per tool category (see approval.ts). */
   approval: ApprovalRules;
+  /** Approval modes the admin lets users pick; always contains "manual". */
+  approvalModes: readonly ApprovalMode[];
   agent: { maxIterations: number };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
   notes: readonly PolicyNote[];
@@ -180,7 +186,8 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       tools: { allowed: [] },
       execution: LOCKED_EXECUTION,
       files: filePolicy([], user.config.restrictions.deniedFiles, notes),
-      approval: { read: 'deny' },
+      approval: { read: 'deny', write: 'deny' },
+      approvalModes: ['manual'],
       agent: { maxIterations: Math.min(user.config.agent.maxIterations, DEFAULT_MAX_ITERATIONS) },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       notes,
@@ -257,6 +264,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       maxMode: input.maxMode,
       tools: sortedUnique(requested.filter((t) => tools.includes(t))),
       maxIterations: Math.min(input.maxIterations ?? maxIterations, maxIterations),
+      maxApprovalMode: input.maxApprovalMode ?? 'auto',
     };
   }
   const explicit = Object.keys(profiles).filter((k) => k !== '*');
@@ -287,7 +295,16 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
         user.config.restrictions.approval.read,
         notes,
       ),
+      write: approvalRule(
+        'write',
+        policy.tools.approval.write,
+        user.config.restrictions.approval.write,
+        notes,
+      ),
     },
+    approvalModes: APPROVAL_MODES.filter(
+      (m) => m === 'manual' || policy.tools.approvalModes.includes(m),
+    ),
     agent: { maxIterations },
     session: sessionPolicy(
       user.config,
@@ -309,7 +326,12 @@ export function isModelAllowed(model: string, policy: EffectivePolicy): boolean 
 
 /** Profile used when no model profile applies (e.g. the offline mock provider): no tools, Ask only. */
 export function fallbackProfile(policy: EffectivePolicy): ModelProfile {
-  return { maxMode: 'ask', tools: [], maxIterations: policy.agent.maxIterations };
+  return {
+    maxMode: 'ask',
+    tools: [],
+    maxIterations: policy.agent.maxIterations,
+    maxApprovalMode: 'manual',
+  };
 }
 
 /**

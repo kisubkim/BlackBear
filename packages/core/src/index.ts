@@ -6,3 +6,4 @@ export * from './context/conversation.js';
 export * from './context/context-manager.js';
 export * from './context/tokens.js';
 export * from './agent.js';
+export * from './modes.js';

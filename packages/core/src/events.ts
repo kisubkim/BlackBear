@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import type { ErrorCode } from '@blackbear/shared';
-import type { ToolDenyReason } from '@blackbear/policy';
+import type { ApprovalOutcome, ChangePreview, ToolDenyReason } from '@blackbear/policy';
 
 /** Why a tool call did not run: a permission check, an unknown name, or the approval step. */
 export type ToolDeniedReason =
@@ -46,6 +46,16 @@ export type AgentEvent =
       callId: string;
       toolName: string;
       reason: ToolDeniedReason;
+    }
+  | {
+      type: 'file_changed';
+      opId: string;
+      callId: string;
+      toolName: string;
+      /** The change as written (display only; never logged). */
+      preview: ChangePreview;
+      /** Who let it through: the user, a session approval, or the approval mode ("auto"). */
+      by: Extract<ApprovalOutcome, { allowed: true }>['by'];
     }
   | {
       type: 'context_trimmed';

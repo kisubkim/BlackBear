@@ -154,10 +154,12 @@ v1 호환: v1 파일은 v2로 변환합니다. 모델 목록이 없으면 `"*"` 
 구현(Phase 3, `packages/policy/src/approval.ts`, 연결은 `core`의 `Agent`)
 
 - 순서: 내장 잠금·관리자 허용 목록·모델 프로필·모드 검사(`evaluateToolPermission`) → 승인 규칙(`ApprovalEngine`) → 실행 → 결과 비밀값 가리기.
-- 규칙은 범주별 `allow | ask | deny`. 현재 범주는 `read`뿐이고 기본 `allow`(관리자 `tools.approval.read`), 사용자 `restrictions.approval.read`는 더 엄격하게만. 규칙이 없는 범주는 `ask`.
+- 규칙은 범주별 `allow | ask | deny`. 현재 범주는 `read`(기본 `allow`)와 `write`(기본 `ask`, Phase 4). 관리자 `tools.approval.*`가 상한이고 사용자 `restrictions.approval.*`는 더 엄격하게만. 규칙이 없는 범주는 `ask`.
+- 진행 방식(Phase 4, [ADR 0005](ADR/0005-phase4-write-tools.md) §8): `manual`/`auto-edit`/`auto`. 규칙 `allow`는 "진행 방식이 그 범주를 자동으로 진행할 때만 묻지 않음"이고 `ask`는 진행 방식과 관계없이 묻습니다. 고를 수 있는 방식은 관리자 `tools.approvalModes`(기본 `["manual"]`)와 모델 프로필 `maxApprovalMode`로 제한. `execute`는 어떤 방식에서도 자동 진행 불가.
 - `ApprovalPort`: TUI(입력창 위 선택 목록, 1/2/3·클릭·Esc), 비대화형(`ask` 명령: 항상 거부), 테스트 대역.
-- 승인 범위: 이번 1회 / 이 세션 동안 같은 도구. `/new`에서 초기화. 턴 취소 시 대기 중 승인은 거부로 끝남.
-- 감사: `approval.requested`, `approval.resolved`(도구·범주·결정·주체·범위), 인자·경로 없음.
+- 승인 범위: 이번 1회 / 이 세션 동안 같은 도구(쓰기는 같은 파일). `/new`에서 초기화. 턴 취소 시 대기 중 승인은 거부로 끝남.
+- 쓰기는 먼저 준비(`prepare`: 검사·새 내용·diff·해시)해 승인 질문에 **실제로 쓸 diff**를 보여 주고, 승인 후 쓰기 직전에 해시를 다시 비교합니다. 화면에 그리는 diff의 제어 문자는 `�`로 바꿔 이스케이프 시퀀스로 diff를 숨길 수 없게 합니다.
+- 감사: `approval.requested`, `approval.resolved`(도구·범주·결정·주체 `policy|auto|session|user`·범위), `file.write_requested`·`file.written`·`file.write_rejected`·`file.undone`(경로 대신 경로 SHA-256 앞 12자, 줄 수). 인자·경로·내용 없음.
 
 목표 설계(쓰기·실행 도구 단계에서 확장)
 
@@ -227,7 +229,7 @@ interface EnforcementAdapter {
 
 ## 8. 감사
 
-- 이벤트 타입은 판별 유니언으로 고정(현재: `policy.loaded`, `policy.invalid`, `policy.override_ignored`, `endpoint.allowed`, `endpoint.denied`, `endpoint.redirect_blocked`, `model.denied`, `tool.allowed`, `tool.denied`, `approval.requested`, `approval.resolved`, `file.sensitive_blocked`(일치한 패턴만, 경로 없음), `tool.secret_masked`(개수), `secret.missing`). 추가 예정: `sandbox.unavailable`, `policy.signature_invalid`.
+- 이벤트 타입은 판별 유니언으로 고정(현재: `policy.loaded`, `policy.invalid`, `policy.override_ignored`, `endpoint.allowed`, `endpoint.denied`, `endpoint.redirect_blocked`, `model.denied`, `tool.allowed`, `tool.denied`, `approval.requested`, `approval.resolved`, `file.sensitive_blocked`(일치한 패턴만, 경로 없음), `tool.secret_masked`(개수), `file.write_requested`, `file.written`, `file.write_rejected`, `file.undone`(경로 해시·줄 수), `secret.missing`). 추가 예정: `sandbox.unavailable`, `policy.signature_invalid`.
 - 필드는 식별자·개수만. 인자·내용 금지.
 - 무결성: 현재 없음(로컬 사용자가 수정 가능). 향후 해시 체인 + 수집기 전송.
 

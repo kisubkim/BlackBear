@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
 import { isAgentMode, userHomeDir } from '@blackbear/policy';
@@ -9,7 +10,7 @@ import type { ApprovalPort } from '@blackbear/policy';
 import { SessionStore } from '@blackbear/session';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
-import { ToolRegistry, builtinTools } from '@blackbear/tools';
+import { ChangeJournal, ToolRegistry, builtinTools } from '@blackbear/tools';
 import type { ProviderSetup, Runtime } from './runtime.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
@@ -26,6 +27,44 @@ export function sessionDbPath(runtime: Runtime): string {
   return join(sessionDir(runtime), 'sessions.db');
 }
 
+/** Originals of files Blackbear changed, one folder per run (ADR 0005 §4). */
+export function backupRoot(runtime: Runtime): string {
+  return join(sessionDir(runtime), 'backups');
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Deletes backup folders older than the retention period; returns how many were removed. */
+export function purgeBackups(root: string, retentionDays: number, now = Date.now()): number {
+  let removed = 0;
+  let names: string[];
+  try {
+    names = readdirSync(root);
+  } catch {
+    return 0;
+  }
+  for (const name of names) {
+    const path = join(root, name);
+    try {
+      if (now - statSync(path).mtimeMs > retentionDays * DAY_MS) {
+        rmSync(path, { recursive: true, force: true });
+        removed++;
+      }
+    } catch {
+      // A folder that vanished or cannot be read is left for the next run.
+    }
+  }
+  return removed;
+}
+
+/** Folder name for this run's backups: sortable by time, unique per process. */
+function runFolderName(): string {
+  const now = new Date();
+  const two = (n: number): string => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}${two(now.getSeconds())}`;
+  return `${stamp}-${randomBytes(3).toString('hex')}`;
+}
+
 /**
  * Opens the session store if the effective policy allows persistence, and
  * applies the retention period. Returns null when persistence is off.
@@ -38,6 +77,8 @@ export async function openSessionStore(runtime: Runtime): Promise<SessionStore |
   const store = await SessionStore.open({ path: sessionDbPath(runtime), cwd: runtime.io.cwd });
   const purged = store.purgeOlderThan(runtime.policy.session.retentionDays);
   if (purged > 0) runtime.logger.info('session.purged', { data: { count: purged } });
+  const backups = purgeBackups(backupRoot(runtime), runtime.policy.session.retentionDays);
+  if (backups > 0) runtime.logger.info('session.backups_purged', { data: { count: backups } });
   return store;
 }
 
@@ -130,7 +171,15 @@ export async function createSession(
     provider: setup.provider,
     model,
     mode: config.agent.mode,
+    approvalMode: config.agent.approvalMode,
     tools: new ToolRegistry(builtinTools()),
+    // Backups follow the session storage rules: on disk only when sessions are kept.
+    changes: new ChangeJournal({
+      backupDir:
+        !options.ephemeral && policy.session.persistence
+          ? join(backupRoot(runtime), runFolderName())
+          : undefined,
+    }),
     policy,
     ...(options.approvals ? { approvals: options.approvals } : {}),
     events,

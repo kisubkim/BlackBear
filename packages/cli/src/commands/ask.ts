@@ -62,6 +62,11 @@ export async function ask(
       `[도구] ${e.toolName} ${e.ok ? '완료' : '실패'} (${e.summary}${failure}${masked})\n`,
     );
   });
+  events.on('file_changed', (e) =>
+    io.stderr.write(
+      `[파일] ${e.preview.path} ${e.preview.created ? '생성' : '수정'} (+${e.preview.added} -${e.preview.removed})${e.by === 'auto' ? ' · 자동 적용' : ''}\n`,
+    ),
+  );
   events.on('tool_denied', (e) =>
     io.stderr.write(`[도구] ${e.toolName} 거부: ${deniedText(e.reason)}\n`),
   );

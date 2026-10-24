@@ -19,9 +19,12 @@
         "search_text",
         "git_status",
         "git_diff",
-        "git_log"
+        "git_log",
+        "edit_file",
+        "create_file"
       ],
-      "maxIterations": 8
+      "maxIterations": 8,
+      "maxApprovalMode": "auto-edit"
     }
   },
   "tools": {
@@ -33,11 +36,14 @@
       "search_text",
       "git_status",
       "git_diff",
-      "git_log"
+      "git_log",
+      "edit_file",
+      "create_file"
     ],
     "shell": "disabled",
     "untrusted": "disabled",
-    "approval": { "read": "allow" }
+    "approval": { "read": "allow", "write": "ask" },
+    "approvalModes": ["manual"]
   },
   "files": {
     "deny": ["**/*.sqlite"]

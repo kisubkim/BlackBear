@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { render } from 'ink-testing-library';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
@@ -11,6 +14,7 @@ import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
 import { AlertCenter, App, ManualKeySource, PromptApprovals, textWidth } from '@blackbear/tui';
 import type { ActiveTurn, ModelPort, SessionPort } from '@blackbear/tui';
+import type { ApprovalMode } from '@blackbear/policy';
 import { policyFrom } from '../../policy/test/helpers.js';
 
 const ESC = '\x1b';
@@ -67,6 +71,8 @@ function setup(
     /** Require approval for read tools and answer through the TUI. */
     askRead?: boolean;
     workspace?: string;
+    /** Enable the write tools in this folder, with the given admin write rule and modes. */
+    writes?: { root: string; rule?: 'allow' | 'ask'; modes?: ApprovalMode[] };
   } = {},
 ) {
   const events = new EventDispatcher();
@@ -83,17 +89,26 @@ function setup(
     policy: policyFrom({
       schemaVersion: 2,
       tools: {
-        allowed: ['current_time', 'list_dir'],
-        ...(options.askRead ? { approval: { read: 'ask' } } : {}),
+        allowed: [
+          'current_time',
+          'list_dir',
+          ...(options.writes ? ['read_file', 'edit_file', 'create_file'] : []),
+        ],
+        approval: {
+          ...(options.askRead ? { read: 'ask' } : {}),
+          ...(options.writes?.rule ? { write: options.writes.rule } : {}),
+        },
+        ...(options.writes?.modes ? { approvalModes: options.writes.modes } : {}),
       },
       modelProfiles: { 'mock-echo': { maxMode: 'code' }, other: {} },
     }),
+    ...(options.writes ? { mode: 'code' as const } : {}),
     approvals,
     events,
     maxIterations: 4,
     turnTimeoutMs: 5_000,
     maxContextChars: 10_000,
-    workspaceRoot: process.cwd(),
+    workspaceRoot: options.writes?.root ?? process.cwd(),
   });
   const active: ActiveTurn = { controller: null };
   const keys = new ManualKeySource();
@@ -314,14 +329,19 @@ describe('TUI', () => {
     app.unmount();
   });
 
-  it('reports modes that are not available yet', async () => {
+  it('reports modes and approval modes that are not available', async () => {
     const { app, keys, agent, screen } = setup();
-    keys.send('/mode code');
+    keys.send('/mode debug');
     keys.send(ENTER);
     await waitFor(() => screen().includes('아직 사용할 수 없습니다'));
     expect(agent.mode).toBe('ask');
-    keys.send(`${ESC}[Z`); // Shift+Tab
-    await waitFor(() => screen().includes('사용 가능한 모드'));
+    keys.send('/mode code');
+    keys.send(ENTER);
+    await waitFor(() => agent.mode === 'code');
+    // Shift+Tab cycles approval modes; without an admin policy only manual exists.
+    keys.send(`${ESC}[Z`);
+    await waitFor(() => screen().includes('진행 방식: 수동 (관리자 정책이'));
+    expect(agent.approvalMode).toBe('manual');
     app.unmount();
   });
 
@@ -497,7 +517,7 @@ describe('TUI', () => {
   it('shows mode and model in the status line, without session details', () => {
     const { app } = setup();
     const status = frame(app).split('\n').at(-2) ?? '';
-    expect(status).toContain('Ask · mock-echo 기본 · 새 대화');
+    expect(status).toContain('Ask · 수동 · mock-echo 기본 · 새 대화');
     expect(status).not.toContain('세션');
     app.unmount();
   });
@@ -683,7 +703,7 @@ describe('TUI', () => {
   it('shows folder, conversation title and reasoning level in the status line', async () => {
     const { app, keys, agent } = setup({ workspace: 'D:\\work\\demo-project' });
     let status = frame(app).split('\n').at(-2) ?? '';
-    expect(status).toBe('Ask · mock-echo 기본 · D:\\work\\demo-project · 새 대화');
+    expect(status).toBe('Ask · 수동 · mock-echo 기본 · D:\\work\\demo-project · 새 대화');
     keys.send('첫 질문은 이것');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('입력하신 내용: 첫 질문은 이것'));
@@ -854,6 +874,128 @@ describe('TUI', () => {
     await waitFor(() => screen().includes('지울 내용'));
     keys.send('\x03');
     await waitFor(() => !frame(app).includes('지울 내용'));
+    app.unmount();
+  });
+});
+
+describe('TUI: file changes (Phase 4)', () => {
+  function project(content = 'const port = 8080;\n'): string {
+    const root = mkdtempSync(join(tmpdir(), 'blackbear-tui-write-'));
+    writeFileSync(join(root, 'app.ts'), content);
+    return root;
+  }
+  const editPort = {
+    toolCalls: [
+      { name: 'edit_file', arguments: { path: 'app.ts', old_string: '8080', new_string: '9090' } },
+    ],
+  };
+
+  it('asks with a colored diff, applies on "1" and can undo it', async () => {
+    const root = project();
+    const { app, keys, screen } = setup({ writes: { root }, script: [editPort, { text: '끝' }] });
+    keys.send('포트 바꿔');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('? 파일 수정 승인: app.ts (+1 -1)'));
+    const rows = frame(app).split('\n');
+    const heading = rows.findIndex((r) => r.includes('? 파일 수정 승인'));
+    expect(rows.slice(heading + 1, heading + 7).map((r) => r.trimEnd())).toEqual([
+      '  @@ -1,1 +1,1 @@',
+      '  -const port = 8080;',
+      '  +const port = 9090;',
+      '› 1. 이번 변경 적용',
+      '  2. 이 세션 동안 app.ts 쓰기 허용',
+      '  3. 거부 (Esc)',
+    ]);
+    // The rows are colored: red for removed, green for added.
+    expect(app.lastFrame()).toContain(`${ESC}[31m-const port = 8080;`);
+    expect(app.lastFrame()).toContain(`${ESC}[32m+const port = 9090;`);
+    expect(readFileSync(join(root, 'app.ts'), 'utf8')).toContain('8080');
+    keys.send('1');
+    await waitFor(() => screen().includes('✎ app.ts 수정 (+1 -1)'));
+    expect(readFileSync(join(root, 'app.ts'), 'utf8')).toBe('const port = 9090;\n');
+
+    keys.send('/changes');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('수정  app.ts  +1 -1  (되돌리기 가능)'));
+    keys.send('/undo');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('되돌렸습니다: app.ts'));
+    expect(readFileSync(join(root, 'app.ts'), 'utf8')).toBe('const port = 8080;\n');
+    app.unmount();
+  });
+
+  it('scrolls a long diff inside the question with PgDn', async () => {
+    const lines = Array.from({ length: 60 }, (_, i) => `line ${i}`).join('\n');
+    const root = project(`${lines}\n`);
+    const { app, keys } = setup({
+      writes: { root },
+      script: [
+        {
+          toolCalls: [
+            {
+              name: 'edit_file',
+              arguments: { path: 'app.ts', old_string: lines, new_string: lines.toUpperCase() },
+            },
+          ],
+        },
+        { text: '끝' },
+      ],
+    });
+    keys.send('대문자로');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('↕ 1-'));
+    const first = frame(app);
+    keys.send(`${ESC}[6~`); // PgDn
+    await waitFor(() => frame(app) !== first);
+    expect(frame(app)).not.toContain('↕ 1-');
+    expect(frame(app)).toContain('› 1. 이번 변경 적용');
+    keys.send(ESC);
+    app.unmount();
+  });
+
+  it('switches approval modes with Shift+Tab when the admin allows them', async () => {
+    const root = project();
+    const { app, keys, agent, screen } = setup({
+      writes: { root, rule: 'allow', modes: ['manual', 'auto-edit'] },
+      script: [editPort, { text: '끝' }],
+    });
+    expect(frame(app).split('\n').at(-2)).toContain('Code · 수동 ·');
+    keys.send(`${ESC}[Z`);
+    await waitFor(() => agent.approvalMode === 'auto-edit');
+    await waitFor(() => (frame(app).split('\n').at(-2) ?? '').includes('Code · 편집 자동 ·'));
+    // auto-edit: applied without a question, and the transcript says so.
+    keys.send('포트 바꿔');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('✎ app.ts 수정 (+1 -1) · 자동 적용'));
+    expect(screen()).not.toContain('? 파일 수정 승인');
+    expect(readFileSync(join(root, 'app.ts'), 'utf8')).toContain('9090');
+    // Back to manual (only two modes allowed).
+    keys.send(`${ESC}[Z`);
+    await waitFor(() => agent.approvalMode === 'manual');
+    app.unmount();
+  });
+
+  it('makes control characters in a diff visible instead of sending them to the terminal', async () => {
+    const root = project();
+    const { app, keys } = setup({
+      writes: { root },
+      script: [
+        {
+          toolCalls: [
+            {
+              name: 'create_file',
+              arguments: { path: 'evil.txt', content: `visible${ESC}[2Khidden\n` },
+            },
+          ],
+        },
+        { text: '끝' },
+      ],
+    });
+    keys.send('파일 만들어');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('? 파일 만들기 승인: evil.txt'));
+    expect(frame(app)).toContain('+visible�[2Khidden');
+    keys.send(ESC);
     app.unmount();
   });
 });

@@ -109,8 +109,8 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 | --------- | ----------------------------------------- |
 | Ask       | read                                      |
 | Plan      | read                                      |
-| Architect | read, write(docs 경로, 승인)              |
-| Code      | read, write(승인), git-read               |
+| Architect | read, write(승인·진행 방식에 따름)        |
+| Code      | read, write(승인·진행 방식에 따름)        |
 | Debug     | Code + execute(승인, OS 격리 어댑터 필수) |
 
 ## 5. 대화·컨텍스트 관리
@@ -224,8 +224,8 @@ Phase 1.5와 Phase 2에서 대부분을 맞췄고, 남은 차이는 다음과 �
 | 입력 편집기               | **자체 여러 줄 편집기**(Phase 2)                                                                       | -                                                       | 완료                  |
 | 세션                      | **SQLite 저장·복원·보존 기간**(Phase 2), 평문 저장                                                     | 파일 암호화(DPAPI/libsecret)                            | P2                    |
 | 컨텍스트                  | **토큰 예산 + 사용량 보정**(Phase 2)                                                                   | 오래된 교환 요약 압축                                   | Phase 3 이후          |
-| 에이전트 모드             | Ask만 사용 가능                                                                                        | Plan·Architect·Code(Phase 4), Debug(Phase 5)            | Phase 4·5             |
-| 승인 엔진                 | **allow/deny/ask + `ApprovalPort`**(Phase 3), 범위는 1회·세션 내 같은 도구                             | 인자 패턴별 승인, diff·명령 미리보기                    | Phase 4·5             |
+| 에이전트 모드             | **Ask·Plan·Architect·Code**(Phase 4). Architect와 Code는 도구 범위가 같고 역할 지시만 다름(ADR 0005 D) | Debug(Phase 5)                                          | Phase 5               |
+| 승인 엔진                 | **allow/deny/ask + `ApprovalPort` + 진행 방식 + diff 미리보기**(Phase 3·4), 세션 승인은 도구 또는 파일 | 명령 미리보기, 커밋 승인(4b)                            | Phase 4b·5            |
 | 읽기 도구                 | **민감 파일 거부 + 결과 비밀값 가리기**(Phase 3)                                                       | -                                                       | 완료                  |
 | 네트워크 집행             | 앱 수준 검사만                                                                                         | OS 어댑터 + 수준 표시                                   | Phase 5               |
 | 관측                      | 자체 Logger(JSON Lines), 로그 보존 기간 없음                                                           | OTel 브리지, 로그 보존 기간·회전                        | Phase 6               |

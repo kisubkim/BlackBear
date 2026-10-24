@@ -64,10 +64,14 @@ export interface ApprovalChoice {
 
 export function approvalChoices(request: ApprovalRequest): ApprovalChoice[] {
   return [
-    { key: '1', label: '이번만 허용', answer: { approved: true, scope: 'once' } },
+    {
+      key: '1',
+      label: request.preview ? '이번 변경 적용' : '이번만 허용',
+      answer: { approved: true, scope: 'once' },
+    },
     {
       key: '2',
-      label: `이 세션 동안 ${request.tool} 허용`,
+      label: `이 세션 동안 ${request.grantLabel ?? request.tool} 허용`,
       answer: { approved: true, scope: 'session' },
     },
     { key: '3', label: '거부 (Esc)', answer: { approved: false } },

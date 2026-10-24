@@ -5,9 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useCursor, useStdout } from 'ink';
 import {
   APPROVAL_DENY_TEXT,
+  APPROVAL_MODE_DESCRIPTION,
+  APPROVAL_MODE_LABEL,
   MODE_LABEL,
   TOOL_REASON_TEXT,
-  availableModes,
 } from '@blackbear/policy';
 import type { Agent, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
@@ -19,6 +20,8 @@ import type { Alert } from './alerts.js';
 import { approvalChoices } from './approvals.js';
 import type { PendingApproval, PromptApprovals } from './approvals.js';
 import { bannerRows } from './banner.js';
+import { diffRows, sanitizeForScreen } from './diff-view.js';
+import type { DiffTone } from './diff-view.js';
 import type { BannerInfo } from './banner.js';
 import { builtinCommands } from './builtin-commands.js';
 import type { AppContext, ModelChoice, ModelPort, SessionPort } from './builtin-commands.js';
@@ -257,6 +260,15 @@ function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
           {truncateToWidth(row.gutter + row.text, max) || ' '}
         </Text>
       );
+    case 'added':
+    case 'removed':
+    case 'hunk':
+      return (
+        <Text wrap="truncate">
+          {row.gutter}
+          <Text {...DIFF_STYLE[row.tone]}>{row.text || ' '}</Text>
+        </Text>
+      );
     case 'error':
       return (
         <Text wrap="truncate" color="red">
@@ -310,25 +322,84 @@ function PopupView({ popup, columns }: { popup: SlashPopup; columns: number }) {
   );
 }
 
-/** Rows of the approval question: a heading and one row per choice. */
+const DIFF_STYLE: Record<DiffTone, { color?: string; dimColor?: boolean }> = {
+  added: { color: 'green' },
+  removed: { color: 'red' },
+  hunk: { color: 'cyan', dimColor: true },
+  context: { dimColor: true },
+};
+
+/** Rows of the approval question without a diff: a heading and one row per choice. */
 const APPROVAL_ROWS = 4;
+/** Fewest diff rows shown, even on a short screen. */
+const APPROVAL_MIN_DIFF_ROWS = 3;
+
+export interface ApprovalLayout {
+  /** Diff rows visible at once. */
+  diffShown: number;
+  /** Diff rows in total. */
+  diffTotal: number;
+  /** A row saying which part of a long diff is shown. */
+  scrollRow: boolean;
+  /** Rows of the whole question. */
+  total: number;
+  /** Row of the first choice, counted from the heading. */
+  choicesTop: number;
+}
+
+/** How a question with a change preview fits into `maxRows` (the conversation area). */
+export function approvalLayout(pending: PendingApproval, maxRows: number): ApprovalLayout {
+  const diffTotal = pending.request.preview?.lines.length ?? 0;
+  if (diffTotal === 0) {
+    return { diffShown: 0, diffTotal, scrollRow: false, total: APPROVAL_ROWS, choicesTop: 1 };
+  }
+  const room = Math.max(APPROVAL_MIN_DIFF_ROWS, maxRows - APPROVAL_ROWS);
+  const scrollRow = diffTotal > room;
+  const diffShown = scrollRow ? Math.max(APPROVAL_MIN_DIFF_ROWS, room - 1) : diffTotal;
+  const extra = diffShown + (scrollRow ? 1 : 0);
+  return { diffShown, diffTotal, scrollRow, total: APPROVAL_ROWS + extra, choicesTop: 1 + extra };
+}
 
 function ApprovalView({
   pending,
   selected,
   columns,
+  layout,
+  offset,
 }: {
   pending: PendingApproval;
   selected: number;
   columns: number;
+  layout: ApprovalLayout;
+  offset: number;
 }) {
   const max = Math.max(1, columns - 1);
-  const { tool, summary } = pending.request;
+  const { tool, summary, preview } = pending.request;
+  const heading = preview
+    ? `? 파일 ${preview.created ? '만들기' : '수정'} 승인: ${sanitizeForScreen(preview.path)} (+${preview.added} -${preview.removed})`
+    : `? 도구 실행 승인: ${tool}${summary ? ` · ${summary}` : ''}`;
+  const rows = preview
+    ? diffRows(preview.lines.slice(offset, offset + layout.diffShown), max - 2)
+    : [];
   return (
     <Box flexDirection="column">
       <Text color="yellow" bold wrap="truncate">
-        {truncateToWidth(`? 도구 실행 승인: ${tool}${summary ? ` · ${summary}` : ''}`, max)}
+        {truncateToWidth(heading, max)}
       </Text>
+      {rows.map((row, i) => (
+        <Text key={`diff-${offset + i}`} wrap="truncate">
+          {'  '}
+          <Text {...DIFF_STYLE[row.tone]}>{row.text || ' '}</Text>
+        </Text>
+      ))}
+      {layout.scrollRow ? (
+        <Text dimColor wrap="truncate">
+          {truncateToWidth(
+            `  ↕ ${offset + 1}-${offset + layout.diffShown} / ${layout.diffTotal}줄 · 휠·PgUp/PgDn 스크롤`,
+            max,
+          )}
+        </Text>
+      ) : null}
       {approvalChoices(pending.request).map((choice, i) => (
         <Text
           key={choice.key}
@@ -481,6 +552,10 @@ interface ScreenMap {
   statusRow: number;
   /** First column of the alert indicator, or -1 when it is not shown. */
   alertsX: number;
+  /** Approval question: rows from its heading to the first choice, and the diff scroll range. */
+  approvalChoicesTop: number;
+  approvalPage: number;
+  approvalMaxOffset: number;
 }
 
 export function App(props: AppProps) {
@@ -537,10 +612,15 @@ export function App(props: AppProps) {
     popup: null,
     statusRow: -1,
     alertsX: -1,
+    approvalChoicesTop: 1,
+    approvalPage: 1,
+    approvalMaxOffset: 0,
   });
-  // Approval question waiting for an answer, and the highlighted choice.
+  // Approval question waiting for an answer, the highlighted choice and the diff scroll.
   const [approval, setApproval] = useState<PendingApproval | null>(null);
   const [approvalSelected, setApprovalSelected] = useState(0);
+  const [approvalOffset, setApprovalOffset] = useState(0);
+  const approvalOffsetRef = useRef(0);
   const approvalRef = useRef<{ pending: PendingApproval | null; selected: number }>({
     pending: null,
     selected: 0,
@@ -550,9 +630,9 @@ export function App(props: AppProps) {
   // Transcript line of each running tool call, updated when its result arrives.
   const toolLines = useRef(new Map<string, { id: number; label: string }>());
 
-  const push = useCallback((kind: LineKind, text: string) => {
+  const push = useCallback((kind: LineKind, text: string, detail?: string) => {
     const id = nextId.current++;
-    setLines((prev) => [...prev, { id, kind, text }]);
+    setLines((prev) => [...prev, { id, kind, text, ...(detail === undefined ? {} : { detail }) }]);
     return id;
   }, []);
 
@@ -572,8 +652,10 @@ export function App(props: AppProps) {
     if (!port) return undefined;
     return port.subscribe((pending) => {
       approvalRef.current = { pending, selected: 0 };
+      approvalOffsetRef.current = 0;
       setApproval(pending);
       setApprovalSelected(0);
+      setApprovalOffset(0);
       if (pending) {
         setActivity((a) =>
           a.phase === 'idle' ? a : { phase: 'approval', verb: a.verb, tool: pending.request.tool },
@@ -694,6 +776,16 @@ export function App(props: AppProps) {
         if (line) updateLine(line.id, text, e.ok ? e.detail : undefined);
         else push('tool', text);
         toolLines.current.delete(e.callId);
+      }),
+      events.on('file_changed', (e) => {
+        const { preview } = e;
+        const what = preview.created ? '만듦' : '수정';
+        const by = e.by === 'auto' ? ' · 자동 적용' : e.by === 'session' ? ' · 세션 승인' : '';
+        push(
+          'diff',
+          `✎ ${sanitizeForScreen(preview.path)} ${what} (+${preview.added} -${preview.removed})${by} · /undo 로 되돌리기`,
+          preview.lines.join('\n'),
+        );
       }),
       events.on('tool_denied', (e) => {
         setActivity((a) => (a.phase === 'idle' ? a : { phase: 'thinking', verb: a.verb }));
@@ -876,16 +968,29 @@ export function App(props: AppProps) {
     active.controller?.abort();
   }, [active, edit, setQueued]);
 
-  const cycleMode = useCallback(() => {
-    const modes = availableModes(agent.profile);
+  /** Shift+Tab: the next approval mode the policy allows (roles change with /mode). */
+  const cycleApprovalMode = useCallback(() => {
+    const modes = agent.approvalModes;
     if (modes.length <= 1) {
-      push('info', `사용 가능한 모드: ${MODE_LABEL[agent.mode]} (다른 모드는 이후 단계에서 제공)`);
+      push(
+        'info',
+        `진행 방식: ${APPROVAL_MODE_LABEL[agent.approvalMode]} (관리자 정책이 다른 방식을 허용하지 않습니다 · 역할 모드는 /mode)`,
+      );
       return;
     }
-    const nextMode = modes[(modes.indexOf(agent.mode) + 1) % modes.length] ?? 'ask';
-    push('info', `모드: ${MODE_LABEL[agent.setMode(nextMode)]}`);
+    const next = modes[(modes.indexOf(agent.approvalMode) + 1) % modes.length] ?? 'manual';
+    const now = agent.setApprovalMode(next);
+    push('info', `진행 방식: ${APPROVAL_MODE_LABEL[now]} - ${APPROVAL_MODE_DESCRIPTION[now]}`);
     refresh();
   }, [agent, push, refresh]);
+
+  /** Scrolls the diff of the open approval question. */
+  const scrollApproval = useCallback((delta: number) => {
+    const max = screenRef.current.approvalMaxOffset;
+    const next = Math.min(max, Math.max(0, approvalOffsetRef.current + delta));
+    approvalOffsetRef.current = next;
+    setApprovalOffset(next);
+  }, []);
 
   /** The popup for the current editor text, or null when hidden. */
   const currentPopup = useCallback((): SlashPopup | null => {
@@ -977,6 +1082,12 @@ export function App(props: AppProps) {
   /** Mouse: wheel scrolls the conversation, a click on a popup item runs it. */
   const handleMouse = useCallback(
     (key: Extract<Key, { type: 'mouse' }>) => {
+      // While a change waits for approval, the wheel scrolls its diff.
+      const withDiff = approvalRef.current.pending?.request.preview !== undefined;
+      if (withDiff && (key.action === 'wheel-up' || key.action === 'wheel-down')) {
+        scrollApproval(key.action === 'wheel-up' ? -WHEEL_ROWS : WHEEL_ROWS);
+        return;
+      }
       if (key.action === 'wheel-up') {
         scrollBy(-WHEEL_ROWS);
         return;
@@ -994,8 +1105,8 @@ export function App(props: AppProps) {
       }
       const pending = approvalRef.current.pending;
       if (pending) {
-        // Row 0 is the heading; the choices follow.
-        const index = key.y - 1 - screenRef.current.popupTop - 1;
+        // The heading (and the diff) come first; the choices follow.
+        const index = key.y - 1 - screenRef.current.popupTop - screenRef.current.approvalChoicesTop;
         const choice = approvalChoices(pending.request)[index];
         if (choice) pending.answer(choice.answer);
         return;
@@ -1014,13 +1125,18 @@ export function App(props: AppProps) {
         row += height;
       }
     },
-    [activate, scrollBy, select, showAlerts],
+    [activate, scrollApproval, scrollBy, select, showAlerts],
   );
 
   const handleKey = useCallback(
     (key: Key) => {
       if (key.type === 'mouse') {
         handleMouse(key);
+        return;
+      }
+      if (key.type === 'page' && approvalRef.current.pending?.request.preview) {
+        const page = Math.max(1, screenRef.current.approvalPage - 1);
+        scrollApproval(key.direction === 'up' ? -page : page);
         return;
       }
       if (key.type === 'page') {
@@ -1078,7 +1194,7 @@ export function App(props: AppProps) {
         case 'tab':
           return;
         case 'shift-tab':
-          cycleMode();
+          cycleApprovalMode();
           return;
         case 'escape':
           if (busyRef.current) cancel();
@@ -1151,12 +1267,13 @@ export function App(props: AppProps) {
     [
       cancel,
       currentPopup,
-      cycleMode,
+      cycleApprovalMode,
       edit,
       exit,
       handleApprovalKey,
       handleMouse,
       handlePopupKey,
+      scrollApproval,
       scrollBy,
       submit,
       showAlerts,
@@ -1221,11 +1338,6 @@ export function App(props: AppProps) {
   const activityLabel = labelFits ? activityParts.label : activityFull;
   const activityDetail = labelFits ? activityFull.slice(activityParts.label.length) : '';
   const shimmering = activity.phase !== 'idle' && activity.phase !== 'approval' && labelFits;
-  const popupRows = approval
-    ? APPROVAL_ROWS
-    : alertsOpen
-      ? alertRowCount(alerts)
-      : popupRowCount(popup);
   const inputRows = editorRows(editor, columns);
   // Fixed rows below the conversation: queue, activity line, separator, input, status
   // line and the guidance row (unless it goes to the footer in the screen's last row).
@@ -1254,6 +1366,16 @@ export function App(props: AppProps) {
       view = shorter;
     }
   }
+  const approvalShape = approval ? approvalLayout(approval, viewHeight) : null;
+  const popupRows = approvalShape
+    ? approvalShape.total
+    : alertsOpen
+      ? alertRowCount(alerts)
+      : popupRowCount(popup);
+  const approvalMaxOffset = approvalShape
+    ? Math.max(0, approvalShape.diffTotal - approvalShape.diffShown)
+    : 0;
+  const shownApprovalOffset = Math.min(approvalOffset, approvalMaxOffset);
   const shownHeight = Math.max(0, viewHeight - popupRows);
   const shownRows = view.rows.slice(0, shownHeight);
   const blankRows = Math.max(0, shownHeight - shownRows.length);
@@ -1264,6 +1386,8 @@ export function App(props: AppProps) {
 
   // ---- Status line: mode · model level · folder · conversation title, alerts on the right ----
   const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
+  const approvalMode = agent.approvalMode;
+  const approvalName = APPROVAL_MODE_LABEL[approvalMode];
   const modelText = truncateToWidth(agent.model, Math.max(8, Math.floor(columns / 3)));
   const levelText = agent.reasoningEffort ?? '기본';
   const firstQuestion = agent.conversation.messages.find((m) => m.role === 'user')?.content ?? '';
@@ -1275,7 +1399,7 @@ export function App(props: AppProps) {
         ? `알림 ${alerts.total}`
         : '';
   const sep = ' · ';
-  const leftFixed = textWidth(`${modeName}${sep}${modelText} ${levelText}`);
+  const leftFixed = textWidth(`${modeName}${sep}${approvalName}${sep}${modelText} ${levelText}`);
   const right = alertText === '' ? 0 : textWidth(alertText) + 2;
   let room = columns - 1 - leftFixed - right;
   let cwdText = '';
@@ -1304,6 +1428,9 @@ export function App(props: AppProps) {
     popup,
     statusRow,
     alertsX,
+    approvalChoicesTop: approvalShape?.choicesTop ?? 1,
+    approvalPage: approvalShape?.diffShown ?? 1,
+    approvalMaxOffset,
   };
 
   // Put the real terminal cursor where the editor cursor is, so the IME
@@ -1316,8 +1443,11 @@ export function App(props: AppProps) {
   // ---- Guidance row under the status line ----
   let hint = KEY_HINTS;
   let hintTone: 'dim' | 'scroll' = 'dim';
-  if (approval) hint = '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부';
-  else if (alertsOpen) hint = 'Esc·Enter·F2: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
+  if (approval) {
+    hint = approval.request.preview
+      ? '↑↓ 선택 · Enter 확인 · 1/2/3 · 휠·PgUp/PgDn diff 스크롤 · Esc 거부'
+      : '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부';
+  } else if (alertsOpen) hint = 'Esc·Enter·F2: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
   else if (popup) {
     hint = `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`;
   } else if (view.below > 0) {
@@ -1343,8 +1473,14 @@ export function App(props: AppProps) {
       ))}
       {blankRows > 0 ? <Box height={blankRows} /> : null}
       {/* Lists open upward over the conversation; the activity line, separator and input stay put. */}
-      {approval ? (
-        <ApprovalView pending={approval} selected={approvalSelected} columns={columns} />
+      {approval && approvalShape ? (
+        <ApprovalView
+          pending={approval}
+          selected={approvalSelected}
+          columns={columns}
+          layout={approvalShape}
+          offset={shownApprovalOffset}
+        />
       ) : null}
       {!approval && alertsOpen ? <AlertsView alerts={alerts} columns={columns} /> : null}
       {popup ? <PopupView popup={popup} columns={columns} /> : null}
@@ -1375,6 +1511,15 @@ export function App(props: AppProps) {
       <Text wrap="truncate">
         <Text color="magenta" bold>
           {modeName}
+        </Text>
+        <Text dimColor>{sep}</Text>
+        {/* Automatic modes stand out: changes are applied without a question. */}
+        <Text
+          {...(approvalMode === 'manual'
+            ? { dimColor: true }
+            : { color: approvalMode === 'auto' ? 'red' : 'yellow', bold: true })}
+        >
+          {approvalName}
         </Text>
         <Text dimColor>{sep}</Text>
         <Text color="cyan">{modelText}</Text>

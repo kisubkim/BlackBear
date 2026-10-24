@@ -16,13 +16,17 @@ import {
   HARD_MAX_ITERATIONS,
   NON_INTERACTIVE_APPROVALS,
   SensitivePathMatcher,
+  auditPathHash,
+  effectiveApprovalMode,
   effectiveMode,
   fallbackProfile,
   modelProfileFor,
   recordAudit,
+  selectableApprovalModes,
 } from '@blackbear/policy';
 import type {
   AgentMode,
+  ApprovalMode,
   ApprovalPort,
   EffectivePolicy,
   ModelProfile,
@@ -32,14 +36,20 @@ import { ContextManager, estimateToolSpecTokens } from './context/context-manage
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type { LlmProvider, ReasoningEffort, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
-import type { ToolRegistry } from '@blackbear/tools';
+import { ChangeJournal } from '@blackbear/tools';
+import type { ChangeRecord, PreparedCall, ToolContext, ToolRegistry } from '@blackbear/tools';
+import { MODE_INSTRUCTIONS } from './modes.js';
 
 export interface AgentOptions {
   provider: LlmProvider;
   model: string;
   /** Requested mode; lowered to what the model profile and build allow. */
   mode?: AgentMode;
+  /** Requested approval mode; lowered to what the admin policy and model profile allow. */
+  approvalMode?: ApprovalMode;
   tools: ToolRegistry;
+  /** File changes of the session (backups, undo); defaults to one kept in memory. */
+  changes?: ChangeJournal;
   policy: EffectivePolicy;
   /** Where approval questions go; defaults to refusing them (non-interactive). */
   approvals?: ApprovalPort;
@@ -89,6 +99,8 @@ export class Agent {
   readonly context: ContextManager;
   private currentModel: string;
   private requestedMode: AgentMode;
+  private requestedApprovalMode: ApprovalMode;
+  private readonly journal: ChangeJournal;
   private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
   private readonly files: SensitivePathMatcher;
@@ -100,6 +112,8 @@ export class Agent {
     this.logger = options.logger ?? Logger.silent();
     this.currentModel = options.model;
     this.requestedMode = options.mode ?? 'ask';
+    this.requestedApprovalMode = options.approvalMode ?? 'manual';
+    this.journal = options.changes ?? new ChangeJournal();
     this.effort = options.reasoningEffort;
     this.approvals = new ApprovalEngine(
       options.policy.approval,
@@ -136,6 +150,42 @@ export class Agent {
   setMode(mode: AgentMode): AgentMode {
     this.requestedMode = mode;
     return this.mode;
+  }
+
+  /** Approval modes the user may pick under the admin policy and the model profile. */
+  get approvalModes(): ApprovalMode[] {
+    return selectableApprovalModes(this.options.policy.approvalModes, this.profile.maxApprovalMode);
+  }
+
+  /** Approval mode actually in effect (the requested one, lowered if necessary). */
+  get approvalMode(): ApprovalMode {
+    return effectiveApprovalMode(
+      this.requestedApprovalMode,
+      this.options.policy.approvalModes,
+      this.profile.maxApprovalMode,
+    );
+  }
+
+  /** Requests an approval mode and returns the mode that is actually in effect. */
+  setApprovalMode(mode: ApprovalMode): ApprovalMode {
+    this.requestedApprovalMode = mode;
+    return this.approvalMode;
+  }
+
+  /** File changes made in this session. */
+  get changes(): ChangeJournal {
+    return this.journal;
+  }
+
+  /** Reverts the latest file change (`/undo`); throws BB_UNDO_REFUSED when it cannot. */
+  async undoLastChange(): Promise<ChangeRecord> {
+    const record = await this.journal.undoLast();
+    recordAudit(this.logger, {
+      type: 'file.undone',
+      pathHash: auditPathHash(record.relative),
+      deleted: record.created,
+    });
+    return record;
   }
 
   /** Reasoning effort sent with each request; undefined = server default. */
@@ -182,10 +232,17 @@ export class Agent {
     let iterations = 0;
     let text = '';
 
+    this.conversation.setRole(MODE_INSTRUCTIONS[scope.mode]);
     events.emit({ type: 'turn_start', opId });
     this.logger.info('agent.turn_start', {
       opId,
-      data: { provider: provider.id, model, mode: scope.mode, toolCount: toolSpecs.length },
+      data: {
+        provider: provider.id,
+        model,
+        mode: scope.mode,
+        approvalMode: this.approvalMode,
+        toolCount: toolSpecs.length,
+      },
     });
     this.conversation.append({ role: 'user', content: input });
 
@@ -388,61 +445,14 @@ export class Agent {
       return `오류 [${ErrorCode.ToolArgsInvalid}]: 인자가 올바른 JSON이 아닙니다.`;
     }
 
-    // Approval: by policy rule, an earlier "for this session" answer, or the user.
-    const asks = this.approvals.rule(tool.category) === 'ask';
-    if (asks) {
-      recordAudit(
-        this.logger,
-        { type: 'approval.requested', tool: call.name, callId: call.id, category: tool.category },
-        opId,
-      );
-    }
-    const outcome = await this.approvals.authorize(
-      { tool: call.name, category: tool.category, summary },
+    const ctx: ToolContext = {
       signal,
-    );
-    if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
-    if (asks || !outcome.allowed) {
-      recordAudit(
-        this.logger,
-        {
-          type: 'approval.resolved',
-          tool: call.name,
-          callId: call.id,
-          approved: outcome.allowed,
-          by: outcome.by,
-          ...(outcome.allowed && outcome.scope ? { scope: outcome.scope } : {}),
-        },
-        opId,
-      );
-    }
-    if (!outcome.allowed) {
-      return deny(
-        `approval_${outcome.by}`,
-        `오류 [${ErrorCode.ApprovalDenied}]: ${APPROVAL_DENY_TEXT[outcome.by]}. 이 도구를 다시 요청하지 말고 사용자에게 설명하세요.`,
-      );
-    }
-    recordAudit(this.logger, { type: 'tool.allowed', tool: call.name, callId: call.id }, opId);
-
-    try {
-      const output = await tool.execute(args, {
-        signal,
-        workspaceRoot: this.options.workspaceRoot,
-        files: this.files,
-        opId,
-      });
-      // Tool results go to the model; secret-looking values are replaced first.
-      const masked = maskSecrets(output);
-      if (masked.count > 0) {
-        recordAudit(
-          this.logger,
-          { type: 'tool.secret_masked', tool: call.name, callId: call.id, count: masked.count },
-          opId,
-        );
-      }
-      result(true, `${masked.text.length}자`, preview(masked.text), masked.count);
-      return masked.text;
-    } catch (err) {
+      workspaceRoot: this.options.workspaceRoot,
+      files: this.files,
+      opId,
+      changes: this.journal,
+    };
+    const failed = (err: unknown): string => {
       if (signal.aborted) throw err;
       const error = toBlackbearError(err, ErrorCode.ToolFailed);
       if (error.code === ErrorCode.PolicyFileDenied) {
@@ -466,7 +476,147 @@ export class Agent {
       }
       result(false, error.code, error.message);
       return `오류 [${error.code}]: ${error.message}`;
+    };
+
+    // Tools with a visible effect are prepared first, so the approval shows the actual change.
+    let prepared: PreparedCall | undefined;
+    if (tool.prepare) {
+      try {
+        prepared = await tool.prepare(args, ctx);
+      } catch (err) {
+        return failed(err);
+      }
     }
+    const change = prepared?.preview;
+    const pathHash = change ? auditPathHash(change.path) : '';
+    if (change) {
+      recordAudit(
+        this.logger,
+        {
+          type: 'file.write_requested',
+          tool: call.name,
+          callId: call.id,
+          pathHash,
+          created: change.created,
+          added: change.added,
+          removed: change.removed,
+        },
+        opId,
+      );
+    }
+
+    // Approval: the admin rule is the ceiling, the approval mode decides whether "allow" asks.
+    const approvalMode = this.approvalMode;
+    const asks = this.approvals.decide(tool.category, approvalMode) === 'ask';
+    if (asks) {
+      recordAudit(
+        this.logger,
+        { type: 'approval.requested', tool: call.name, callId: call.id, category: tool.category },
+        opId,
+      );
+    }
+    const outcome = await this.approvals.authorize(
+      {
+        tool: call.name,
+        category: tool.category,
+        summary,
+        ...(prepared?.grantKey === undefined ? {} : { grantKey: prepared.grantKey }),
+        ...(prepared?.grantLabel === undefined ? {} : { grantLabel: prepared.grantLabel }),
+        ...(change ? { preview: change } : {}),
+      },
+      signal,
+      approvalMode,
+    );
+    if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
+    if (asks || !outcome.allowed) {
+      recordAudit(
+        this.logger,
+        {
+          type: 'approval.resolved',
+          tool: call.name,
+          callId: call.id,
+          approved: outcome.allowed,
+          by: outcome.by,
+          ...(outcome.allowed && outcome.scope ? { scope: outcome.scope } : {}),
+        },
+        opId,
+      );
+    }
+    if (!outcome.allowed) {
+      if (change) {
+        recordAudit(
+          this.logger,
+          {
+            type: 'file.write_rejected',
+            tool: call.name,
+            callId: call.id,
+            pathHash,
+            reason: 'approval',
+          },
+          opId,
+        );
+      }
+      return deny(
+        `approval_${outcome.by}`,
+        `오류 [${ErrorCode.ApprovalDenied}]: ${APPROVAL_DENY_TEXT[outcome.by]}. 이 도구를 다시 요청하지 말고 사용자에게 설명하세요.`,
+      );
+    }
+    recordAudit(this.logger, { type: 'tool.allowed', tool: call.name, callId: call.id }, opId);
+
+    let output: string;
+    try {
+      output = prepared ? await prepared.run() : await tool.execute(args, ctx);
+    } catch (err) {
+      if (change && !signal.aborted) {
+        const code = toBlackbearError(err).code;
+        recordAudit(
+          this.logger,
+          {
+            type: 'file.write_rejected',
+            tool: call.name,
+            callId: call.id,
+            pathHash,
+            reason: code === ErrorCode.FileConflict ? 'conflict' : 'failed',
+          },
+          opId,
+        );
+      }
+      return failed(err);
+    }
+    if (change) {
+      recordAudit(
+        this.logger,
+        {
+          type: 'file.written',
+          tool: call.name,
+          callId: call.id,
+          pathHash,
+          added: change.added,
+          removed: change.removed,
+          by: outcome.by,
+        },
+        opId,
+      );
+      events.emit({
+        type: 'file_changed',
+        opId,
+        callId: call.id,
+        toolName: call.name,
+        preview: change,
+        by: outcome.by,
+      });
+    }
+    // Tool results go to the model; secret-looking values are replaced first.
+    const masked = maskSecrets(output);
+    if (masked.count > 0) {
+      recordAudit(
+        this.logger,
+        { type: 'tool.secret_masked', tool: call.name, callId: call.id, count: masked.count },
+        opId,
+      );
+    }
+    result(true, `${masked.text.length}자`, preview(masked.text), masked.count);
+    return masked.text;
   }
 }
 

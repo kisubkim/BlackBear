@@ -54,7 +54,9 @@ function applyOverrides(config: UserConfig, options: GlobalOptions): UserConfig 
   }
   const logging = { ...config.logging };
   if (options.logLevel !== undefined) logging.level = options.logLevel;
-  return { ...config, provider, logging };
+  const agent = { ...config.agent };
+  if (options.approval !== undefined) agent.approvalMode = options.approval;
+  return { ...config, provider, logging, agent };
 }
 
 function logFilePath(config: UserConfig, io: Io): string {

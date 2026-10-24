@@ -144,6 +144,8 @@ describe('model security profiles', () => {
       tools: ['current_time'],
       // Global limit = min(admin 10, user default 8).
       maxIterations: 8,
+      // No ceiling of its own: only the admin's approvalModes limit it.
+      maxApprovalMode: 'auto',
     });
     expect(kinds(p)).toEqual(['profile_tool_not_allowed']);
   });
@@ -164,17 +166,23 @@ describe('model security profiles', () => {
 });
 
 describe('agent modes', () => {
-  const code: ModelProfile = { maxMode: 'code', tools: [], maxIterations: 5 };
-  const ask: ModelProfile = { maxMode: 'ask', tools: [], maxIterations: 5 };
+  const base = { tools: [], maxIterations: 5, maxApprovalMode: 'auto' } as const;
+  const code: ModelProfile = { ...base, maxMode: 'code' };
+  const ask: ModelProfile = { ...base, maxMode: 'ask' };
+  const plan: ModelProfile = { ...base, maxMode: 'plan' };
 
   it('offers only implemented modes up to the profile ceiling', () => {
-    // Phase 2 implements Ask only; Plan/Code arrive with their safeguards later.
-    expect(availableModes(code)).toEqual(['ask']);
+    // Phase 4 adds Plan, Architect and Code; Debug waits for OS isolation (Phase 5).
+    expect(availableModes(code)).toEqual(['ask', 'plan', 'architect', 'code']);
+    expect(availableModes(plan)).toEqual(['ask', 'plan']);
     expect(availableModes(ask)).toEqual(['ask']);
+    expect(availableModes({ ...base, maxMode: 'debug' })).not.toContain('debug');
   });
 
   it('lowers a requested mode to an available one', () => {
-    expect(effectiveMode('code', code)).toBe('ask');
+    expect(effectiveMode('code', code)).toBe('code');
+    expect(effectiveMode('code', plan)).toBe('plan');
+    expect(effectiveMode('debug', code)).toBe('code');
     expect(effectiveMode('debug', ask)).toBe('ask');
   });
 });
@@ -271,7 +279,7 @@ describe('schemas', () => {
       false,
     );
     expect(
-      parseAdminPolicy({ schemaVersion: 2, tools: { approval: { write: 'allow' } } }).success,
+      parseAdminPolicy({ schemaVersion: 2, tools: { approval: { execute: 'allow' } } }).success,
     ).toBe(false);
     expect(parseAdminPolicy({ schemaVersion: 3 }).success).toBe(false);
     expect(parseAdminPolicy({}).success).toBe(false);

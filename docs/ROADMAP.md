@@ -11,7 +11,7 @@
 | 1.5  | 정합화·컴플라이언스 기반   | 완료(2026-10-23, `phase-1.5` 브랜치)             |
 | 2    | 대화 경험·세션             | 구현 완료(2026-10-23), 수동 점검표 일부 남음     |
 | 3    | 읽기 도구·승인 엔진        | 구현 완료(2026-10-24, `phase-3` 브랜치)          |
-| 4    | 쓰기 도구·diff 승인·모드   | 설계 채택(ADR 0005), 구현 예정                   |
+| 4    | 쓰기 도구·diff 승인·모드   | 구현 완료(2026-10-24, `phase-4` 브랜치), 4b 남음 |
 | 5    | 실행 도구·OS 집행 어댑터   | 예정(결정 필요 항목 있음)                        |
 | 6    | 관측성(OpenTelemetry)·진단 | 예정                                             |
 | 7    | 기업 정책                  | 예정                                             |
@@ -93,11 +93,24 @@
 
 ## Phase 4 - 쓰기 도구·diff 승인·모드
 
-- 파일 생성·편집(패치 적용), diff 미리보기 승인, 되돌리기 정보
-- 모드 Plan / Architect / Code
-- Git 쓰기(commit)는 승인 필요, push는 이 단계에서 제공하지 않음
+설계: [ADR 0005](ADR/0005-phase4-write-tools.md)
+
+- 파일 생성·편집(`create_file`, 찾아 바꾸기 `edit_file`), diff 미리보기 승인, 백업과 `/undo`·`/changes`
+- 역할 모드 Plan / Architect / Code(Architect도 모든 경로 쓰기 가능, 역할 지시만 다름)
+- 진행 방식 축: 수동 / 편집 자동 / 자동. 관리자 `tools.approvalModes`·`tools.approval.write`, 프로필 `maxApprovalMode`가 상한
+- Phase 4b: `git_commit`(isomorphic-git, 훅 실행 없음, 승인 필요). push는 제공하지 않음
 
 완료 기준: 승인 없이 파일 변경 0건 테스트, 동시 편집 충돌 감지(파일 해시 비교), 모드별 도구 상한 테스트.
+
+| 기준               | 상태 | 테스트                                                                                                                                      |
+| ------------------ | ---- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| 승인 없이 변경 0건 | 충족 | `packages/core/test/agent-write.test.ts`(비대화형·거부·승인 대기 중 취소: 내용·mtime·백업 불변)                                             |
+| 충돌 감지          | 충족 | `packages/tools/test/write-tools.test.ts`(승인 대기 중 수정 → 쓰지 않음, 마지막 읽기 이후 수정 → 거부, `/undo` 대상을 사람이 고쳤으면 거부) |
+| 모드별 도구 상한   | 충족 | `agent-write.test.ts`(Ask·Plan에서 쓰기 도구 미제공·호출 거부, 프로필 상한), `policy.test.ts`                                               |
+| 진행 방식          | 충족 | `agent-write.test.ts`, `files-approval.test.ts`(관리자 `ask`·`approvalModes`·프로필 상한, auto-edit 자동 적용, 자동에서도 민감 파일 거부)   |
+| 보안 회귀          | 충족 | `write-tools.test.ts`(민감 파일·`.git`·`node_modules`·밖 경로·링크), `tui.test.tsx`(승인 화면의 실제 diff, 제어 문자 표시)                  |
+
+남은 일: 4b `git_commit`, 실제 vLLM에서 쓰기 도구 수동 점검(점검표 37~44).
 
 ## Phase 5 - 실행 도구·OS 집행 어댑터
 

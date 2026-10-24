@@ -7,8 +7,10 @@ import {
   BUILTIN_SENSITIVE_PATTERNS,
   NON_INTERACTIVE_APPROVALS,
   SensitivePathMatcher,
+  effectiveApprovalMode,
+  selectableApprovalModes,
 } from '@blackbear/policy';
-import type { ApprovalPort } from '@blackbear/policy';
+import type { ApprovalMode, ApprovalPort, ApprovalRule } from '@blackbear/policy';
 import { policyFrom } from './helpers.js';
 
 const ADMIN = {
@@ -146,5 +148,83 @@ describe('approval engine', () => {
   it('records a refusal by the user', async () => {
     const engine = new ApprovalEngine({ read: 'ask' }, port({ approved: false }));
     expect(await engine.authorize(request, signal)).toEqual({ allowed: false, by: 'user' });
+  });
+});
+
+describe('write approval and approval modes (ADR 0005 §8)', () => {
+  it('defaults to asking for writes and to the manual mode only', () => {
+    const p = policyFrom(ADMIN);
+    expect(p.approval.write).toBe('ask');
+    expect(p.approvalModes).toEqual(['manual']);
+    // Without an admin policy nothing may be written at all.
+    expect(policyFrom(null).approval.write).toBe('deny');
+    expect(policyFrom(null).approvalModes).toEqual(['manual']);
+  });
+
+  it('keeps manual available and drops nothing the admin listed', () => {
+    const p = policyFrom({ ...ADMIN, tools: { ...ADMIN.tools, approvalModes: ['auto'] } });
+    expect(p.approvalModes).toEqual(['manual', 'auto']);
+  });
+
+  it('lets the user tighten but not loosen the write rule', () => {
+    const open = { ...ADMIN, tools: { ...ADMIN.tools, approval: { write: 'allow' } } };
+    expect(policyFrom(open, { restrictions: { approval: { write: 'ask' } } }).approval.write).toBe(
+      'ask',
+    );
+    const loosened = policyFrom(ADMIN, { restrictions: { approval: { write: 'allow' } } });
+    expect(loosened.approval.write).toBe('ask');
+    expect(loosened.notes.some((n) => n.detail.startsWith('approval.write'))).toBe(true);
+  });
+
+  it('selects modes within the admin list and the model ceiling', () => {
+    expect(selectableApprovalModes(['manual', 'auto-edit', 'auto'], 'auto')).toEqual([
+      'manual',
+      'auto-edit',
+      'auto',
+    ]);
+    expect(selectableApprovalModes(['manual', 'auto-edit', 'auto'], 'manual')).toEqual(['manual']);
+    expect(selectableApprovalModes(['manual', 'auto'], 'auto')).toEqual(['manual', 'auto']);
+    expect(effectiveApprovalMode('auto', ['manual', 'auto-edit'], 'auto')).toBe('auto-edit');
+    expect(effectiveApprovalMode('auto-edit', ['manual', 'auto'], 'auto')).toBe('manual');
+  });
+
+  it.each<[ApprovalRule, ApprovalMode, ApprovalRule]>([
+    ['allow', 'manual', 'ask'],
+    ['allow', 'auto-edit', 'allow'],
+    ['allow', 'auto', 'allow'],
+    ['ask', 'auto', 'ask'],
+    ['deny', 'auto', 'deny'],
+  ])('write rule %s in %s mode → %s', (rule, mode, expected) => {
+    expect(
+      new ApprovalEngine({ write: rule }, NON_INTERACTIVE_APPROVALS).decide('write', mode),
+    ).toBe(expected);
+  });
+
+  it('never runs commands without asking, in any mode', () => {
+    const engine = new ApprovalEngine({ execute: 'allow' }, NON_INTERACTIVE_APPROVALS);
+    for (const mode of ['manual', 'auto-edit', 'auto'] as const) {
+      expect(engine.decide('execute', mode)).toBe('ask');
+    }
+  });
+
+  it('marks automatic approvals and keeps session grants per file', async () => {
+    const signal = new AbortController().signal;
+    const write = (path: string) => ({
+      tool: 'edit_file',
+      category: 'write' as const,
+      summary: path,
+      grantKey: `write:${path}`,
+    });
+    const auto = new ApprovalEngine({ write: 'allow' }, NON_INTERACTIVE_APPROVALS);
+    expect(await auto.authorize(write('a.ts'), signal, 'auto-edit')).toEqual({
+      allowed: true,
+      by: 'auto',
+    });
+    const request = vi.fn(() => Promise.resolve({ approved: true, scope: 'session' } as const));
+    const engine = new ApprovalEngine({ write: 'ask' }, { interactive: true, request });
+    await engine.authorize(write('a.ts'), signal);
+    expect(await engine.authorize(write('a.ts'), signal)).toEqual({ allowed: true, by: 'session' });
+    await engine.authorize(write('b.ts'), signal);
+    expect(request).toHaveBeenCalledTimes(2);
   });
 });

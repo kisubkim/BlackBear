@@ -8,7 +8,7 @@ import type { EffectivePolicy, ModelProfile } from './policy.js';
 export type ToolTrust = 'builtin' | 'untrusted';
 
 /** Capabilities a tool declares. `shell.exec` is never grantable until OS enforcement exists. */
-export type ToolCapability = 'time.read' | 'fs.read' | 'git.read' | 'shell.exec';
+export type ToolCapability = 'time.read' | 'fs.read' | 'fs.write' | 'git.read' | 'shell.exec';
 
 export interface ToolPermissionSubject {
   name: string;

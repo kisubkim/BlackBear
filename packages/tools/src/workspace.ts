@@ -1,12 +1,12 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { readFile, readdir, realpath } from 'node:fs/promises';
-import { isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import ignorePackage from 'ignore';
 import type { Ignore } from 'ignore';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
-import type { SensitivePathMatcher } from '@blackbear/policy';
+import { SensitivePathMatcher } from '@blackbear/policy';
 
 /**
  * Path handling shared by the file tools. Every path a tool touches is
@@ -75,6 +75,93 @@ export async function resolveInWorkspace(
   const target = files.match(slash(rel));
   if (target) throw new SensitiveFileError(target);
   return { absolute: real, relative: slash(rel) };
+}
+
+/**
+ * Paths no tool may write, on top of the sensitive-file list (a built-in lock:
+ * no policy can lift it). Matched like sensitive patterns: any depth, any case.
+ */
+export const WRITE_LOCKED_PATTERNS: readonly string[] = ['.git/**', 'node_modules/**'];
+const writeLocked = new SensitivePathMatcher(WRITE_LOCKED_PATTERNS);
+
+export interface WriteTarget extends ResolvedPath {
+  /** False when the file does not exist yet (its parent folders may not either). */
+  exists: boolean;
+}
+
+function lockedError(): BlackbearError {
+  return new BlackbearError(
+    ErrorCode.ToolFailed,
+    '이 경로에는 쓸 수 없습니다(.git, node_modules 아래는 보호됨).',
+  );
+}
+
+function checkWritable(rel: string, files: SensitivePathMatcher): void {
+  const sensitive = files.match(rel);
+  if (sensitive) throw new SensitiveFileError(sensitive);
+  if (writeLocked.match(rel)) throw lockedError();
+}
+
+/**
+ * Resolves a file to write inside the workspace. Same checks as reading
+ * (workspace boundary, sensitive files on the path as written and the real
+ * path) plus the write locks. Writing through a symbolic link is refused;
+ * for a new file, the nearest existing parent folder must resolve inside the
+ * workspace.
+ */
+export async function resolveForWrite(
+  workspaceRoot: string,
+  input: string,
+  files: SensitivePathMatcher,
+): Promise<WriteTarget> {
+  if (input.includes('\0') || input.trim() === '') {
+    throw argsError('경로에 사용할 수 없는 문자가 있습니다.');
+  }
+  const root = await realpath(workspaceRoot);
+  const lexical = resolve(workspaceRoot, input);
+  const lexicalRel = relative(resolve(workspaceRoot), lexical);
+  if (process.platform === 'win32' && lexical.slice(2).includes(':')) {
+    throw argsError('경로에 사용할 수 없는 문자가 있습니다.');
+  }
+  if (outside(lexicalRel) || lexicalRel === '') {
+    throw new BlackbearError(ErrorCode.ToolFailed, '작업 디렉터리 밖의 경로는 사용할 수 없습니다.');
+  }
+  checkWritable(slash(lexicalRel), files);
+
+  const info = await lstat(lexical).catch(() => null);
+  if (info?.isSymbolicLink()) {
+    throw new BlackbearError(ErrorCode.ToolFailed, '심볼릭 링크에는 쓸 수 없습니다.');
+  }
+  if (info && !info.isFile()) {
+    throw new BlackbearError(ErrorCode.ToolFailed, '일반 파일이 아닙니다.');
+  }
+
+  // Resolve the deepest folder that exists; whatever is missing below it is created later.
+  let existing = info ? lexical : dirname(lexical);
+  const missing: string[] = info ? [] : [basename(lexical)];
+  for (;;) {
+    const found = await realpath(existing).catch(() => null);
+    if (found !== null) {
+      existing = found;
+      break;
+    }
+    const parent = dirname(existing);
+    if (parent === existing) {
+      throw new BlackbearError(
+        ErrorCode.ToolFailed,
+        '작업 디렉터리 밖의 경로는 사용할 수 없습니다.',
+      );
+    }
+    missing.unshift(basename(existing));
+    existing = parent;
+  }
+  const absolute = join(existing, ...missing);
+  const rel = relative(root, absolute);
+  if (outside(rel) || rel === '') {
+    throw new BlackbearError(ErrorCode.ToolFailed, '작업 디렉터리 밖의 경로는 사용할 수 없습니다.');
+  }
+  checkWritable(slash(rel), files);
+  return { absolute, relative: slash(rel), exists: info !== null };
 }
 
 export function argsError(message: string): BlackbearError {

@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { LOG_LEVELS } from '@blackbear/telemetry';
 import { AGENT_MODES } from './modes.js';
 import { APPROVAL_RULES } from './approval.js';
+import { APPROVAL_MODES } from './approval-mode.js';
 
 /** Hard ceiling on agent iterations; no configuration can exceed it. */
 export const HARD_MAX_ITERATIONS = 50;
@@ -75,6 +76,8 @@ const modelProfile = z
     /** Subset of `tools.allowed`; omitted = all tools the policy allows. */
     tools: z.array(z.string().min(1)).optional(),
     maxIterations: iterations.optional(),
+    /** Most permissive approval mode for this model; omitted = only the admin list limits it. */
+    maxApprovalMode: z.enum(APPROVAL_MODES).optional(),
   })
   .strict();
 
@@ -83,7 +86,7 @@ export type ModelProfileInput = z.infer<typeof modelProfile>;
 /**
  * Admin policy v2. It contains only settings Blackbear enforces today; fields
  * for later phases (telemetry export, MCP, tool network allowlists, approval
- * rules for write/execute) are added when their enforcement lands, so the file never
+ * rules for execute) are added when their enforcement lands, so the file never
  * promises a protection that does not exist.
  *
  * `modelProfiles` is also the model allowlist: a model is usable only if it has
@@ -118,13 +121,19 @@ export const AdminPolicyV2Schema = z
         shell: z.literal('disabled').default('disabled'),
         untrusted: z.literal('disabled').default('disabled'),
         /**
-         * Approval per tool category. Only categories that have tools in this
-         * build are listed; write/execute arrive with their tools (Phase 4/5).
+         * Approval ceiling per tool category. Only categories that have tools
+         * in this build are listed; execute arrives with its tools (Phase 5).
+         * "allow" lets the user's approval mode skip the question; "ask" always asks.
          */
         approval: z
-          .object({ read: z.enum(APPROVAL_RULES).default('allow') })
+          .object({
+            read: z.enum(APPROVAL_RULES).default('allow'),
+            write: z.enum(APPROVAL_RULES).default('ask'),
+          })
           .strict()
           .default({}),
+        /** Approval modes users may pick (ADR 0005 §8); "manual" is always available. */
+        approvalModes: z.array(z.enum(APPROVAL_MODES)).default(['manual']),
       })
       .strict()
       .default({}),
@@ -221,6 +230,8 @@ export const UserConfigSchema = z
     agent: z
       .object({
         mode: z.enum(AGENT_MODES).default('ask'),
+        /** Approval mode a session starts in; lowered to what the policy allows. */
+        approvalMode: z.enum(APPROVAL_MODES).default('manual'),
         maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
         turnTimeoutMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
         maxContextChars: z.number().int().min(1_000).default(120_000),
@@ -272,7 +283,10 @@ export const UserConfigSchema = z
         deniedFiles: filePatterns,
         /** Stricter approval rules; a rule looser than the admin's is ignored. */
         approval: z
-          .object({ read: z.enum(APPROVAL_RULES).optional() })
+          .object({
+            read: z.enum(APPROVAL_RULES).optional(),
+            write: z.enum(APPROVAL_RULES).optional(),
+          })
           .strict()
           .default({}),
       })

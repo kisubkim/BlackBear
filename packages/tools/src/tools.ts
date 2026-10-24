@@ -3,6 +3,7 @@
 
 import { evaluateToolPermission } from '@blackbear/policy';
 import type {
+  ChangePreview,
   SensitivePathMatcher,
   EffectivePolicy,
   ToolCapability,
@@ -14,6 +15,8 @@ import type {
 import type { ToolSpec } from '@blackbear/providers';
 import { globFilesTool, listDirTool, readFileTool, searchTextTool } from './fs-tools.js';
 import { gitDiffTool, gitLogTool, gitStatusTool } from './git-tools.js';
+import { createFileTool, editFileTool } from './write-tools.js';
+import type { ChangeJournal } from './changes.js';
 
 export interface ToolContext {
   signal: AbortSignal;
@@ -22,6 +25,22 @@ export interface ToolContext {
   /** Sensitive-file patterns every file and Git tool must respect. */
   files: SensitivePathMatcher;
   opId: string;
+  /** File changes of this session (last reads, backups, undo); write tools require it. */
+  changes?: ChangeJournal;
+}
+
+/**
+ * A call checked and ready to run, for tools whose effect must be shown
+ * before approval (writes). Preparing never changes anything.
+ */
+export interface PreparedCall {
+  /** The change shown in the approval question and the transcript. */
+  preview?: ChangePreview;
+  /** What a "for this session" approval covers (default: the tool). */
+  grantKey?: string;
+  grantLabel?: string;
+  /** Carries out the call after approval; returns text for the model. */
+  run(): Promise<string>;
 }
 
 export interface Tool {
@@ -35,6 +54,12 @@ export interface Tool {
    * (e.g. the path). Display only: never logged.
    */
   summarize?(args: unknown): string;
+  /**
+   * Validates the call and works out its effect without carrying it out. When
+   * present, the agent asks for approval with the preview and then calls
+   * `run`; `execute` is then just prepare + run.
+   */
+  prepare?(args: unknown, ctx: ToolContext): Promise<PreparedCall>;
   /** Receives the parsed JSON arguments; must validate them itself. Returns text for the model. */
   execute(args: unknown, ctx: ToolContext): Promise<string>;
 }
@@ -100,7 +125,8 @@ export const currentTimeTool: Tool = {
 
 /**
  * Built-in tools. None of them executes commands or starts a process; each
- * still needs an admin allowlist entry before a model can use it.
+ * still needs an admin allowlist entry before a model can use it, and the
+ * write tools also need a mode that allows writing and an approval.
  */
 export function builtinTools(): Tool[] {
   return [
@@ -112,5 +138,7 @@ export function builtinTools(): Tool[] {
     gitStatusTool,
     gitDiffTool,
     gitLogTool,
+    editFileTool,
+    createFileTool,
   ];
 }

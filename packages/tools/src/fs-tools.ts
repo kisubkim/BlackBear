@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import picomatch from 'picomatch';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import type { Tool } from './tools.js';
+import { sha256 } from './changes.js';
 import { argsError, isBinary, resolveInWorkspace, walk } from './workspace.js';
 
 /**
@@ -21,15 +22,15 @@ const SEARCH_MAX_MATCHES = 100;
 const SEARCH_MAX_FILE_BYTES = 1024 * 1024;
 const SEARCH_LINE_MAX = 200;
 
-type Args = Record<string, unknown>;
+export type Args = Record<string, unknown>;
 
-function asArgs(args: unknown): Args {
+export function asArgs(args: unknown): Args {
   return typeof args === 'object' && args !== null ? (args as Args) : {};
 }
 
-function stringArg(args: Args, name: string, required: true): string;
-function stringArg(args: Args, name: string, required?: false): string | undefined;
-function stringArg(args: Args, name: string, required = false): string | undefined {
+export function stringArg(args: Args, name: string, required: true): string;
+export function stringArg(args: Args, name: string, required?: false): string | undefined;
+export function stringArg(args: Args, name: string, required = false): string | undefined {
   const value = args[name];
   if (value === undefined || value === null || value === '') {
     if (required) throw argsError(`${name} 인자가 필요합니다.`);
@@ -97,14 +98,21 @@ export const readFileTool: Tool = {
     const ranged = startLine !== undefined || endLine !== undefined;
     // A line range may lie beyond the first 64 KB, so ranged reads look at more of the file.
     const limit = ranged ? SEARCH_MAX_FILE_BYTES : READ_FILE_MAX_BYTES;
-    const handle = await open(target.absolute, 'r');
     let buffer: Buffer;
-    try {
-      buffer = Buffer.alloc(Math.min(info.size, limit));
-      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      buffer = buffer.subarray(0, bytesRead);
-    } finally {
-      await handle.close();
+    if (info.size <= SEARCH_MAX_FILE_BYTES) {
+      // Small enough to edit: hash the whole file so edit_file can tell if it changes later.
+      const whole = await readFile(target.absolute);
+      ctx.changes?.noteRead(target.absolute, sha256(whole));
+      buffer = whole.subarray(0, limit);
+    } else {
+      const handle = await open(target.absolute, 'r');
+      try {
+        buffer = Buffer.alloc(Math.min(info.size, limit));
+        const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+        buffer = buffer.subarray(0, bytesRead);
+      } finally {
+        await handle.close();
+      }
     }
     if (isBinary(buffer)) {
       throw new BlackbearError(ErrorCode.ToolFailed, '바이너리 파일은 읽을 수 없습니다.');

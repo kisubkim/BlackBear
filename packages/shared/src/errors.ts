@@ -43,6 +43,10 @@ export const ErrorCode = {
   ToolNotFound: 'BB_TOOL_NOT_FOUND',
   ToolArgsInvalid: 'BB_TOOL_ARGS_INVALID',
   ToolFailed: 'BB_TOOL_FAILED',
+  /** The file changed between the approval preview (or the last read) and the write. */
+  FileConflict: 'BB_FILE_CONFLICT',
+  /** /undo refused: nothing to undo, or the file was changed after Blackbear wrote it. */
+  UndoRefused: 'BB_UNDO_REFUSED',
 
   SessionStoreFailed: 'BB_SESSION_STORE_FAILED',
   SessionNotFound: 'BB_SESSION_NOT_FOUND',

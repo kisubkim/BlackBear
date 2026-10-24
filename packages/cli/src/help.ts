@@ -9,6 +9,7 @@ const GLOBAL = `전역 옵션:
   -r, --resume <ID>      저장된 세션 이어가기 (ID 앞 4자 이상)
       --continue         이 작업 폴더의 가장 최근 세션 이어가기
       --ephemeral        이번 대화를 저장하지 않음
+      --approval <방식>  진행 방식: manual(수동) | auto-edit(편집 자동) | auto(자동), 관리자 정책 범위 안에서만
       --log-level <lv>   로그 수준: debug | info | warn | error | silent
       --json             show/list 명령 결과를 JSON으로 출력
   -h, --help             도움말
@@ -51,9 +52,10 @@ API 키 값은 저장·표시하지 않으며, 키를 담은 환경 변수 이�
 
 관리자 정책과 사용자 설정을 우선순위대로 합친 최종 정책을 표시합니다.
 우선순위: 내장 잠금 > 관리자 정책 > 모델 프로필 > 에이전트 모드 > 사용자 설정(축소만 가능) > 기본 거부`,
-  ask: `blackbear ask "<질문>" [--mock] [-m <모델>] [--resume <ID> | --continue] [--ephemeral]
+  ask: `blackbear ask "<질문>" [--mock] [-m <모델>] [--resume <ID> | --continue] [--ephemeral] [--approval <방식>]
 
 대화형 TUI 없이 한 번 질문하고 응답을 스트리밍합니다. 도구 이벤트와 오류는 표준 오류로 출력합니다.
+승인할 사람이 없으므로 승인이 필요한 호출(수동 방식의 파일 쓰기 등)은 거부합니다.
 대화는 세션으로 저장되며(정책이 허용할 때), --resume/--continue로 이어갈 수 있습니다.
 Ctrl+C로 취소할 수 있습니다.`,
   sessions: `blackbear sessions list [--all] [--json]

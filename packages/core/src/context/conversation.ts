@@ -29,11 +29,19 @@ export interface ContextWindow {
  */
 export class Conversation {
   private readonly history: ChatMessage[] = [];
+  private role: string | undefined;
 
   constructor(private readonly systemPrompt?: string) {}
 
+  /** System prompt as sent: the base prompt followed by the current role instruction. */
   get system(): string | undefined {
-    return this.systemPrompt;
+    const parts = [this.systemPrompt, this.role].filter((p) => p !== undefined && p !== '');
+    return parts.length === 0 ? undefined : parts.join('\n\n');
+  }
+
+  /** Sets the role instruction of the current mode (appended to the system prompt). */
+  setRole(instruction: string | undefined): void {
+    this.role = instruction;
   }
 
   get messages(): readonly ChatMessage[] {
@@ -69,9 +77,8 @@ export class Conversation {
    * from their tool results; the latest user turn is always kept.
    */
   window(budget: number, measure: MessageMeasure = charSize): ContextWindow {
-    const system: ChatMessage[] = this.systemPrompt
-      ? [{ role: 'system', content: this.systemPrompt }]
-      : [];
+    const prompt = this.system;
+    const system: ChatMessage[] = prompt ? [{ role: 'system', content: prompt }] : [];
     const systemSize = system.reduce((sum, m) => sum + measure(m), 0);
     const available = budget - systemSize;
 

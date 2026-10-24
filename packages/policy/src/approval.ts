@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { proceedsAutomatically } from './approval-mode.js';
+import type { ApprovalMode } from './approval-mode.js';
 import type { ToolCategory } from './modes.js';
 
 /**
@@ -21,14 +23,36 @@ export function stricterRule(a: ApprovalRule, b: ApprovalRule): ApprovalRule {
 /** Rules per tool category. Categories without tools in this build are absent and default to "ask". */
 export type ApprovalRules = Readonly<Partial<Record<ToolCategory, ApprovalRule>>>;
 
+/**
+ * The change a write call would make, shown in the approval question so the
+ * person approves what will actually be written. Display only: never logged.
+ */
+export interface ChangePreview {
+  /** Workspace-relative path with "/" separators. */
+  path: string;
+  created: boolean;
+  added: number;
+  removed: number;
+  /** Unified-diff style rows: "@@ …", " context", "-removed", "+added". */
+  lines: readonly string[];
+}
+
 export interface ApprovalRequest {
   tool: string;
   category: ToolCategory;
   /** Short, display-only description of the call (e.g. a path). Never logged. */
   summary: string;
+  /**
+   * What a "for this session" answer covers; defaults to the tool name.
+   * Write tools use the file, so approving one file does not approve others.
+   */
+  grantKey?: string;
+  /** Description of the grant for the question ("이 세션 동안 … 허용"). */
+  grantLabel?: string;
+  preview?: ChangePreview;
 }
 
-/** "once" = this call only; "session" = this tool until the session ends. */
+/** "once" = this call only; "session" = the request's grant (tool or file) until the session ends. */
 export type ApprovalScope = 'once' | 'session';
 
 export type ApprovalAnswer = { approved: true; scope: ApprovalScope } | { approved: false };
@@ -45,8 +69,13 @@ export const NON_INTERACTIVE_APPROVALS: ApprovalPort = {
   request: () => Promise.resolve({ approved: false }),
 };
 
+/**
+ * Who let the call run: `policy` = the category runs without asking in every
+ * approval mode (read), `auto` = the approval mode made it automatic,
+ * `session` = an earlier "for this session" answer, `user` = asked just now.
+ */
 export type ApprovalOutcome =
-  | { allowed: true; by: 'policy' | 'session' | 'user'; scope?: ApprovalScope }
+  | { allowed: true; by: 'policy' | 'auto' | 'session' | 'user'; scope?: ApprovalScope }
   | { allowed: false; by: 'policy' | 'user' | 'non_interactive' };
 
 export const APPROVAL_DENY_TEXT: Record<
@@ -59,7 +88,7 @@ export const APPROVAL_DENY_TEXT: Record<
 };
 
 export class ApprovalEngine {
-  /** Tools approved for the rest of the session. */
+  /** Grants (tool names or files) approved for the rest of the session. */
   private readonly sessionGrants = new Set<string>();
 
   constructor(
@@ -67,19 +96,41 @@ export class ApprovalEngine {
     private readonly port: ApprovalPort,
   ) {}
 
+  /** The admin rule (after user narrowing) for a category: the ceiling. */
   rule(category: ToolCategory): ApprovalRule {
     return this.rules[category] ?? 'ask';
   }
 
-  async authorize(request: ApprovalRequest, signal: AbortSignal): Promise<ApprovalOutcome> {
-    const rule = this.rule(request.category);
-    if (rule === 'deny') return { allowed: false, by: 'policy' };
-    if (rule === 'allow') return { allowed: true, by: 'policy' };
-    if (this.sessionGrants.has(request.tool)) return { allowed: true, by: 'session' };
+  /**
+   * What happens to a call of `category` in `mode`: the rule is the ceiling,
+   * and "allow" only skips the question when the approval mode proceeds
+   * automatically for that category. "ask" always asks.
+   */
+  decide(category: ToolCategory, mode: ApprovalMode): ApprovalRule {
+    const rule = this.rule(category);
+    if (rule !== 'allow') return rule;
+    return proceedsAutomatically(mode, category) ? 'allow' : 'ask';
+  }
+
+  async authorize(
+    request: ApprovalRequest,
+    signal: AbortSignal,
+    mode: ApprovalMode = 'manual',
+  ): Promise<ApprovalOutcome> {
+    const decision = this.decide(request.category, mode);
+    if (decision === 'deny') return { allowed: false, by: 'policy' };
+    if (decision === 'allow') {
+      return {
+        allowed: true,
+        by: proceedsAutomatically('manual', request.category) ? 'policy' : 'auto',
+      };
+    }
+    const key = request.grantKey ?? request.tool;
+    if (this.sessionGrants.has(key)) return { allowed: true, by: 'session' };
     if (!this.port.interactive) return { allowed: false, by: 'non_interactive' };
     const answer = await this.port.request(request, signal);
     if (!answer.approved) return { allowed: false, by: 'user' };
-    if (answer.scope === 'session') this.sessionGrants.add(request.tool);
+    if (answer.scope === 'session') this.sessionGrants.add(key);
     return { allowed: true, by: 'user', scope: answer.scope };
   }
 

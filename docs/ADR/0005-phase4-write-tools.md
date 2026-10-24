@@ -142,3 +142,10 @@ Phase 4에서 구현하는 범위
 4. TUI: diff 승인 화면, 상태줄 진행 방식, Shift+Tab·`/approval`, `/undo`, `/changes`, 역할 지시
 5. 테스트(위 표) → 문서
 6. (4b) `git_commit`
+
+## 구현 기록 (2026-10-24, 1~5 완료)
+
+- 정책: `approval-mode.ts`(진행 방식·결정 규칙), `ApprovalEngine.decide`, 스키마 `tools.approval.write`·`tools.approvalModes`·`maxApprovalMode`·`agent.approvalMode`·`restrictions.approval.write`.
+- 도구: `Tool.prepare`(실행 전 준비 → 승인 미리보기 → `run`), `write-tools.ts`, `changes.ts`(`ChangeJournal`: 마지막 읽기 해시, 충돌 재검사, 원자적 교체, 백업, 되돌리기), `diff.ts`, `workspace.ts`의 `resolveForWrite`(링크 거부, 가장 가까운 기존 상위 폴더의 실제 경로 검사, `node_modules` 잠금).
+- 백업 폴더 이름은 세션 ID가 아니라 실행 단위(`<날짜-시각>-<무작위>`): 세션 행은 첫 저장 때 늦게 만들어지고 `/new`·`/resume`으로 바뀌므로, 한 실행의 `/undo` 기록을 한 폴더에 둡니다. 보존 기간이 지나면 시작 시 삭제합니다.
+- 역할 지시는 `core/src/modes.ts`(`MODE_INSTRUCTIONS`)에 있고, 매 턴 시스템 프롬프트 뒤에 붙습니다. 무엇을 할 수 있는지는 이 문장이 아니라 모드의 도구 범주로 강제됩니다.
