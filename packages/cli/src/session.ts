@@ -142,6 +142,7 @@ export async function createSession(
     workspaceRoot: runtime.io.cwd,
     temperature: config.provider.temperature,
     maxTokens: config.provider.maxTokens,
+    reasoningEffort: config.provider.reasoningEffort,
   });
 
   const wantsResume = options.resume !== undefined || options.continueLatest === true;

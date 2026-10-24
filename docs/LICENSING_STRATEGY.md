@@ -52,6 +52,7 @@ Phase 3(2026-10-24) 후: 외부 244개 - 허용 231, 검토 완료 13(Zlib 검�
 | `ignore`                                          | 목록·검색에서 `.gitignore` 규칙 적용(isomorphic-git도 쓰는 같은 버전)                   | MIT                |
 | `ink`                                             | TUI 렌더러                                                                              | MIT                |
 | `isomorphic-git`                                  | 프로세스 실행 없이 Git 저장소 읽기(Phase 3, ADR 0004). 하위 의존성에 pako(MIT AND Zlib) | MIT                |
+| `marked`                                          | TUI 답변 Markdown 파싱(렌더링은 자체 구현). 의존성 없음                                 | MIT                |
 | `picomatch`                                       | 민감 파일 패턴·glob 도구 매칭                                                           | MIT                |
 | `react`                                           | Ink 컴포넌트 모델                                                                       | MIT                |
 | `node:sqlite` (Node 내장)                         | 세션 저장(Phase 2), 외부 의존성 아님                                                    | (Node.js 라이선스) |

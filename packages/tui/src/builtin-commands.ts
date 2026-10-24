@@ -10,7 +10,8 @@ import {
   isAgentMode,
   modeRank,
 } from '@blackbear/policy';
-import type { ChatMessage } from '@blackbear/providers';
+import { REASONING_EFFORTS } from '@blackbear/providers';
+import type { ChatMessage, ReasoningEffort } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { CommandRegistry } from './commands.js';
 import { padToWidth } from './width.js';
@@ -51,6 +52,10 @@ export interface AppContext {
   modelChoices: readonly ModelChoice[];
   /** Details shown by /status (server, limits, policy). */
   statusLines(): string[];
+  /** Switches answers between Markdown rendering and raw text; returns the new state. */
+  toggleMarkdown(): boolean;
+  /** Opens the alert list above the input. */
+  openAlerts(): void;
 }
 
 export const KEY_HELP = [
@@ -60,8 +65,13 @@ export const KEY_HELP = [
   '  Ctrl+A/E, Home/End  줄 처음/끝   Ctrl+←/→  단어 이동',
   '  Ctrl+U/K         줄 앞/뒤 지우기   Ctrl+W  단어 지우기',
   '  /                명령 목록(↑↓ 선택, Enter 실행, Tab 완성, Esc 닫기)   Shift+Tab  모드 전환',
+  '  ?                (입력창이 비었을 때) 이 도움말',
   '  응답 중 Enter     입력을 대기열에 넣고 응답이 끝나면 차례로 처리 (Esc: 취소하고 대기열을 입력창으로)',
   '  Esc              응답 취소 / 입력 지우기   Ctrl+C  응답 취소 → 입력 지우기 → 종료',
+  '  휠, PgUp/PgDn    대화 스크롤 (글자 복사는 Shift+드래그)',
+  '  Ctrl+O           도구 줄 아래에 도구가 돌려준 결과(파일 내용·검색 결과 등) 펼치기/접기',
+  '  승인 질문         1 이번만 허용 · 2 이 세션 동안 허용 · 3/Esc 거부 (클릭 가능)',
+  '  상태줄 오른쪽 알림 클릭 또는 /alerts 로 알림 목록 보기',
 ].join('\n');
 
 function formatTime(d: Date): string {
@@ -241,6 +251,67 @@ const resume: SlashCommand<AppContext> = {
   },
 };
 
+const LEVEL_TEXT: Record<ReasoningEffort | 'default', string> = {
+  default: '서버 기본값 (보내지 않음)',
+  low: '빠르게, 짧게 생각',
+  medium: '보통',
+  high: '깊게 생각 (느림)',
+};
+
+const level: SlashCommand<AppContext> = {
+  name: 'level',
+  args: '[low|medium|high|default]',
+  description: '추론 수준 보기 / 바꾸기 (지원하는 모델만 반영)',
+  complete: (prefix, ctx) =>
+    (['default', ...REASONING_EFFORTS] as const)
+      .filter((l) => l.startsWith(prefix))
+      .map((l) => ({
+        value: l,
+        label: l,
+        description:
+          (ctx.agent.reasoningEffort ?? 'default') === l
+            ? `${LEVEL_TEXT[l]} · 현재`
+            : LEVEL_TEXT[l],
+      })),
+  run: (args, ctx, io) => {
+    const value = args.toLowerCase();
+    if (value === '') {
+      io.print('info', `추론 수준: ${ctx.agent.reasoningEffort ?? 'default'}`);
+      return;
+    }
+    if (value === 'default') {
+      ctx.agent.setReasoningEffort(undefined);
+      io.print('info', `추론 수준: ${LEVEL_TEXT.default}`);
+      return;
+    }
+    const effort = REASONING_EFFORTS.find((e) => e === value);
+    if (!effort) {
+      io.print('error', `알 수 없는 수준입니다: ${args} (low, medium, high, default)`);
+      return;
+    }
+    ctx.agent.setReasoningEffort(effort);
+    io.print(
+      'info',
+      `추론 수준: ${effort} (${LEVEL_TEXT[effort]}). 이 설정을 지원하지 않는 모델은 무시하거나 오류를 낼 수 있습니다.`,
+    );
+  },
+};
+
+const raw: SlashCommand<AppContext> = {
+  name: 'raw',
+  description: '답변을 Markdown 원문으로 보기 / 다시 서식으로 보기',
+  run: (_args, ctx, io) => {
+    const on = ctx.toggleMarkdown();
+    io.print('info', on ? '답변을 서식(Markdown)으로 표시합니다.' : '답변을 원문으로 표시합니다.');
+  },
+};
+
+const alerts: SlashCommand<AppContext> = {
+  name: 'alerts',
+  description: '알림 목록 보기',
+  run: (_args, ctx) => ctx.openAlerts(),
+};
+
 const status: SlashCommand<AppContext> = {
   name: 'status',
   description: '모델·서버·정책·세션 상태',
@@ -260,8 +331,11 @@ const registry = new CommandRegistry<AppContext>([
   newConversation,
   model,
   mode,
+  level,
   sessions,
   resume,
+  raw,
+  alerts,
   exit,
 ]);
 

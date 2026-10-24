@@ -332,6 +332,7 @@ export class OpenAICompatibleProvider implements LlmProvider {
     };
     if (request.temperature !== undefined) body['temperature'] = request.temperature;
     if (request.maxTokens !== undefined) body['max_tokens'] = request.maxTokens;
+    if (request.reasoningEffort !== undefined) body['reasoning_effort'] = request.reasoningEffort;
     if (this.options.toolCalling && request.tools && request.tools.length > 0) {
       body['tools'] = request.tools.map((t) => ({
         type: 'function',

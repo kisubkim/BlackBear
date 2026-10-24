@@ -11,6 +11,8 @@ import {
 } from '@blackbear/policy';
 import type { Agent, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
+import { AlertCenter } from './alerts.js';
+import type { Alert } from './alerts.js';
 import { approvalChoices } from './approvals.js';
 import type { PendingApproval, PromptApprovals } from './approvals.js';
 import { bannerRows } from './banner.js';
@@ -74,10 +76,18 @@ export interface AppProps {
   activityFrameMs?: number;
   /** Approval questions from the agent; without it the agent refuses "ask" calls itself. */
   approvals?: PromptApprovals;
+  /** Alerts shown at the right end of the status line (/alerts lists them). */
+  alerts?: AlertCenter;
+  /** Working folder shown in the status line. */
+  workspace?: string;
+  /** Render answers as Markdown (`ui.markdown`); /raw switches it. */
+  markdown?: boolean;
 }
 
 const RESTORE_SHOWN = 20;
-const PLACEHOLDER = '메시지를 입력하세요 (/ 명령)';
+const ALERTS_SHOWN = 8;
+/** Guidance under the status line (the input line itself stays empty; see EditorView). */
+const KEY_HINTS = 'Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · 휠/PgUp 스크롤';
 const QUEUE_SHOWN = 3;
 const STICKY_MAX_ROWS = 2;
 const WHEEL_ROWS = 3;
@@ -98,27 +108,39 @@ const ACTIVITY_FRAMES = ['✦', '✧'] as const;
 
 type Activity =
   | { phase: 'idle' }
-  | { phase: 'thinking' | 'writing'; since: number; verb: string }
-  | { phase: 'tool' | 'approval'; since: number; verb: string; tool: string };
+  | { phase: 'thinking' | 'writing'; verb: string }
+  | { phase: 'tool' | 'approval'; verb: string; tool: string };
 
-function activityText(activity: Activity, now: number): string {
-  if (activity.phase === 'idle') return '';
-  const seconds = Math.max(0, Math.floor((now - activity.since) / 1000));
-  let what: string;
+/** "12초", "3분 05초", "1시간 02분". */
+export function formatDuration(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const two = (n: number): string => String(n).padStart(2, '0');
+  if (h > 0) return `${h}시간 ${two(m)}분`;
+  if (m > 0) return `${m}분 ${two(s)}초`;
+  return `${s}초`;
+}
+
+/**
+ * The line above the input, always shown. `workMs` is the time Blackbear has
+ * spent working in this run, summed over all turns (it does not restart per message).
+ */
+function activityText(activity: Activity, workMs: number): string {
+  const work = `누적 작업 ${formatDuration(workMs)}`;
   switch (activity.phase) {
-    case 'thinking':
-      what = activity.verb;
-      break;
-    case 'writing':
-      what = '답변 쓰는 중';
-      break;
-    case 'tool':
-      what = `도구 실행 중: ${activity.tool}`;
-      break;
+    case 'idle':
+      return `대기 중 · ${work}`;
     case 'approval':
-      return `승인 기다리는 중: ${activity.tool} (${seconds}초 · ↑↓·Enter 또는 1/2/3 · Esc 거부)`;
+      return `승인 기다리는 중: ${activity.tool} (${work} · 1/2/3 · Esc 거부)`;
+    case 'thinking':
+      return `${activity.verb}… (${work} · Esc 취소 · 입력 후 Enter는 대기열에 추가)`;
+    case 'writing':
+      return `답변 쓰는 중… (${work} · Esc 취소 · 입력 후 Enter는 대기열에 추가)`;
+    case 'tool':
+      return `도구 실행 중: ${activity.tool}… (${work} · Esc 취소)`;
   }
-  return `${what}… (${seconds}초 · Esc 취소 · 입력 후 Enter는 대기열에 추가)`;
 }
 
 function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
@@ -300,9 +322,70 @@ export function transcriptLines(
   return out;
 }
 
-/** Rows the editor occupies, matching EditorView (cursor block and placeholder included). */
+const ALERT_MARK: Record<Alert['level'], string> = { info: 'ℹ', warn: '⚠', error: '✗' };
+
+function alertTime(at: Date): string {
+  const two = (n: number): string => String(n).padStart(2, '0');
+  return `${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+
+/** Rows of the alert list: a heading and the newest alerts. */
+function alertRowCount(alerts: AlertCenter): number {
+  return 1 + Math.max(1, Math.min(ALERTS_SHOWN, alerts.total));
+}
+
+function AlertsView({ alerts, columns }: { alerts: AlertCenter; columns: number }) {
+  const max = Math.max(1, columns - 1);
+  const list = alerts.list().slice(0, ALERTS_SHOWN);
+  return (
+    <Box flexDirection="column">
+      <Text color="yellow" bold wrap="truncate">
+        {truncateToWidth(`알림 ${alerts.total}개 (최근 ${list.length}개) · Esc 닫기`, max)}
+      </Text>
+      {list.length === 0 ? (
+        <Text dimColor>{'  (알림 없음)'}</Text>
+      ) : (
+        list.map((a) => (
+          <Text
+            key={a.id}
+            wrap="truncate"
+            {...(a.level === 'error'
+              ? { color: 'red' }
+              : a.level === 'warn'
+                ? { color: 'yellow' }
+                : { dimColor: true })}
+          >
+            {truncateToWidth(
+              `  ${alertTime(a.at)} ${ALERT_MARK[a.level]} ${a.text.replace(/\s+/g, ' ')}`,
+              max,
+            )}
+          </Text>
+        ))
+      )}
+    </Box>
+  );
+}
+
+/**
+ * Cuts a path from the left so its end (the folder name) stays visible:
+ * "…\Claude\Blackbear".
+ */
+function truncatePathLeft(path: string, width: number): string {
+  if (textWidth(path) <= width) return path;
+  if (width <= 1) return '…';
+  const chars = Array.from(path);
+  let out = '';
+  for (let i = chars.length - 1; i >= 0; i--) {
+    const next = (chars[i] ?? '') + out;
+    if (textWidth(next) > width - 1) break;
+    out = next;
+  }
+  return `…${out}`;
+}
+
+/** Rows the editor occupies, matching EditorView (cursor block included). */
 function editorRows(state: EditorState, columns: number): number {
-  if (state.text === '') return wrappedRows(`›  ${PLACEHOLDER}`, columns);
+  if (state.text === '') return 1;
   const { line, column } = cursorPosition(state);
   const pad = ' '.repeat(EDITOR_PREFIX_WIDTH);
   return editorLines(state).reduce((sum, text, i) => {
@@ -318,6 +401,10 @@ interface ScreenMap {
   /** 0-based screen row of the first popup row, or -1 without a popup. */
   popupTop: number;
   popup: SlashPopup | null;
+  /** 0-based screen row of the status line. */
+  statusRow: number;
+  /** First column of the alert indicator, or -1 when it is not shown. */
+  alertsX: number;
 }
 
 export function App(props: AppProps) {
@@ -350,8 +437,14 @@ export function App(props: AppProps) {
   const editorRef = useRef<EditorState>(EMPTY_EDITOR);
   const busyRef = useRef(false);
   const queueRef = useRef<string[]>([]);
-  // Start of the current stretch of work; queued inputs continue it, so the elapsed time accumulates.
-  const workSinceRef = useRef<number | null>(null);
+  // Working time summed over finished turns, and the start of the running turn.
+  const workDoneRef = useRef(0);
+  const turnStartRef = useRef<number | null>(null);
+  const alerts = useMemo(() => props.alerts ?? new AlertCenter(), [props.alerts]);
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const alertsOpenRef = useRef(false);
+  const [markdown, setMarkdown] = useState(props.markdown ?? true);
+  const markdownRef = useRef(props.markdown ?? true);
   const selectedRef = useRef(0);
   // Editor text for which the popup was dismissed with Esc.
   const dismissedRef = useRef<string | null>(null);
@@ -359,7 +452,14 @@ export function App(props: AppProps) {
   const transcript = useRef(new TranscriptRows());
   // Scrolling: follow the end, or stay at an absolute top row while reading older output.
   const scrollRef = useRef({ follow: true, top: 0 });
-  const screenRef = useRef<ScreenMap>({ viewHeight: 1, total: 0, popupTop: -1, popup: null });
+  const screenRef = useRef<ScreenMap>({
+    viewHeight: 1,
+    total: 0,
+    popupTop: -1,
+    popup: null,
+    statusRow: -1,
+    alertsX: -1,
+  });
   // Approval question waiting for an answer, and the highlighted choice.
   const [approval, setApproval] = useState<PendingApproval | null>(null);
   const [approvalSelected, setApprovalSelected] = useState(0);
@@ -398,13 +498,23 @@ export function App(props: AppProps) {
       setApprovalSelected(0);
       if (pending) {
         setActivity((a) =>
-          a.phase === 'idle'
-            ? a
-            : { phase: 'approval', since: a.since, verb: a.verb, tool: pending.request.tool },
+          a.phase === 'idle' ? a : { phase: 'approval', verb: a.verb, tool: pending.request.tool },
         );
       }
     });
   }, [props.approvals]);
+
+  // Re-render when alerts arrive (the status line shows the unread count).
+  useEffect(() => alerts.subscribe(() => setRevision((r) => r + 1)), [alerts]);
+
+  const showAlerts = useCallback(
+    (open: boolean) => {
+      alertsOpenRef.current = open;
+      setAlertsOpen(open);
+      if (open) alerts.markAllRead();
+    },
+    [alerts],
+  );
 
   const setQueued = useCallback((next: string[]) => {
     queueRef.current = next;
@@ -464,7 +574,8 @@ export function App(props: AppProps) {
         buffer.current = '';
         const verb =
           THINKING_VERBS[Math.floor(Math.random() * THINKING_VERBS.length)] ?? '생각하는 중';
-        setActivity({ phase: 'thinking', since: workSinceRef.current ?? Date.now(), verb });
+        turnStartRef.current = Date.now();
+        setActivity({ phase: 'thinking', verb });
       }),
       events.on('assistant_delta', (e) => {
         if (buffer.current === '' && e.delta !== '') {
@@ -479,20 +590,25 @@ export function App(props: AppProps) {
       }),
       events.on('tool_call', (e) => {
         setActivity((a) =>
-          a.phase === 'idle'
-            ? a
-            : { phase: 'tool', since: a.since, verb: a.verb, tool: e.toolName },
+          a.phase === 'idle' ? a : { phase: 'tool', verb: a.verb, tool: e.toolName },
         );
         const label = e.summary ? `${e.toolName} ${e.summary}` : e.toolName;
         // The activity line says whether it is waiting for approval or running.
         toolLines.current.set(e.callId, { id: push('tool', `⚙ ${label}`), label });
       }),
       events.on('tool_result', (e) => {
-        setActivity((a) =>
-          a.phase === 'idle' ? a : { phase: 'thinking', since: a.since, verb: a.verb },
-        );
+        setActivity((a) => (a.phase === 'idle' ? a : { phase: 'thinking', verb: a.verb }));
         const line = toolLines.current.get(e.callId);
         const label = line?.label ?? e.toolName;
+        if (e.masked > 0) {
+          alerts.push(
+            'warn',
+            `${e.toolName} 결과에서 비밀값처럼 보이는 값 ${e.masked}개를 가리고 보냈습니다`,
+          );
+        }
+        if (e.summary === 'BB_POLICY_FILE_DENIED') {
+          alerts.push('warn', `${label}: 민감 파일이라 읽지 않았습니다`);
+        }
         const masked = e.masked > 0 ? ` · 비밀값 ${e.masked}개 가림` : '';
         const text = e.ok
           ? `✓ ${label} (${e.summary}${masked})`
@@ -502,23 +618,28 @@ export function App(props: AppProps) {
         toolLines.current.delete(e.callId);
       }),
       events.on('tool_denied', (e) => {
-        setActivity((a) =>
-          a.phase === 'idle' ? a : { phase: 'thinking', since: a.since, verb: a.verb },
-        );
+        setActivity((a) => (a.phase === 'idle' ? a : { phase: 'thinking', verb: a.verb }));
         const line = toolLines.current.get(e.callId);
         const text = `⛔ ${line?.label ?? e.toolName} 거부됨: ${deniedText(e.reason)}`;
         if (line) updateLine(line.id, text);
         else push('tool', text);
         toolLines.current.delete(e.callId);
       }),
-      events.on('context_trimmed', (e) =>
-        push(
-          'info',
-          `  오래된 메시지 ${e.droppedMessages}개를 이번 요청의 컨텍스트에서 제외했습니다 (약 ${e.estimatedTokens} 토큰)`,
-        ),
-      ),
-      events.on('error', (e) => push('error', `[${e.code}] ${e.message}`)),
+      events.on('context_trimmed', (e) => {
+        const text = `오래된 메시지 ${e.droppedMessages}개를 이번 요청의 컨텍스트에서 제외했습니다 (약 ${e.estimatedTokens} 토큰)`;
+        push('info', `  ${text}`);
+        alerts.push('info', text);
+      }),
+      events.on('error', (e) => {
+        push('error', `[${e.code}] ${e.message}`);
+        // A user's own cancel is not worth an alert.
+        if (e.code !== 'BB_AGENT_CANCELLED') alerts.push('error', `[${e.code}] ${e.message}`);
+      }),
       events.on('turn_end', (e) => {
+        if (turnStartRef.current !== null) {
+          workDoneRef.current += Date.now() - turnStartRef.current;
+          turnStartRef.current = null;
+        }
         // A cancelled/failed stream never produced assistant_message: keep what was shown.
         if (buffer.current.trim() !== '')
           push('assistant', `${buffer.current.trimEnd()} …(중단됨)`);
@@ -533,7 +654,7 @@ export function App(props: AppProps) {
     return () => {
       for (const off of offs) off();
     };
-  }, [events, push, updateLine]);
+  }, [events, push, updateLine, alerts]);
 
   // Throttle re-renders while streaming instead of rendering every delta.
   useEffect(() => {
@@ -564,8 +685,14 @@ export function App(props: AppProps) {
         setLines(next);
         scrollToEnd();
       },
+      toggleMarkdown: () => {
+        markdownRef.current = !markdownRef.current;
+        setMarkdown(markdownRef.current);
+        return markdownRef.current;
+      },
+      openAlerts: () => showAlerts(true),
     }),
-    [agent, sessions, models, modelChoices, props.statusLines, scrollToEnd],
+    [agent, sessions, models, modelChoices, props.statusLines, scrollToEnd, showAlerts],
   );
 
   /**
@@ -573,17 +700,13 @@ export function App(props: AppProps) {
    * input runs. Inputs typed during a turn wait in the queue.
    */
   const run = useCallback(
-    (text: string, continued = false) => {
+    (text: string) => {
       const next = (): void => {
         const [head, ...rest] = queueRef.current;
-        if (head === undefined) {
-          workSinceRef.current = null;
-          return;
-        }
+        if (head === undefined) return;
         setQueued(rest);
-        run(head, true);
+        run(head);
       };
-      if (!continued || workSinceRef.current === null) workSinceRef.current = Date.now();
       scrollToEnd();
       const parsed = parseSlash(text);
       if (parsed) {
@@ -753,6 +876,12 @@ export function App(props: AppProps) {
         return;
       }
       if (key.action !== 'press') return;
+      // The alert indicator at the right end of the status line opens or closes the list.
+      const { statusRow, alertsX } = screenRef.current;
+      if (alertsX >= 0 && key.y - 1 === statusRow && key.x - 1 >= alertsX) {
+        showAlerts(!alertsOpenRef.current);
+        return;
+      }
       const pending = approvalRef.current.pending;
       if (pending) {
         // Row 0 is the heading; the choices follow.
@@ -775,7 +904,7 @@ export function App(props: AppProps) {
         row += height;
       }
     },
-    [activate, scrollBy, select],
+    [activate, scrollBy, select, showAlerts],
   );
 
   const handleKey = useCallback(
@@ -797,9 +926,18 @@ export function App(props: AppProps) {
         setExpanded((e) => !e);
         return;
       }
+      if (alertsOpenRef.current && (key.type === 'escape' || key.type === 'enter')) {
+        showAlerts(false);
+        return;
+      }
       const popup = currentPopup();
       if (popup && handlePopupKey(key, popup)) return;
       const state = editorRef.current;
+      // "?" on an empty input shows the shortcuts instead of typing a question mark.
+      if (key.type === 'text' && key.text === '?' && state.text === '') {
+        void commands.dispatch({ name: 'help', args: '' }, context, commandIo);
+        return;
+      }
       switch (key.type) {
         case 'text':
         case 'paste':
@@ -907,6 +1045,10 @@ export function App(props: AppProps) {
       handlePopupKey,
       scrollBy,
       submit,
+      showAlerts,
+      commands,
+      context,
+      commandIo,
     ],
   );
 
@@ -934,7 +1076,7 @@ export function App(props: AppProps) {
   const height = Math.max(6, rows - 1);
   const banner = bannerRows(props.banner, columns);
 
-  const all = transcript.current.build(lines, columns, banner, expanded);
+  const all = transcript.current.build(lines, columns, banner, { expanded, markdown });
   const streamingNow = busy ? streaming : '';
   if (streamingNow !== '') {
     all.push(
@@ -943,22 +1085,31 @@ export function App(props: AppProps) {
         lines.length,
         columns,
         banner,
+        { markdown },
       ),
     );
   }
 
-  // While an approval question is open it takes the popup's place.
+  // Only one list opens above the input: an approval question, the alerts, or the command list.
   const popup =
-    approval || dismissedRef.current === editor.text
+    approval || alertsOpen || dismissedRef.current === editor.text
       ? null
       : slashPopup(commands, editor.text, selected, context);
   const queued = queueRows(queue, columns);
-  const activityLine = activityText(activity, Date.now());
-  const activityRows = activityLine === '' ? 0 : 1;
-  const popupRows = approval ? APPROVAL_ROWS : popupRowCount(popup);
-  // The popup is not counted here: it covers the bottom of the conversation
-  // instead of scrolling it, so opening the list does not move the text.
-  const bottomRows = queued.length + activityRows + 1 + editorRows(editor, columns) + 1;
+  const now = Date.now();
+  const workMs =
+    workDoneRef.current + (turnStartRef.current === null ? 0 : now - turnStartRef.current);
+  const activityLine = activityText(activity, workMs);
+  const popupRows = approval
+    ? APPROVAL_ROWS
+    : alertsOpen
+      ? alertRowCount(alerts)
+      : popupRowCount(popup);
+  const inputRows = editorRows(editor, columns);
+  // Fixed rows below the conversation: queue, activity line, separator, input, two status rows.
+  // The popup is not counted: it covers the bottom of the conversation instead of
+  // scrolling it, so opening a list does not move the text.
+  const bottomRows = queued.length + 1 + 1 + inputRows + 2;
   let viewHeight = Math.max(1, height - bottomRows);
   const scroll = scrollRef.current;
   let view = viewport(all, viewHeight, scroll.follow, scroll.top);
@@ -983,34 +1134,73 @@ export function App(props: AppProps) {
   const shownHeight = Math.max(0, viewHeight - popupRows);
   const shownRows = view.rows.slice(0, shownHeight);
   const blankRows = Math.max(0, shownHeight - shownRows.length);
-  const popupTop = header.length + shownHeight + queued.length + activityRows;
+  const popupTop = header.length + shownHeight;
+  // Rows: list, queue, activity line, separator, input, status line.
+  const inputTop = popupTop + popupRows + queued.length + 1 + 1;
+  const statusRow = inputTop + inputRows;
+
+  // ---- Status line: mode · model level · folder · conversation title, alerts on the right ----
+  const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
+  const modelText = truncateToWidth(agent.model, Math.max(8, Math.floor(columns / 3)));
+  const levelText = agent.reasoningEffort ?? '기본';
+  const firstQuestion = agent.conversation.messages.find((m) => m.role === 'user')?.content ?? '';
+  const title = firstQuestion.split('\n')[0]?.trim() || '새 대화';
+  const alertText =
+    alerts.unread > 0
+      ? `⚠ 새 알림 ${alerts.unread}`
+      : alerts.total > 0
+        ? `알림 ${alerts.total}`
+        : '';
+  const sep = ' · ';
+  const leftFixed = textWidth(`${modeName}${sep}${modelText} ${levelText}`);
+  const right = alertText === '' ? 0 : textWidth(alertText) + 2;
+  let room = columns - 1 - leftFixed - right;
+  let cwdText = '';
+  let titleText = '';
+  const workspace = props.workspace ?? '';
+  if (workspace !== '' && room >= sep.length + 6) {
+    room -= sep.length;
+    // The folder keeps its end visible; the title gets what is left (at least a few characters).
+    const titleMin = Math.min(textWidth(title), 12);
+    const cwdRoom = Math.max(6, room - sep.length - titleMin);
+    cwdText = truncatePathLeft(workspace, Math.min(textWidth(workspace), cwdRoom));
+    room -= textWidth(cwdText);
+  }
+  if (room >= sep.length + 4) titleText = truncateToWidth(title, room - sep.length);
+  const leftWidth =
+    leftFixed +
+    (cwdText ? sep.length + textWidth(cwdText) : 0) +
+    (titleText ? sep.length + textWidth(titleText) : 0);
+  const alertsX = alertText === '' ? -1 : columns - 1 - textWidth(alertText);
+  const gap = Math.max(1, columns - 1 - leftWidth - textWidth(alertText));
+
   screenRef.current = {
     viewHeight,
     total: all.length,
-    popupTop: popup || approval ? popupTop : -1,
+    popupTop: popup || approval || alertsOpen ? popupTop : -1,
     popup,
+    statusRow,
+    alertsX,
   };
 
   // Put the real terminal cursor where the editor cursor is, so the IME
   // composition window and text appear in place.
-  setCursorPosition(editorCursorPosition(editor, columns, popupTop + popupRows + 1));
+  setCursorPosition(editorCursorPosition(editor, columns, inputTop));
 
-  const popupHint = approval
-    ? '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부'
-    : popup
-      ? `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`
-      : null;
-  const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
-  // Mode and model get their own colors; the model name is cut so the line never wraps.
-  const modelText = truncateToWidth(
-    agent.model,
-    Math.max(4, columns - 1 - textWidth(modeName) - 40),
-  );
-  const hasDetails = lines.some((l) => l.detail);
-  const scrollHint =
-    view.below > 0
-      ? `  ↓ 아래 ${view.below}줄 · PgDn/휠로 내려가기`
-      : `  /status${hasDetails ? ` · Ctrl+O 도구 상세 ${expanded ? '접기' : '펼치기'}` : ''}`;
+  // ---- Guidance row under the status line ----
+  let hint = KEY_HINTS;
+  let hintTone: 'dim' | 'scroll' = 'dim';
+  if (approval) hint = '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부';
+  else if (alertsOpen) hint = 'Esc 또는 Enter: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
+  else if (popup) {
+    hint = `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`;
+  } else if (view.below > 0) {
+    hint = `↓ 아래 ${view.below}줄 · PgDn/휠로 내려가기`;
+    hintTone = 'scroll';
+  } else if (lines.some((l) => l.detail)) {
+    hint = `${KEY_HINTS} (${expanded ? '접기' : '펼치기'})`;
+  }
+  const working = activity.phase !== 'idle';
   const pulse = frame % 2 === 0;
 
   return (
@@ -1024,45 +1214,54 @@ export function App(props: AppProps) {
         <RowView key={row.key} row={row} columns={columns} />
       ))}
       {blankRows > 0 ? <Box height={blankRows} /> : null}
+      {/* Lists open upward over the conversation; the activity line, separator and input stay put. */}
+      {approval ? (
+        <ApprovalView pending={approval} selected={approvalSelected} columns={columns} />
+      ) : null}
+      {!approval && alertsOpen ? <AlertsView alerts={alerts} columns={columns} /> : null}
+      {popup ? <PopupView popup={popup} columns={columns} /> : null}
       {queued.map((q, i) => (
         <Text key={`queue-${i}`} color="yellow" dimColor wrap="truncate">
           {q}
         </Text>
       ))}
-      {/* What Blackbear is doing right now, just above the input. */}
-      {activityLine !== '' ? (
-        <Text wrap="truncate">
-          <Text color="cyan" bold={pulse} dimColor={!pulse}>
-            {`${ACTIVITY_FRAMES[frame % ACTIVITY_FRAMES.length] ?? '✦'} `}
-          </Text>
-          <Text color="cyan">{truncateToWidth(activityLine, Math.max(1, columns - 3))}</Text>
+      {/* What Blackbear is doing (or that it is idle), always right above the input. */}
+      <Text wrap="truncate">
+        <Text color="cyan" bold={working && pulse} dimColor={!working || !pulse}>
+          {`${working ? (ACTIVITY_FRAMES[frame % ACTIVITY_FRAMES.length] ?? '✦') : '✧'} `}
         </Text>
-      ) : null}
-      {/* The list opens upward over the conversation; the separator and input stay put. */}
-      {approval ? (
-        <ApprovalView pending={approval} selected={approvalSelected} columns={columns} />
-      ) : null}
-      {popup ? <PopupView popup={popup} columns={columns} /> : null}
+        <Text color={working ? 'cyan' : undefined} dimColor={!working}>
+          {truncateToWidth(activityLine, Math.max(1, columns - 3))}
+        </Text>
+      </Text>
       <Text dimColor>{'─'.repeat(columns)}</Text>
-      <EditorView state={editor} placeholder={PLACEHOLDER} dimmed={false} />
-      {popupHint ? (
-        <Text dimColor wrap="truncate">
-          {truncateToWidth(popupHint, Math.max(1, columns - 1))}
+      <EditorView state={editor} placeholder="" dimmed={false} />
+      <Text wrap="truncate">
+        <Text color="magenta" bold>
+          {modeName}
         </Text>
-      ) : (
-        <Text wrap="truncate">
-          <Text color="magenta" bold>
-            {modeName}
+        <Text dimColor>{sep}</Text>
+        <Text color="cyan">{modelText}</Text>
+        <Text color="cyan" dimColor={agent.reasoningEffort === undefined}>
+          {` ${levelText}`}
+        </Text>
+        {cwdText ? <Text dimColor>{sep}</Text> : null}
+        {cwdText ? <Text>{cwdText}</Text> : null}
+        {titleText ? <Text dimColor>{sep}</Text> : null}
+        {titleText ? <Text color="blue">{titleText}</Text> : null}
+        {alertText ? (
+          <Text
+            color={alerts.unread > 0 ? 'yellow' : undefined}
+            dimColor={alerts.unread === 0}
+            bold={alerts.unread > 0}
+          >
+            {`${' '.repeat(gap)}${alertText}`}
           </Text>
-          <Text dimColor>{' · '}</Text>
-          <Text color="cyan">{modelText}</Text>
-          {view.below > 0 ? (
-            <Text color="yellow">{scrollHint}</Text>
-          ) : (
-            <Text dimColor>{scrollHint}</Text>
-          )}
-        </Text>
-      )}
+        ) : null}
+      </Text>
+      <Text wrap="truncate" {...(hintTone === 'scroll' ? { color: 'yellow' } : { dimColor: true })}>
+        {truncateToWidth(hint, Math.max(1, columns - 1))}
+      </Text>
     </Box>
   );
 }

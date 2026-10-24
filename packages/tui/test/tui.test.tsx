@@ -4,11 +4,12 @@
 import { describe, expect, it } from 'vitest';
 import { render } from 'ink-testing-library';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
+import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { MockProvider } from '@blackbear/providers';
 import type { ChatMessage, MockTurn } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
-import { App, ManualKeySource, PromptApprovals } from '@blackbear/tui';
+import { AlertCenter, App, ManualKeySource, PromptApprovals, textWidth } from '@blackbear/tui';
 import type { ActiveTurn, ModelPort, SessionPort } from '@blackbear/tui';
 import { policyFrom } from '../../policy/test/helpers.js';
 
@@ -65,10 +66,12 @@ function setup(
     initial?: ChatMessage[];
     /** Require approval for read tools and answer through the TUI. */
     askRead?: boolean;
+    workspace?: string;
   } = {},
 ) {
   const events = new EventDispatcher();
   const approvals = new PromptApprovals();
+  const alerts = new AlertCenter();
   const agent = new Agent(new Conversation(), {
     provider: new MockProvider({
       ...(options.script ? { script: options.script } : {}),
@@ -126,10 +129,12 @@ function setup(
       initialMessages={options.initial ?? []}
       flushMs={5}
       approvals={approvals}
+      alerts={alerts}
+      {...(options.workspace ? { workspace: options.workspace } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
-  return { app, active, keys, agent, sessions, screen };
+  return { app, active, keys, agent, sessions, screen, alerts };
 }
 
 async function waitFor(predicate: () => boolean, timeoutMs = 2_000): Promise<void> {
@@ -277,9 +282,13 @@ describe('TUI', () => {
     const { app } = setup();
     const rows = frame(app).split('\n');
     expect(rows.some((r) => /^─{20,}$/.test(r))).toBe(true);
-    // Editor and status line are the last two rows of the live region.
-    expect(rows.at(-2)).toContain('메시지를 입력하세요');
-    expect(rows.at(-1)).toContain('mock-echo');
+    // Input, status line and guidance are the last three rows. The input line has no
+    // placeholder: a Korean IME draws its composition over it (see EditorView).
+    expect(rows.at(-3)?.trim()).toBe('›');
+    expect(rows.at(-2)).toContain('mock-echo');
+    expect(rows.at(-1)).toContain('Enter 전송');
+    // The activity line is there even when idle.
+    expect(rows.at(-5)).toMatch(/^✧ 대기 중 · 누적 작업 0초/);
     app.unmount();
   });
 
@@ -453,8 +462,9 @@ describe('TUI', () => {
     await waitFor(() => frame(app).includes('Enter 실행'));
     const rows = frame(app).split('\n');
     expect(separatorRow()).toBe(before);
-    // The list sits right above the separator; the input stays right below it.
-    expect(rows[before - 1]).toContain('/exit');
+    // The list opens above the activity line and separator; the input stays right below them.
+    expect(rows[before - 1]).toMatch(/^✧ 대기 중/);
+    expect(rows[before - 2]).toMatch(/^\s+\/\w+/);
     expect(rows[before + 1]).toContain('› /');
     app.unmount();
   });
@@ -470,7 +480,9 @@ describe('TUI', () => {
     await waitFor(() => sessions.currentId === 'abcdef123456');
     await waitFor(() => frame(app).includes('이전 대화를 이어갑니다'));
     expect(frame(app)).toContain('예전 답변');
-    expect(frame(app)).not.toContain('지금 대화');
+    // (The fake session port does not replace the agent's conversation, so the
+    // status line title is left out of this check.)
+    expect(frame(app).split('\n').slice(0, -2).join('\n')).not.toContain('지금 대화');
     keys.send('/new');
     keys.send(ENTER);
     await waitFor(() => sessions.started === 1);
@@ -480,8 +492,8 @@ describe('TUI', () => {
 
   it('shows mode and model in the status line, without session details', () => {
     const { app } = setup();
-    const status = frame(app).split('\n').at(-1) ?? '';
-    expect(status).toContain('Ask · mock-echo');
+    const status = frame(app).split('\n').at(-2) ?? '';
+    expect(status).toContain('Ask · mock-echo 기본 · 새 대화');
     expect(status).not.toContain('세션');
     app.unmount();
   });
@@ -502,7 +514,7 @@ describe('TUI', () => {
     await waitFor(() => !frame(app).includes('답변 줄 39'));
     rows = frame(app).split('\n');
     expect(rows.at(-1)).toContain('아래');
-    expect(rows.at(-2)).toContain('메시지를 입력하세요');
+    expect(rows.at(-3)?.trim()).toBe('›');
     // PgDn back to the end.
     for (let i = 0; i < 5; i++) keys.send(`${ESC}[6~`);
     await waitFor(() => frame(app).includes('답변 줄 39'));
@@ -568,7 +580,7 @@ describe('TUI', () => {
     keys.send(ENTER);
     await waitFor(() => agent.conversation.length >= 3, 5_000);
     // The second turn starts after more than a second of work; the timer does not reset to 0.
-    await waitFor(() => /[✦✧] .*\(([1-9]\d*)초/.test(frame(app)), 300);
+    await waitFor(() => /[✦✧] .*누적 작업 [1-9]\d*초/.test(frame(app)), 300);
     await waitFor(() => !frame(app).includes('Esc 취소'), 5_000);
     app.unmount();
   });
@@ -638,13 +650,93 @@ describe('TUI', () => {
     });
     keys.send('목록');
     keys.send(ENTER);
-    await waitFor(() => frame(app).includes('Ctrl+O 도구 상세 펼치기'));
+    // Collapsed: the tool line says how many result lines there are and how to see them.
+    await waitFor(() => /✓ list_dir packages .*결과 \d+줄 Ctrl\+O로 보기/.test(frame(app)));
+    expect(frame(app)).toContain('Ctrl+O 도구 결과 · 휠/PgUp 스크롤 (펼치기)');
     expect(frame(app)).not.toContain('    tui/');
     keys.send('\x0f');
     await waitFor(() => frame(app).includes('    tui/'));
-    expect(frame(app)).toContain('Ctrl+O 도구 상세 접기');
+    expect(frame(app)).toContain('(접기)');
     keys.send('\x0f');
     await waitFor(() => !frame(app).includes('    tui/'));
+    app.unmount();
+  });
+
+  it('formats answers as Markdown and shows the raw text after /raw', async () => {
+    const { app, keys } = setup({ script: [{ text: '## 요약\n- **굵은** 항목\n- `코드`' }] });
+    keys.send('정리해줘');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('• 굵은 항목'));
+    expect(frame(app)).toContain('✦ 요약');
+    expect(frame(app)).not.toContain('**');
+    keys.send('/raw');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('- **굵은** 항목'));
+    expect(frame(app)).toContain('## 요약');
+    app.unmount();
+  });
+
+  it('shows folder, conversation title and reasoning level in the status line', async () => {
+    const { app, keys, agent } = setup({ workspace: 'D:\\work\\demo-project' });
+    let status = frame(app).split('\n').at(-2) ?? '';
+    expect(status).toBe('Ask · mock-echo 기본 · D:\\work\\demo-project · 새 대화');
+    keys.send('첫 질문은 이것');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('입력하신 내용: 첫 질문은 이것'));
+    keys.send('/level high');
+    keys.send(ENTER);
+    await waitFor(() => agent.reasoningEffort === 'high');
+    await waitFor(() => (frame(app).split('\n').at(-2) ?? '').includes('mock-echo high'));
+    status = frame(app).split('\n').at(-2) ?? '';
+    expect(status).toContain('· 첫 질문은 이것');
+    app.unmount();
+  });
+
+  it('cuts the folder from the left so its name stays visible', () => {
+    const { app } = setup({ workspace: `D:\\${'very-long-folder\\'.repeat(8)}blackbear` });
+    const status = frame(app).split('\n').at(-2) ?? '';
+    expect(status).toMatch(/· ….*\\blackbear · 새 대화$/);
+    app.unmount();
+  });
+
+  it('counts unread alerts on the right and lists them with /alerts or a click', async () => {
+    const { app, keys, alerts } = setup();
+    alerts.push('warn', '정책: 사용자 설정 항목을 무시했습니다');
+    await waitFor(() => (frame(app).split('\n').at(-2) ?? '').endsWith('⚠ 새 알림 1'));
+    keys.send('/alerts');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('알림 1개 (최근 1개) · Esc 닫기'));
+    expect(frame(app)).toMatch(/\d\d:\d\d ⚠ 정책: 사용자 설정 항목을 무시했습니다/);
+    // Opening marks them read; the indicator stays as a plain count.
+    expect(frame(app).split('\n').at(-2)).toMatch(/ 알림 1$/);
+    keys.send(ESC);
+    await waitFor(() => !frame(app).includes('Esc 닫기'));
+    // Clicking the indicator opens the list again.
+    const rows = frame(app).split('\n');
+    const y = rows.length - 1; // 1-based row of the status line
+    const x = textWidth(rows.at(-2) ?? ''); // last column: inside the indicator
+    keys.send(`${ESC}[<0;${x};${y}M`);
+    await waitFor(() => frame(app).includes('Esc 닫기'));
+    app.unmount();
+  });
+
+  it('turns errors into alerts', async () => {
+    const { app, keys } = setup({
+      script: [{ error: new BlackbearError(ErrorCode.ProviderServerError, '서버 오류(500)') }],
+    });
+    keys.send('질문');
+    keys.send(ENTER);
+    await waitFor(() => (frame(app).split('\n').at(-2) ?? '').includes('⚠ 새 알림 1'));
+    app.unmount();
+  });
+
+  it('shows the shortcuts for "?" on an empty input, and types it otherwise', async () => {
+    const { app, keys, screen } = setup();
+    keys.send('?');
+    await waitFor(() => screen().includes('단축키'));
+    expect(frame(app).split('\n').at(-3)?.trim()).toBe('›');
+    keys.send('왜?');
+    await waitFor(() => frame(app).includes('› 왜?'));
     app.unmount();
   });
 

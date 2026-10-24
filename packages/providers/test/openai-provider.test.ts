@@ -127,6 +127,14 @@ describe('OpenAICompatibleProvider (against a local fake vLLM)', () => {
     expect(server.requests[1]?.body).not.toHaveProperty('tools');
   });
 
+  it('sends reasoning_effort only when a level is set', async () => {
+    server = await startFakeServer();
+    await collect(provider(server.baseUrl).streamChat({ ...chat, reasoningEffort: 'high' }));
+    await collect(provider(server.baseUrl).streamChat(chat));
+    expect(server.requests[0]?.body).toMatchObject({ reasoning_effort: 'high' });
+    expect(server.requests[1]?.body).not.toHaveProperty('reasoning_effort');
+  });
+
   it('sends the API key only as a bearer header', async () => {
     server = await startFakeServer();
     await collect(provider(server.baseUrl, { apiKey: 'secret-key' }).streamChat(chat));

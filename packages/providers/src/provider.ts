@@ -3,6 +3,9 @@
 
 import type { ChatMessage, ToolCall, ToolSpec } from './messages.js';
 
+export const REASONING_EFFORTS = ['low', 'medium', 'high'] as const;
+export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+
 export interface ChatRequest {
   model: string;
   messages: readonly ChatMessage[];
@@ -10,6 +13,8 @@ export interface ChatRequest {
   tools?: readonly ToolSpec[];
   temperature?: number;
   maxTokens?: number;
+  /** Reasoning effort for models that support it (sent as `reasoning_effort`). */
+  reasoningEffort?: ReasoningEffort;
 }
 
 export type FinishReason = 'stop' | 'tool_calls' | 'length' | 'other';

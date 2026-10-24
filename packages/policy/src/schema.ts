@@ -211,6 +211,8 @@ export const UserConfigSchema = z
         apiKeyEnv: z.string().regex(ENV_NAME, '환경 변수 이름 형식이어야 합니다').optional(),
         temperature: z.number().min(0).max(2).optional(),
         maxTokens: z.number().int().min(1).optional(),
+        /** Reasoning effort for models that support it (e.g. gpt-oss on vLLM); omitted = server default. */
+        reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
         /** Server context window in tokens; enables token budgeting. */
         contextTokens: z.number().int().min(512).optional(),
       })
@@ -247,6 +249,8 @@ export const UserConfigSchema = z
         mouse: z.boolean().default(true),
         /** Print the conversation to the normal screen when the TUI exits. */
         printTranscriptOnExit: z.boolean().default(true),
+        /** Show answers formatted as Markdown (headings, lists, tables, code); /raw switches it. */
+        markdown: z.boolean().default(true),
       })
       .strict()
       .default({}),

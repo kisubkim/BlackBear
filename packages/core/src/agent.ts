@@ -31,7 +31,7 @@ import type {
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
-import type { LlmProvider, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
+import type { LlmProvider, ReasoningEffort, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
 import type { ToolRegistry } from '@blackbear/tools';
 
 export interface AgentOptions {
@@ -56,6 +56,8 @@ export interface AgentOptions {
   workspaceRoot: string;
   temperature?: number | undefined;
   maxTokens?: number | undefined;
+  /** Reasoning effort; omitted = the server's default (nothing is sent). */
+  reasoningEffort?: ReasoningEffort | undefined;
 }
 
 export interface TurnResult {
@@ -87,6 +89,7 @@ export class Agent {
   readonly context: ContextManager;
   private currentModel: string;
   private requestedMode: AgentMode;
+  private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
   private readonly files: SensitivePathMatcher;
 
@@ -97,6 +100,7 @@ export class Agent {
     this.logger = options.logger ?? Logger.silent();
     this.currentModel = options.model;
     this.requestedMode = options.mode ?? 'ask';
+    this.effort = options.reasoningEffort;
     this.approvals = new ApprovalEngine(
       options.policy.approval,
       options.approvals ?? NON_INTERACTIVE_APPROVALS,
@@ -132,6 +136,15 @@ export class Agent {
   setMode(mode: AgentMode): AgentMode {
     this.requestedMode = mode;
     return this.mode;
+  }
+
+  /** Reasoning effort sent with each request; undefined = server default. */
+  get reasoningEffort(): ReasoningEffort | undefined {
+    return this.effort;
+  }
+
+  setReasoningEffort(effort: ReasoningEffort | undefined): void {
+    this.effort = effort;
   }
 
   /** Forgets "for this session" approvals, e.g. when a new conversation starts. */
@@ -233,6 +246,7 @@ export class Agent {
               ? {}
               : { temperature: this.options.temperature }),
             ...(this.options.maxTokens === undefined ? {} : { maxTokens: this.options.maxTokens }),
+            ...(this.effort === undefined ? {} : { reasoningEffort: this.effort }),
           };
           for await (const chunk of provider.streamChat(request, deadline.signal)) {
             if (chunk.type === 'text') {

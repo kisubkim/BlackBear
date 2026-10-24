@@ -13,7 +13,13 @@ import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
 import type { Session, SessionOptions } from './session.js';
 import { createModelPort } from './model-port.js';
-import { App, PromptApprovals, createTerminalKeySource } from '@blackbear/tui';
+import {
+  AlertCenter,
+  App,
+  PromptApprovals,
+  createTerminalKeySource,
+  renderMarkdown,
+} from '@blackbear/tui';
 import type { ActiveTurn, BannerInfo } from '@blackbear/tui';
 
 /**
@@ -60,12 +66,21 @@ function statusLines(runtime: Runtime, setup: ProviderSetup, session: Session): 
  * The alternate screen disappears on exit, so the conversation is printed to
  * the normal screen afterwards and stays in the terminal's scrollback.
  */
-function printTranscript(io: Io, messages: readonly ChatMessage[]): void {
+function printTranscript(
+  io: Io,
+  messages: readonly ChatMessage[],
+  markdown: boolean,
+  columns: number,
+): void {
   const parts: string[] = [];
   for (const m of messages) {
     if (m.role === 'user') parts.push(`› ${m.content}`);
-    else if (m.role === 'assistant' && m.content.trim() !== '')
-      parts.push(`✦ ${m.content.trimEnd()}`);
+    else if (m.role === 'assistant' && m.content.trim() !== '') {
+      const rows = markdown
+        ? renderMarkdown(m.content.trimEnd(), Math.max(20, columns - 2))
+        : [m.content.trimEnd()];
+      parts.push(rows.map((row, i) => (i === 0 ? '✦ ' : '  ') + row).join('\n'));
+    }
   }
   if (parts.length > 0) io.stdout.write(`${parts.join('\n\n')}\n\n`);
 }
@@ -104,8 +119,20 @@ export async function runInteractive(
   // This is the only reader of the terminal; Ink gets a dummy stdin so keys are never parsed twice.
   const keys = createTerminalKeySource(process.stdin, process.stdout, { mouse: ui.mouse });
   const notices: string[] = [];
+  const alerts = new AlertCenter();
   if (session.recorder) {
-    session.recorder.onError = (e) => notices.push(`[${e.code}] ${e.message}`);
+    session.recorder.onError = (e) => {
+      notices.push(`[${e.code}] ${e.message}`);
+      alerts.push('error', `세션 저장 실패: [${e.code}] ${e.message}`);
+    };
+  }
+  // Things worth knowing at start: they are also in `policy show`, but nobody looks there first.
+  for (const note of runtime.policy.notes) alerts.push('warn', `정책: ${note.detail}`);
+  if (setup.apiKeyMissing) {
+    alerts.push(
+      'warn',
+      `API 키 환경 변수 ${runtime.config.provider.apiKeyEnv ?? ''}이(가) 비어 있습니다`,
+    );
   }
   const app = (
     <App
@@ -119,6 +146,9 @@ export async function runInteractive(
       models={createModelPort(runtime, setup, session.agent)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
+      alerts={alerts}
+      workspace={io.cwd}
+      markdown={ui.markdown}
     />
   );
   const instance = render(app, {
@@ -164,7 +194,14 @@ export async function runInteractive(
     session.close();
     logger.info('tui.exit');
   }
-  if (ui.printTranscriptOnExit) printTranscript(io, session.agent.conversation.messages);
+  if (ui.printTranscriptOnExit) {
+    printTranscript(
+      io,
+      session.agent.conversation.messages,
+      ui.markdown,
+      process.stdout.columns > 0 ? process.stdout.columns : 80,
+    );
+  }
   // Session save failures are reported after the UI is gone so they stay visible.
   for (const n of notices) io.stderr.write(`세션 저장 실패: ${n}\n`);
   const savedId = session.recorder?.currentId;

@@ -13,3 +13,5 @@ export * from './popup.js';
 export * from './banner.js';
 export * from './transcript.js';
 export * from './approvals.js';
+export * from './markdown.js';
+export * from './alerts.js';

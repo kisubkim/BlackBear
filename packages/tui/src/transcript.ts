@@ -3,6 +3,7 @@
 
 import type { BannerRow } from './banner.js';
 import { wrapLikeInk } from './cursor.js';
+import { renderMarkdown } from './markdown.js';
 
 /**
  * The conversation as terminal rows. In full-screen mode the app draws the
@@ -60,14 +61,22 @@ function wrap(text: string, width: number): string[] {
 /** Indentation of expanded tool details. */
 const DETAIL_INDENT = 4;
 
+export interface RowOptions {
+  /** Show tool result previews under tool lines (Ctrl+O). */
+  expanded?: boolean;
+  /** Render assistant messages as Markdown (`ui.markdown`, /raw toggles it). */
+  markdown?: boolean;
+}
+
 /** Rows for one transcript line. User and assistant messages get a blank row above. */
 export function lineRows(
   line: Line,
   index: number,
   columns: number,
   banner: BannerRow[],
-  expanded = false,
+  options: RowOptions = {},
 ): DisplayRow[] {
+  const { expanded = false, markdown = false } = options;
   const base = { line: index, userStart: false };
   const key = (n: number | string): string => `${line.id}:${n}`;
   switch (line.kind) {
@@ -84,7 +93,12 @@ export function lineRows(
     case 'user':
     case 'assistant': {
       const prefix = line.kind === 'user' ? USER_PREFIX : ASSISTANT_PREFIX;
-      const body = wrap(line.text, columns - GUTTER).map((text, n) => ({
+      const width = columns - GUTTER;
+      const rows =
+        line.kind === 'assistant' && markdown
+          ? renderMarkdown(line.text, width)
+          : wrap(line.text, width);
+      const body = rows.map((text, n) => ({
         ...base,
         key: key(n + 1),
         gutter: n === 0 ? prefix : ' '.repeat(GUTTER),
@@ -95,7 +109,10 @@ export function lineRows(
       return [{ ...base, key: key(0), gutter: '', text: '', tone: 'blank' }, ...body];
     }
     case 'tool': {
-      const head = wrap(line.text, columns - GUTTER).map((text, n) => ({
+      // A collapsed result says how to see it.
+      const hint =
+        line.detail && !expanded ? ` · 결과 ${line.detail.split('\n').length}줄 Ctrl+O로 보기` : '';
+      const head = wrap(line.text + hint, columns - GUTTER).map((text, n) => ({
         ...base,
         key: key(n),
         gutter: ' '.repeat(GUTTER),
@@ -142,7 +159,7 @@ export class TranscriptRows {
       columns: number;
       text: string;
       detail: string | undefined;
-      expanded: boolean;
+      options: string;
       rows: DisplayRow[];
     }
   >();
@@ -151,8 +168,9 @@ export class TranscriptRows {
     lines: readonly Line[],
     columns: number,
     banner: BannerRow[],
-    expanded = false,
+    options: RowOptions = {},
   ): DisplayRow[] {
+    const optionKey = `${options.expanded === true}:${options.markdown === true}`;
     const out: DisplayRow[] = [];
     const seen = new Set<number>();
     lines.forEach((line, index) => {
@@ -164,13 +182,19 @@ export class TranscriptRows {
         cached.columns === columns &&
         cached.text === line.text &&
         cached.detail === line.detail &&
-        cached.expanded === expanded &&
+        cached.options === optionKey &&
         line.kind !== 'banner'
       ) {
         rows = cached.rows;
       } else {
-        rows = lineRows(line, index, columns, banner, expanded);
-        this.cache.set(line.id, { columns, text: line.text, detail: line.detail, expanded, rows });
+        rows = lineRows(line, index, columns, banner, options);
+        this.cache.set(line.id, {
+          columns,
+          text: line.text,
+          detail: line.detail,
+          options: optionKey,
+          rows,
+        });
       }
       for (const r of rows) out.push(r.line === index ? r : { ...r, line: index });
     });
