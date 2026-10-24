@@ -33,12 +33,14 @@
     "validate": "npm run typecheck && npm run lint && npm run format:check && npm test && npm run license:check",
     "license:check": "node tools/compliance/dist/license-check.js",
     "notices": "node tools/compliance/dist/notices.js",
-    "sbom": "npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json"
+    "sbom": "npm sbom --sbom-format cyclonedx --omit dev > sbom.cdx.json",
+    "bundle": "npm run build && npm run notices && node tools/build/bundle.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.18.0",
     "@types/react": "^19.1.13",
+    "esbuild": "0.28.2",
     "eslint": "^10.13.0",
     "ink-testing-library": "^4.0.0",
     "prettier": "^3.6.2",

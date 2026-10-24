@@ -44,12 +44,19 @@ export function exitCodeFor(error: BlackbearError): number {
 
 let cachedVersion: string | undefined;
 
+/** Set by the release bundler (tools/build), where package.json is not next to the code. */
+declare const __BLACKBEAR_VERSION__: string | undefined;
+
 export function cliVersion(): string {
   if (cachedVersion === undefined) {
-    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
-      version?: string;
-    };
-    cachedVersion = pkg.version ?? '0.0.0';
+    if (typeof __BLACKBEAR_VERSION__ === 'string') {
+      cachedVersion = __BLACKBEAR_VERSION__;
+    } else {
+      const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')) as {
+        version?: string;
+      };
+      cachedVersion = pkg.version ?? '0.0.0';
+    }
   }
   return cachedVersion;
 }

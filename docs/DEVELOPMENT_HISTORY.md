@@ -6,6 +6,15 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-24 · 배포 방식 검토, 단일 파일 번들 (사용자 요청)
+
+- 사람의 요청: 다른 사람도 쓸 수 있게 설치 파일이나 파일 하나로 실행하는 방식을 고민. 상태줄은 진행 방식을 맨 왼쪽에, 문맥 표시는 "context"로.
+- 검토 결과:
+  - 네이티브 모듈 없음(SQLite는 Node 내장 `node:sqlite`) → esbuild로 전체를 ES 모듈 하나(`blackbear.mjs`, 약 3MB)로 묶을 수 있고, 번들로 `doctor`·질문·도구 호출 동작 확인.
+  - Node SEA 단일 exe: Node 24의 SEA는 CommonJS만 받는데 Ink(`reconciler.js`)와 yoga-layout이 최상위 await을 써서 CommonJS로 묶이지 않음 → 보류. ESM SEA를 지원하는 Node LTS가 나오면 다시 검토.
+- 구현: `npm run bundle`(`tools/build/bundle.mjs`) → `dist/release/`에 번들·COPYRIGHT·THIRD_PARTY_NOTICES. 버전은 빌드 시 고정(`__BLACKBEAR_VERSION__`).
+- 의존성 변경: `esbuild` 0.28.2(MIT)를 개발 의존성으로 명시(이미 vitest를 통해 설치되어 있던 것). 배포물에는 포함되지 않음.
+
 ## 2026-10-24 · LLM 서버별 연결, 문맥 사용량 표시 (사용자 요청)
 
 - 사람의 요청: vLLM·llama.cpp·Ollama 연결 설정, WSL로 vLLM을 띄워 확인, 기본을 vLLM으로, 문맥 사용량 표시(위치는 AI가 결정).
