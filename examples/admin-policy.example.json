@@ -11,14 +11,36 @@
   "modelProfiles": {
     "Qwen/Qwen2.5-Coder-32B-Instruct": {
       "maxMode": "code",
-      "tools": ["current_time"],
+      "tools": [
+        "current_time",
+        "read_file",
+        "list_dir",
+        "glob_files",
+        "search_text",
+        "git_status",
+        "git_diff",
+        "git_log"
+      ],
       "maxIterations": 8
     }
   },
   "tools": {
-    "allowed": ["current_time"],
+    "allowed": [
+      "current_time",
+      "read_file",
+      "list_dir",
+      "glob_files",
+      "search_text",
+      "git_status",
+      "git_diff",
+      "git_log"
+    ],
     "shell": "disabled",
-    "untrusted": "disabled"
+    "untrusted": "disabled",
+    "approval": { "read": "allow" }
+  },
+  "files": {
+    "deny": ["**/*.sqlite"]
   },
   "session": {
     "persistence": true,

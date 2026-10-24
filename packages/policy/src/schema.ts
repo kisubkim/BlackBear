@@ -4,6 +4,7 @@
 import { z } from 'zod';
 import { LOG_LEVELS } from '@blackbear/telemetry';
 import { AGENT_MODES } from './modes.js';
+import { APPROVAL_RULES } from './approval.js';
 
 /** Hard ceiling on agent iterations; no configuration can exceed it. */
 export const HARD_MAX_ITERATIONS = 50;
@@ -13,6 +14,8 @@ export const HARD_MAX_RETENTION_DAYS = 3650;
 export const DEFAULT_RETENTION_DAYS = 30;
 
 const iterations = z.number().int().min(1).max(HARD_MAX_ITERATIONS);
+
+const filePatterns = z.array(z.string().min(1).max(256)).default([]);
 
 const endpointRule = z
   .object({
@@ -79,8 +82,8 @@ export type ModelProfileInput = z.infer<typeof modelProfile>;
 
 /**
  * Admin policy v2. It contains only settings Blackbear enforces today; fields
- * for later phases (sensitive files, telemetry export, MCP, tool network
- * allowlists) are added when their enforcement lands, so the file never
+ * for later phases (telemetry export, MCP, tool network allowlists, approval
+ * rules for write/execute) are added when their enforcement lands, so the file never
  * promises a protection that does not exist.
  *
  * `modelProfiles` is also the model allowlist: a model is usable only if it has
@@ -114,9 +117,19 @@ export const AdminPolicyV2Schema = z
         allowed: z.array(z.string().min(1)).default([]),
         shell: z.literal('disabled').default('disabled'),
         untrusted: z.literal('disabled').default('disabled'),
+        /**
+         * Approval per tool category. Only categories that have tools in this
+         * build are listed; write/execute arrive with their tools (Phase 4/5).
+         */
+        approval: z
+          .object({ read: z.enum(APPROVAL_RULES).default('allow') })
+          .strict()
+          .default({}),
       })
       .strict()
       .default({}),
+    /** Sensitive files, added to the built-in list (which cannot be removed). */
+    files: z.object({ deny: filePatterns }).strict().default({}),
     session: z
       .object({
         /** Whether conversations may be stored locally at all. */
@@ -249,6 +262,13 @@ export const UserConfigSchema = z
         // When set, only these endpoints (each must also be admin-allowed) are usable.
         allowedEndpoints: z.array(z.string().min(1)).optional(),
         disabledTools: z.array(z.string().min(1)).default([]),
+        /** More sensitive-file patterns (added to the admin and built-in lists). */
+        deniedFiles: filePatterns,
+        /** Stricter approval rules; a rule looser than the admin's is ignored. */
+        approval: z
+          .object({ read: z.enum(APPROVAL_RULES).optional() })
+          .strict()
+          .default({}),
       })
       .strict()
       .default({}),

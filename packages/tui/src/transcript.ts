@@ -16,10 +16,12 @@ export interface Line {
   id: number;
   kind: LineKind;
   text: string;
+  /** Tool lines: result preview shown when tool details are expanded (Ctrl+O). */
+  detail?: string;
 }
 
 export type RowTone =
-  'user' | 'assistant' | 'tool' | 'error' | 'info' | 'banner' | 'blank' | 'busy';
+  'user' | 'assistant' | 'tool' | 'detail' | 'error' | 'info' | 'banner' | 'blank' | 'busy';
 
 export interface DisplayRow {
   key: string;
@@ -55,15 +57,19 @@ function wrap(text: string, width: number): string[] {
   );
 }
 
+/** Indentation of expanded tool details. */
+const DETAIL_INDENT = 4;
+
 /** Rows for one transcript line. User and assistant messages get a blank row above. */
 export function lineRows(
   line: Line,
   index: number,
   columns: number,
   banner: BannerRow[],
+  expanded = false,
 ): DisplayRow[] {
   const base = { line: index, userStart: false };
-  const key = (n: number): string => `${line.id}:${n}`;
+  const key = (n: number | string): string => `${line.id}:${n}`;
   switch (line.kind) {
     case 'banner':
       return banner.map((b, n) => ({
@@ -88,7 +94,24 @@ export function lineRows(
       }));
       return [{ ...base, key: key(0), gutter: '', text: '', tone: 'blank' }, ...body];
     }
-    case 'tool':
+    case 'tool': {
+      const head = wrap(line.text, columns - GUTTER).map((text, n) => ({
+        ...base,
+        key: key(n),
+        gutter: ' '.repeat(GUTTER),
+        text,
+        tone: 'tool' as const,
+      }));
+      if (!expanded || !line.detail) return head;
+      const detail = wrap(line.detail, columns - DETAIL_INDENT).map((text, n) => ({
+        ...base,
+        key: key(`d${n}`),
+        gutter: ' '.repeat(DETAIL_INDENT),
+        text,
+        tone: 'detail' as const,
+      }));
+      return [...head, ...detail];
+    }
     case 'error':
       return wrap(line.text, columns - GUTTER).map((text, n) => ({
         ...base,
@@ -113,9 +136,23 @@ export function lineRows(
  * width) so long conversations do not re-wrap on every keystroke.
  */
 export class TranscriptRows {
-  private cache = new Map<number, { columns: number; text: string; rows: DisplayRow[] }>();
+  private cache = new Map<
+    number,
+    {
+      columns: number;
+      text: string;
+      detail: string | undefined;
+      expanded: boolean;
+      rows: DisplayRow[];
+    }
+  >();
 
-  build(lines: readonly Line[], columns: number, banner: BannerRow[]): DisplayRow[] {
+  build(
+    lines: readonly Line[],
+    columns: number,
+    banner: BannerRow[],
+    expanded = false,
+  ): DisplayRow[] {
     const out: DisplayRow[] = [];
     const seen = new Set<number>();
     lines.forEach((line, index) => {
@@ -126,12 +163,14 @@ export class TranscriptRows {
         cached &&
         cached.columns === columns &&
         cached.text === line.text &&
+        cached.detail === line.detail &&
+        cached.expanded === expanded &&
         line.kind !== 'banner'
       ) {
         rows = cached.rows;
       } else {
-        rows = lineRows(line, index, columns, banner);
-        this.cache.set(line.id, { columns, text: line.text, rows });
+        rows = lineRows(line, index, columns, banner, expanded);
+        this.cache.set(line.id, { columns, text: line.text, detail: line.detail, expanded, rows });
       }
       for (const r of rows) out.push(r.line === index ? r : { ...r, line: index });
     });

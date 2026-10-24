@@ -12,3 +12,4 @@ export * from './cursor.js';
 export * from './popup.js';
 export * from './banner.js';
 export * from './transcript.js';
+export * from './approvals.js';

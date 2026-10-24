@@ -9,6 +9,12 @@ import { ToolRegistry, builtinTools } from '@blackbear/tools';
 
 const STATUS_TEXT = { loaded: '로드됨', absent: '없음', invalid: '유효하지 않음' } as const;
 
+const APPROVAL_RULE_TEXT = {
+  allow: '바로 실행',
+  ask: '매번 사용자 승인',
+  deny: '실행하지 않음',
+} as const;
+
 export function configShow(runtime: Runtime, json: boolean): number {
   const { config, user, io } = runtime;
   const apiKeyEnv = config.provider.apiKeyEnv;
@@ -86,7 +92,7 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     `  차단 호스트: ${policy.network.deniedHosts.join(', ') || '(없음)'}`,
     `  https 강제: ${policy.network.requireTls ? '예' : '아니오'}`,
     '  ※ 애플리케이션 수준 검사입니다. OS·네트워크 수준 차단을 대신하지 않습니다.',
-    '  도구(자식 프로세스) 트래픽: 모두 거부 - 실행 도구가 없어 해당 없음(OS 격리는 Phase 5)',
+    '  도구(자식 프로세스) 트래픽: 모두 거부 - 프로세스를 띄우는 도구가 없어 해당 없음(OS 격리는 Phase 5)',
     '',
     '[모델 보안 프로필]',
     ...(profiles.length === 0
@@ -101,6 +107,15 @@ export function policyShow(runtime: Runtime, json: boolean): number {
       (t) =>
         `  ${t.allowed ? '허용' : '거부'}  ${t.name} [${t.capabilities.join(', ')}]${t.reason ? ` - ${TOOL_REASON_TEXT[t.reason]}` : ''}`,
     ),
+    '',
+    '[승인 - 허용된 도구를 실행하기 전]',
+    `  읽기 도구: ${APPROVAL_RULE_TEXT[policy.approval.read ?? 'ask']}`,
+    '  ※ 비대화형 실행(ask 명령)에서는 승인이 필요한 호출을 거부합니다.',
+    '',
+    `[민감 파일 - 도구가 읽기·목록·검색에서 제외 (애플리케이션 수준 L1)]`,
+    `  내장 ${policy.files.builtinCount}개: ${policy.files.deny.slice(0, policy.files.builtinCount).join(' ')}`,
+    `  추가 ${policy.files.deny.length - policy.files.builtinCount}개: ${policy.files.deny.slice(policy.files.builtinCount).join(' ') || '(없음)'}`,
+    '  ※ 경로 이름 기준 검사입니다(심볼릭 링크는 실제 경로도 검사). 하드 링크·복사본은 막지 못합니다.',
     '',
     '[실행 잠금 - OS 격리 구현 전까지 변경 불가]',
     `  셸 실행: ${policy.execution.shell === 'disabled' ? '비활성화' : policy.execution.shell}`,

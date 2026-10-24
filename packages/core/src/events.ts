@@ -3,6 +3,14 @@
 
 import type { ErrorCode } from '@blackbear/shared';
 import type { ToolDenyReason } from '@blackbear/policy';
+
+/** Why a tool call did not run: a permission check, an unknown name, or the approval step. */
+export type ToolDeniedReason =
+  | ToolDenyReason
+  | 'unknown_tool'
+  | 'approval_policy'
+  | 'approval_user'
+  | 'approval_non_interactive';
 import type { Usage } from '@blackbear/providers';
 
 export type TurnStatus = 'completed' | 'cancelled' | 'timeout' | 'max_iterations' | 'error';
@@ -12,7 +20,14 @@ export type AgentEvent =
   | { type: 'iteration_start'; opId: string; iteration: number; maxIterations: number }
   | { type: 'assistant_delta'; opId: string; delta: string }
   | { type: 'assistant_message'; opId: string; text: string; toolCallCount: number }
-  | { type: 'tool_call'; opId: string; callId: string; toolName: string }
+  | {
+      type: 'tool_call';
+      opId: string;
+      callId: string;
+      toolName: string;
+      /** Display-only description of the call (e.g. a path); never logged. */
+      summary: string;
+    }
   | {
       type: 'tool_result';
       opId: string;
@@ -20,13 +35,17 @@ export type AgentEvent =
       toolName: string;
       ok: boolean;
       summary: string;
+      /** Display-only preview of the result (after secret masking); never logged. */
+      detail: string;
+      /** Secret-looking values replaced before the result went to the model. */
+      masked: number;
     }
   | {
       type: 'tool_denied';
       opId: string;
       callId: string;
       toolName: string;
-      reason: ToolDenyReason | 'unknown_tool';
+      reason: ToolDeniedReason;
     }
   | {
       type: 'context_trimmed';

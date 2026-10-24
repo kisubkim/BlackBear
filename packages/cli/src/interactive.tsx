@@ -13,7 +13,7 @@ import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
 import type { Session, SessionOptions } from './session.js';
 import { createModelPort } from './model-port.js';
-import { App, createTerminalKeySource } from '@blackbear/tui';
+import { App, PromptApprovals, createTerminalKeySource } from '@blackbear/tui';
 import type { ActiveTurn, BannerInfo } from '@blackbear/tui';
 
 /**
@@ -84,7 +84,8 @@ export async function runInteractive(
   }
   // Provider/policy failures surface here, before the TUI takes over the terminal.
   const setup = createProvider(runtime, deps);
-  const session = await createSession(runtime, setup, sessionOptions);
+  const approvals = new PromptApprovals();
+  const session = await createSession(runtime, setup, { ...sessionOptions, approvals });
   const active: ActiveTurn = { controller: null };
   const { ui } = runtime.config;
 
@@ -117,6 +118,7 @@ export async function runInteractive(
       sessions={session.recorder}
       models={createModelPort(runtime, setup, session.agent)}
       initialMessages={session.resumed?.messages ?? []}
+      approvals={approvals}
     />
   );
   const instance = render(app, {

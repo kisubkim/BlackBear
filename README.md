@@ -8,7 +8,8 @@
 
 지금 동작하는 기능
 
-- 인라인 대화형 TUI(Ink): 스트리밍 응답, 여러 줄 입력 편집기, 입력 기록, 붙여넣기, 슬래시 명령, 취소
+- 전체 화면 대화형 TUI(Ink): 스트리밍 응답, 여러 줄 입력 편집기, 입력 기록, 붙여넣기, 슬래시 명령, 취소, 도구 승인 질문
+- 읽기 도구: 파일 읽기·목록·glob·문자열 검색, Git status/diff/log(프로세스 실행 없음). 민감 파일 제외, 결과 비밀값 가리기
 - 세션 저장·목록·복원(로컬 SQLite), 보존 기간 자동 삭제
 - OpenAI 호환 Chat Completions 프로바이더(스트리밍·비스트리밍, tool calling 선택), 토큰 예산 기반 컨텍스트 관리
 - **기본 거부(default deny)** 보안 정책: 관리자 정책 > 모델 보안 프로필 > 에이전트 모드 > 사용자 설정
@@ -20,18 +21,18 @@
 
 ## 문서
 
-| 문서                                           | 내용                                                       |
-| ---------------------------------------------- | ---------------------------------------------------------- |
-| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                               |
-| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                            |
-| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이       |
-| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                     |
-| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                           |
-| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                           |
-| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                               |
-| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검                                      |
-| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                          |
-| [ADR](docs/ADR/)                               | 기술 스택(0001), 보안 정책(0002), 전체 화면 TUI(0003) 결정 |
+| 문서                                           | 내용                                                                                     |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                             |
+| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                          |
+| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                     |
+| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                   |
+| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                         |
+| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                         |
+| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                             |
+| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검                                                                    |
+| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                        |
+| [ADR](docs/ADR/)                               | 기술 스택(0001), 보안 정책(0002), 전체 화면 TUI(0003), 프로세스 없는 Git 조회(0004) 결정 |
 
 ## 요구 사항
 
@@ -95,12 +96,32 @@ Ask · gemma4:12b  /status              ← 모드(자홍)·모델(청록)
 | Tab / Shift+Tab                      | 명령 자동 완성 / 모드 전환                                   |
 | Esc                                  | 응답 취소(대기 중 입력은 입력창으로), 목록 닫기, 입력 지우기 |
 | Ctrl+C                               | 응답 취소 → 입력 지우기 → 종료                               |
+| Ctrl+O                               | 도구 실행 결과 미리보기 펼치기/접기                          |
 
 - `/`를 입력하면 명령 목록이 대화 위에 겹쳐 펼쳐집니다(대화 내용은 움직이지 않음). ↑↓·Enter 또는 마우스 클릭으로 고릅니다.
 - `/model`, `/mode`, `/resume`은 Enter를 누르면 고를 수 있는 목록(모델·모드·저장된 세션)이 열립니다. 세션은 제목·시간·마지막 질문으로 보입니다.
 - 마우스 입력을 앱이 받으므로 글자를 드래그해 복사할 때는 **Shift+드래그**를 쓰세요. 사용자 설정 `ui.mouse: false`로 마우스 입력을 끌 수 있습니다.
 - 응답을 기다리는 동안 입력창 바로 위에 작업 상태(생각 중 / 답변 쓰는 중 / 도구 실행 중, 경과 시간)가 표시됩니다. 응답 중 입력해 둔 질문까지 이어서 처리하는 동안 시간이 누적됩니다.
+- 도구 실행에 승인이 필요하면 입력창 위에 질문이 열립니다: `1` 이번만 허용, `2` 이 세션 동안 그 도구 허용, `3`/Esc 거부(↑↓·Enter, 클릭도 가능). 질문이 열린 동안 다른 키는 입력창으로 가지 않습니다.
 - Plan·Architect·Code 모드는 Phase 4, Debug 모드는 Phase 5에서 승인·격리 기능과 함께 제공됩니다.
+
+## 도구
+
+모든 도구는 **읽기 전용**이고 프로세스를 실행하지 않습니다. 관리자 정책 `tools.allowed`와 모델 프로필에 있어야 모델에 제공됩니다.
+
+| 도구                                | 하는 일                                                                                                          |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `current_time`                      | 현재 날짜·시간                                                                                                   |
+| `read_file`                         | 텍스트 파일 읽기(64KB, 줄 범위 지정 가능)                                                                        |
+| `list_dir`                          | 폴더 하나의 항목                                                                                                 |
+| `glob_files`                        | glob 패턴으로 파일 찾기(`.gitignore` 대상 제외)                                                                  |
+| `search_text`                       | 문자열 검색(정규식 아님, `.gitignore` 대상 제외)                                                                 |
+| `git_status`, `git_diff`, `git_log` | 변경 목록·diff·커밋 목록(git 실행 파일 없이 직접 읽음, [ADR 0004](docs/ADR/0004-git-read-without-subprocess.md)) |
+
+- 작업 디렉터리 밖은 읽지 않습니다. 심볼릭 링크는 실제 경로로 다시 검사하고, 목록·검색은 링크를 따라가지 않습니다.
+- **민감 파일**(`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `.ssh/`, `.aws/`, `.npmrc`, `.git/` 등 내장 목록 + 관리자·사용자 추가)은 읽기·목록·검색·Git diff 모두에서 제외합니다. 대소문자를 바꾸거나 링크를 거쳐도 마찬가지입니다. Blackbear 앱 안의 검사(L1)이므로 하드 링크·복사본까지는 막지 못합니다.
+- 도구 결과에서 비밀값처럼 보이는 값(개인 키, 토큰 형식, `PASSWORD=...` 등)은 모델에 보내기 전에 `[REDACTED]`로 바꾸고 화면에 개수를 표시합니다. 패턴 검사라 완전하지 않습니다.
+- 승인: 범주별 규칙(`allow` 바로 실행 / `ask` 매번 승인 / `deny` 실행 안 함). 읽기 도구의 기본은 `allow`이고, 관리자가 `tools.approval.read`로 바꿀 수 있습니다. `blackbear ask`처럼 비대화형으로 실행하면 승인이 필요한 호출은 거부됩니다.
 
 ## 세션
 
@@ -147,11 +168,35 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
   "modelProfiles": {
     "Qwen/Qwen2.5-Coder-32B-Instruct": {
       "maxMode": "code",
-      "tools": ["current_time"],
+      "tools": [
+        "current_time",
+        "read_file",
+        "list_dir",
+        "glob_files",
+        "search_text",
+        "git_status",
+        "git_diff",
+        "git_log"
+      ],
       "maxIterations": 8
     }
   },
-  "tools": { "allowed": ["current_time"], "shell": "disabled", "untrusted": "disabled" },
+  "tools": {
+    "allowed": [
+      "current_time",
+      "read_file",
+      "list_dir",
+      "glob_files",
+      "search_text",
+      "git_status",
+      "git_diff",
+      "git_log"
+    ],
+    "shell": "disabled",
+    "untrusted": "disabled",
+    "approval": { "read": "allow" }
+  },
+  "files": { "deny": ["**/*.sqlite"] },
   "session": { "persistence": true, "maxRetentionDays": 30 },
   "agent": { "maxIterations": 8 }
 }
@@ -159,6 +204,8 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 
 - `network.model`: Blackbear가 LLM 서버로 보내는 요청. scheme·host·port가 정확히 같고 경로가 같거나 그 하위일 때만 허용합니다. 와일드카드는 없습니다. `deny`는 해당 호스트와 모든 하위 도메인을 차단하며 허용보다 우선합니다.
 - `network.tools`: 자식 프로세스 트래픽. OS 격리(Phase 5) 전까지 `"deny-all"`만 허용됩니다.
+- `tools.approval.read`: 읽기 도구 실행 전 승인(`allow` 기본, `ask`, `deny`).
+- `files.deny`: 민감 파일 패턴을 **추가**합니다(내장 목록은 항상 적용). `/`로 시작하면 작업 폴더 기준, 아니면 어느 깊이든 일치합니다.
 - `modelProfiles`: **모델 허용 목록 겸 모델별 보안 프로필**입니다. 프로필이 있는 모델만 쓸 수 있고, `"*"`는 그 밖의 모든 모델에 적용됩니다. 프로필은 최대 모드, 도구(전역 `tools.allowed`의 부분집합), 최대 반복을 더 좁힐 수 있습니다.
 - 알 수 없는 키가 있거나 형식이 틀린 정책은 **무효**로 처리되고, 그때는 기본 거부로 동작합니다(fail closed). 아직 집행하지 않는 항목은 스키마에 없습니다.
 - **schemaVersion 1**(Phase 1 형식)도 읽습니다. v2로 변환하며 모든 모델의 최대 모드는 `ask`가 됩니다. 변환 결과가 v1보다 넓어지지 않음을 속성 테스트로 검증합니다.
@@ -191,7 +238,7 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 - `contextTokens`: 서버의 컨텍스트 길이(vLLM `--max-model-len`). 지정하면 토큰 예산으로 오래된 대화를 잘라냅니다. 토큰 수는 근사치로 시작해 서버가 알려 주는 `usage.prompt_tokens`로 보정합니다. 지정하지 않으면 문자 수(`agent.maxContextChars`) 기준입니다.
 - `toolCalling`: vLLM을 `--enable-auto-tool-choice --tool-call-parser <parser>`로 띄운 경우에만 `true`로 하세요. 지원하지 않는 서버·모델에서는 HTTP 400이 나며, 화면에 서버 메시지가 함께 표시됩니다.
 - API 키는 설정 파일에 넣을 수 없습니다. 키를 담은 **환경 변수 이름**만 `apiKeyEnv`에 적습니다.
-- 사용자 설정은 정책을 **좁히기만** 할 수 있습니다: `restrictions.allowedEndpoints`(관리자 허용 범위 안의 항목만 유효), `restrictions.disabledTools`, 더 낮은 `agent.maxIterations`·`session.retentionDays`.
+- 사용자 설정은 정책을 **좁히기만** 할 수 있습니다: `restrictions.allowedEndpoints`(관리자 허용 범위 안의 항목만 유효), `restrictions.disabledTools`, `restrictions.deniedFiles`(민감 파일 추가), `restrictions.approval.read`(더 엄격하게만, 예: `"ask"`), 더 낮은 `agent.maxIterations`·`session.retentionDays`.
 
 ### 3. 확인과 대화
 
@@ -282,9 +329,9 @@ blackbear ask    --base-url http://127.0.0.1:9999/v1 -m <모델ID> "안녕"   # 
 packages/
   shared/     오류 코드, 마스킹, 취소·타임아웃 유틸
   telemetry/  구조화 로거(향후 OpenTelemetry)
-  policy/     정책·설정 스키마(zod), 우선순위 해석, 모델 프로필, 모드, 엔드포인트 검증, 도구 권한, 감사 이벤트
+  policy/     정책·설정 스키마(zod), 우선순위 해석, 모델 프로필, 모드, 엔드포인트 검증, 도구 권한, 승인 엔진, 민감 파일 목록, 감사 이벤트
   providers/  메시지 타입, LLM 프로바이더 추상화(OpenAI 호환, Mock)
-  tools/      도구와 도구 레지스트리
+  tools/      읽기 도구(파일·검색·Git)와 도구 레지스트리
   session/    세션 저장소(node:sqlite)
   core/       Agent Loop, 도메인 이벤트, 대화·컨텍스트 관리
   tui/        Ink UI, 키 파서, 여러 줄 편집기, 슬래시 명령

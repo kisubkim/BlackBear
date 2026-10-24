@@ -4,6 +4,8 @@
 import type { Logger, WritableLevel } from '@blackbear/telemetry';
 import type { EndpointDenyReason } from './endpoint.js';
 import type { SourceStatus } from './policy.js';
+import type { ApprovalOutcome, ApprovalScope } from './approval.js';
+import type { ToolCategory } from './modes.js';
 import type { ToolDenyReason } from './permissions.js';
 
 /**
@@ -30,6 +32,18 @@ export type SecurityAuditEvent =
   | { type: 'model.denied'; model: string }
   | { type: 'tool.allowed'; tool: string; callId: string }
   | { type: 'tool.denied'; tool: string; callId: string; reason: ToolDenyReason | 'unknown_tool' }
+  | { type: 'approval.requested'; tool: string; callId: string; category: ToolCategory }
+  | {
+      type: 'approval.resolved';
+      tool: string;
+      callId: string;
+      approved: boolean;
+      by: ApprovalOutcome['by'];
+      scope?: ApprovalScope;
+    }
+  /** `pattern` is the matched deny-list entry; the requested path is not recorded. */
+  | { type: 'file.sensitive_blocked'; tool: string; callId: string; pattern: string }
+  | { type: 'tool.secret_masked'; tool: string; callId: string; count: number }
   | { type: 'secret.missing'; envName: string };
 
 export type SecurityAuditType = SecurityAuditEvent['type'];
@@ -44,6 +58,10 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'model.denied': 'warn',
   'tool.allowed': 'info',
   'tool.denied': 'warn',
+  'approval.requested': 'info',
+  'approval.resolved': 'info',
+  'file.sensitive_blocked': 'warn',
+  'tool.secret_masked': 'warn',
   'secret.missing': 'warn',
 };
 

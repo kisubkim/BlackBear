@@ -8,7 +8,7 @@ import { MockProvider } from '@blackbear/providers';
 import type { ChatMessage, MockTurn } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
-import { App, ManualKeySource } from '@blackbear/tui';
+import { App, ManualKeySource, PromptApprovals } from '@blackbear/tui';
 import type { ActiveTurn, ModelPort, SessionPort } from '@blackbear/tui';
 import { policyFrom } from '../../policy/test/helpers.js';
 
@@ -59,9 +59,16 @@ const SAVED: LoadedSession = {
 };
 
 function setup(
-  options: { script?: MockTurn[]; chunkDelayMs?: number; initial?: ChatMessage[] } = {},
+  options: {
+    script?: MockTurn[];
+    chunkDelayMs?: number;
+    initial?: ChatMessage[];
+    /** Require approval for read tools and answer through the TUI. */
+    askRead?: boolean;
+  } = {},
 ) {
   const events = new EventDispatcher();
+  const approvals = new PromptApprovals();
   const agent = new Agent(new Conversation(), {
     provider: new MockProvider({
       ...(options.script ? { script: options.script } : {}),
@@ -71,9 +78,13 @@ function setup(
     tools: new ToolRegistry(builtinTools()),
     policy: policyFrom({
       schemaVersion: 2,
-      tools: { allowed: ['current_time'] },
+      tools: {
+        allowed: ['current_time', 'list_dir'],
+        ...(options.askRead ? { approval: { read: 'ask' } } : {}),
+      },
       modelProfiles: { 'mock-echo': { maxMode: 'code' }, other: {} },
     }),
+    approvals,
     events,
     maxIterations: 4,
     turnTimeoutMs: 5_000,
@@ -114,6 +125,7 @@ function setup(
       models={models}
       initialMessages={options.initial ?? []}
       flushMs={5}
+      approvals={approvals}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -182,8 +194,10 @@ describe('TUI', () => {
     const { app, keys, screen } = setup();
     keys.send('지금 시간?');
     keys.send(ENTER);
-    await waitFor(() => screen().includes('✓ current_time'));
-    expect(screen()).toContain('⚙ current_time 실행 중');
+    await waitFor(() => frame(app).includes('✓ current_time'));
+    // The running line is updated in place with the result, not followed by a second line.
+    expect(frame(app).match(/[⚙✓✗] current_time/g)).toHaveLength(1);
+    expect(screen()).not.toContain('거부');
     app.unmount();
   });
 
@@ -556,6 +570,81 @@ describe('TUI', () => {
     // The second turn starts after more than a second of work; the timer does not reset to 0.
     await waitFor(() => /[✦✧] .*\(([1-9]\d*)초/.test(frame(app)), 300);
     await waitFor(() => !frame(app).includes('Esc 취소'), 5_000);
+    app.unmount();
+  });
+
+  it('asks for approval above the input and runs the tool after "1"', async () => {
+    const { app, keys, screen } = setup({
+      askRead: true,
+      script: [
+        { toolCalls: [{ name: 'list_dir', arguments: { path: 'packages' } }] },
+        { text: '끝' },
+      ],
+    });
+    keys.send('목록');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('? 도구 실행 승인: list_dir · packages'));
+    const rows = frame(app).split('\n');
+    const heading = rows.findIndex((r) => r.includes('? 도구 실행 승인'));
+    expect(rows.slice(heading + 1, heading + 4)).toEqual([
+      '› 1. 이번만 허용',
+      '  2. 이 세션 동안 list_dir 허용',
+      '  3. 거부 (Esc)',
+    ]);
+    expect(frame(app)).toContain('승인 기다리는 중: list_dir');
+    // Typing does not reach the editor while the question is open.
+    keys.send('x');
+    expect(frame(app)).not.toContain('› x');
+    keys.send('1');
+    await waitFor(() => screen().includes('✓ list_dir packages'));
+    expect(frame(app)).not.toContain('? 도구 실행 승인');
+    app.unmount();
+  });
+
+  it('refuses with Esc and shows why', async () => {
+    const { app, keys } = setup({
+      askRead: true,
+      script: [{ toolCalls: [{ name: 'list_dir', arguments: {} }] }, { text: '끝' }],
+    });
+    keys.send('목록');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('? 도구 실행 승인'));
+    keys.send(ESC);
+    await waitFor(() => frame(app).includes('⛔ list_dir . 거부됨: 사용자가 승인하지 않았습니다'));
+    app.unmount();
+  });
+
+  it('answers by clicking a choice', async () => {
+    const { app, keys } = setup({
+      askRead: true,
+      script: [{ toolCalls: [{ name: 'list_dir', arguments: {} }] }, { text: '끝' }],
+    });
+    keys.send('목록');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('? 도구 실행 승인'));
+    const rows = frame(app).split('\n');
+    const y = rows.findIndex((r) => r.includes('3. 거부')) + 1;
+    keys.send(`${ESC}[<0;5;${y}M`);
+    await waitFor(() => frame(app).includes('거부됨: 사용자가 승인하지 않았습니다'));
+    app.unmount();
+  });
+
+  it('expands and collapses tool details with Ctrl+O', async () => {
+    const { app, keys } = setup({
+      script: [
+        { toolCalls: [{ name: 'list_dir', arguments: { path: 'packages' } }] },
+        { text: '끝' },
+      ],
+    });
+    keys.send('목록');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('Ctrl+O 도구 상세 펼치기'));
+    expect(frame(app)).not.toContain('    tui/');
+    keys.send('\x0f');
+    await waitFor(() => frame(app).includes('    tui/'));
+    expect(frame(app)).toContain('Ctrl+O 도구 상세 접기');
+    keys.send('\x0f');
+    await waitFor(() => !frame(app).includes('    tui/'));
     app.unmount();
   });
 

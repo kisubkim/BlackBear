@@ -2,14 +2,34 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { formatError } from '@blackbear/shared';
-import { TOOL_REASON_TEXT } from '@blackbear/policy';
+import { APPROVAL_DENY_TEXT, TOOL_REASON_TEXT } from '@blackbear/policy';
+import type { ToolDeniedReason } from '@blackbear/core';
 import { ExitCode, exitCodeFor } from '../io.js';
 import { createProvider } from '../runtime.js';
 import type { Runtime, RuntimeDeps } from '../runtime.js';
 import { createSession } from '../session.js';
 import type { SessionOptions } from '../session.js';
 
-/** One-shot, non-interactive turn: answer on stdout, tool events and errors on stderr. */
+export function deniedText(reason: ToolDeniedReason): string {
+  switch (reason) {
+    case 'unknown_tool':
+      return '알 수 없는 도구';
+    case 'approval_policy':
+      return APPROVAL_DENY_TEXT.policy;
+    case 'approval_user':
+      return APPROVAL_DENY_TEXT.user;
+    case 'approval_non_interactive':
+      return APPROVAL_DENY_TEXT.non_interactive;
+    default:
+      return TOOL_REASON_TEXT[reason];
+  }
+}
+
+/**
+ * One-shot, non-interactive turn: answer on stdout, tool events and errors on
+ * stderr. Nobody can answer approval questions here, so calls that need
+ * approval are refused.
+ */
 export async function ask(
   runtime: Runtime,
   prompt: string,
@@ -32,14 +52,18 @@ export async function ask(
   events.on('context_trimmed', (e) =>
     io.stderr.write(`[컨텍스트] 오래된 메시지 ${e.droppedMessages}개 제외\n`),
   );
-  events.on('tool_call', (e) => io.stderr.write(`[도구] ${e.toolName} 실행\n`));
-  events.on('tool_result', (e) =>
-    io.stderr.write(`[도구] ${e.toolName} ${e.ok ? '완료' : '실패'} (${e.summary})\n`),
+  events.on('tool_call', (e) =>
+    io.stderr.write(`[도구] ${e.toolName}${e.summary ? ` ${e.summary}` : ''} 실행\n`),
   );
-  events.on('tool_denied', (e) =>
+  events.on('tool_result', (e) => {
+    const failure = e.ok ? '' : `: ${e.detail}`;
+    const masked = e.masked > 0 ? ` · 비밀값 ${e.masked}개 가림` : '';
     io.stderr.write(
-      `[도구] ${e.toolName} 거부: ${e.reason === 'unknown_tool' ? '알 수 없는 도구' : TOOL_REASON_TEXT[e.reason]}\n`,
-    ),
+      `[도구] ${e.toolName} ${e.ok ? '완료' : '실패'} (${e.summary}${failure}${masked})\n`,
+    );
+  });
+  events.on('tool_denied', (e) =>
+    io.stderr.write(`[도구] ${e.toolName} 거부: ${deniedText(e.reason)}\n`),
   );
 
   const result = await session.agent.runTurn(prompt, signal).finally(() => session.close());

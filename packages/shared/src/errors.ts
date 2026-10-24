@@ -21,6 +21,8 @@ export const ErrorCode = {
   PolicyEndpointDenied: 'BB_POLICY_ENDPOINT_DENIED',
   PolicyModelDenied: 'BB_POLICY_MODEL_DENIED',
   PolicyToolDenied: 'BB_POLICY_TOOL_DENIED',
+  PolicyFileDenied: 'BB_POLICY_FILE_DENIED',
+  ApprovalDenied: 'BB_APPROVAL_DENIED',
 
   ProviderUnauthorized: 'BB_PROVIDER_UNAUTHORIZED',
   ProviderNotFound: 'BB_PROVIDER_NOT_FOUND',

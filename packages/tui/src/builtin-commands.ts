@@ -89,6 +89,8 @@ const newConversation: SlashCommand<AppContext> = {
   run: (_args, ctx) => {
     if (ctx.sessions) ctx.sessions.startNew();
     else ctx.agent.conversation.clear();
+    // "For this session" approvals do not carry over into a new conversation.
+    ctx.agent.resetApprovals();
     ctx.resetScreen(
       [],
       ctx.sessions

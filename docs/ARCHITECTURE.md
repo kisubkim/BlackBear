@@ -15,22 +15,22 @@
 
 요구된 14개 모듈과 패키지 배치입니다. 패키지는 npm workspaces(`packages/*`)이며, 모듈 수만큼 패키지를 만들지 않고 변경 이유가 같은 모듈을 묶습니다.
 
-| #   | 모듈                        | 패키지                 | 핵심 인터페이스                                    | 상태(Phase 2 종료 시점)                    |
-| --- | --------------------------- | ---------------------- | -------------------------------------------------- | ------------------------------------------ |
-| 1   | CLI 부트스트랩·명령 라우팅  | `cli`                  | `parseCli`, `main(argv, io, deps)`                 | 구현                                       |
-| 2   | 터미널 UI·입력 편집기       | `tui`                  | `App`, `KeySource`, `SessionPort`, `ModelPort`     | 구현(여러 줄 편집기, 키 파서, 슬래시 명령) |
-| 3   | 에이전트 코어·실행 루프     | `core`                 | `Agent.runTurn`, `AgentEvent`                      | 구현(모델·모드 전환 포함)                  |
-| 4   | 대화·컨텍스트 관리          | `core` (`context/`)    | `ContextManager`, `Conversation`, `TokenEstimator` | 구현(토큰 예산, 요약 압축은 미구현)        |
-| 5   | LLM 프로바이더 추상화       | `providers`            | `LlmProvider`                                      | 구현                                       |
-| 6   | vLLM/OpenAI 호환 프로바이더 | `providers`            | `OpenAICompatibleProvider`                         | 구현                                       |
-| 7   | 파일·셸·검색·Git 도구       | `tools`                | `Tool`, `ToolRegistry`                             | 읽기 도구 2개(Phase 3에서 확장)            |
-| 8   | 권한·승인 엔진              | `policy` (`approval/`) | `ApprovalEngine`, `ApprovalPort`                   | 없음(Phase 3)                              |
-| 9   | 보안 정책 엔진              | `policy`               | `resolvePolicy`, `evaluate*`, `modelProfileFor`    | 구현(스키마 v2, 모델 프로필, 모드)         |
-| 10  | 네트워크 정책·집행 어댑터   | `sandbox`              | `EnforcementAdapter`                               | 없음(앱 수준 검사만, Phase 5)              |
-| 11  | 세션 영속화                 | `session`              | `SessionStore`                                     | 구현(node:sqlite)                          |
-| 12  | 로그·지표·분산 추적         | `telemetry`            | `Logger` (향후 `Telemetry`)                        | 로그 구현, OTel은 Phase 6                  |
-| 13  | 기업 정책 연동              | `policy` (`sources/`)  | `PolicySource`(파일/서명 파일/원격)                | 파일 로더만(Phase 7)                       |
-| 14  | 진단·문제 해결              | `cli`                  | `doctor`                                           | 구현                                       |
+| #   | 모듈                        | 패키지                   | 핵심 인터페이스                                    | 상태(Phase 2 종료 시점)                    |
+| --- | --------------------------- | ------------------------ | -------------------------------------------------- | ------------------------------------------ |
+| 1   | CLI 부트스트랩·명령 라우팅  | `cli`                    | `parseCli`, `main(argv, io, deps)`                 | 구현                                       |
+| 2   | 터미널 UI·입력 편집기       | `tui`                    | `App`, `KeySource`, `SessionPort`, `ModelPort`     | 구현(여러 줄 편집기, 키 파서, 슬래시 명령) |
+| 3   | 에이전트 코어·실행 루프     | `core`                   | `Agent.runTurn`, `AgentEvent`                      | 구현(모델·모드 전환 포함)                  |
+| 4   | 대화·컨텍스트 관리          | `core` (`context/`)      | `ContextManager`, `Conversation`, `TokenEstimator` | 구현(토큰 예산, 요약 압축은 미구현)        |
+| 5   | LLM 프로바이더 추상화       | `providers`              | `LlmProvider`                                      | 구현                                       |
+| 6   | vLLM/OpenAI 호환 프로바이더 | `providers`              | `OpenAICompatibleProvider`                         | 구현                                       |
+| 7   | 파일·셸·검색·Git 도구       | `tools`                  | `Tool`, `ToolRegistry`                             | 읽기 도구 8개(Phase 3), 셸 없음            |
+| 8   | 권한·승인 엔진              | `policy` (`approval.ts`) | `ApprovalEngine`, `ApprovalPort`                   | 구현(범주별 allow/ask/deny, Phase 3)       |
+| 9   | 보안 정책 엔진              | `policy`                 | `resolvePolicy`, `evaluate*`, `modelProfileFor`    | 구현(스키마 v2, 모델 프로필, 모드)         |
+| 10  | 네트워크 정책·집행 어댑터   | `sandbox`                | `EnforcementAdapter`                               | 없음(앱 수준 검사만, Phase 5)              |
+| 11  | 세션 영속화                 | `session`                | `SessionStore`                                     | 구현(node:sqlite)                          |
+| 12  | 로그·지표·분산 추적         | `telemetry`              | `Logger` (향후 `Telemetry`)                        | 로그 구현, OTel은 Phase 6                  |
+| 13  | 기업 정책 연동              | `policy` (`sources/`)    | `PolicySource`(파일/서명 파일/원격)                | 파일 로더만(Phase 7)                       |
+| 14  | 진단·문제 해결              | `cli`                    | `doctor`                                           | 구현                                       |
 
 ### 2.1 패키지 의존 방향
 
@@ -123,7 +123,8 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
   - `contextTokens`가 없으면 문자 예산(`agent.maxContextChars`).
   - 잘라냈으면 `context_trimmed` 이벤트로 화면에 알립니다(턴당 1회).
   - 오래된 교환의 요약 압축은 미구현입니다(요약 요청도 같은 정책을 적용해야 하므로 Phase 3 이후 검토).
-- 파일 내용을 컨텍스트에 넣기 전 민감 파일 검사·비밀값 검출(§SECURITY 5).
+- 파일 내용을 컨텍스트에 넣기 전 민감 파일 검사·비밀값 가리기(§SECURITY 5, Phase 3 구현). 도구 결과는 `Agent`가 모델에 보내기 전에 `maskSecrets`를 거칩니다.
+- 기본 시스템 프롬프트는 도구 결과를 데이터로만 다루라고 지시합니다. 이것은 보조 수단이며, 인젝션 대응의 실제 통제는 경로 거부·승인·도구 범위입니다.
 
 ## 6. 세션 영속화
 
@@ -139,7 +140,7 @@ CREATE TABLE messages (session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE
   PRIMARY KEY (session_id, seq));
 ```
 
-- 승인 기록 테이블은 승인 엔진(Phase 3)과 함께 추가합니다.
+- 승인 기록은 세션 DB에 저장하지 않고 감사 로그(`approval.*`)에만 남깁니다(Phase 3 결정). "이 세션 동안" 승인은 메모리에만 있어 재시작·`/new` 후 다시 묻습니다.
 - 저장 시점: 턴 종료마다 `SessionRecorder.save()`(cli). 실패한 반복은 턴 안에서 롤백되므로 직전 저장 이후 기록은 덧붙기만 합니다. 그래서 새 메시지만 추가(append)합니다. 세션 행은 첫 저장 때 만들어 빈 세션이 남지 않습니다.
 - 세션 DB에는 **대화 내용이 들어갑니다**(복원을 위해 필요). 로그·텔레메트리와 달리 로컬 사용자 데이터로 취급하고, 보존 기간(`session.retentionDays`, 관리자 상한)·삭제 명령·관리자 비활성화(`session.persistence`)·`--ephemeral`을 둡니다. 파일 암호화(DPAPI/libsecret)는 P2.
 - `cwd`는 원문 대신 SHA-256 해시 앞 32자리와 표시용 폴더 이름을 저장합니다.
@@ -212,22 +213,22 @@ CREATE TABLE messages (session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE
 Phase 1 코드는 이 문서보다 먼저 작성되었습니다(경위는 [DEVELOPMENT_HISTORY](DEVELOPMENT_HISTORY.md)).
 Phase 1.5와 Phase 2에서 대부분을 맞췄고, 남은 차이는 다음과 같습니다.
 
-| 영역                      | 현재                                                                | 목표                                                    | 조치 시점                            |
-| ------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------- | ------------------------------------ |
-| 패키지 구성               | **§2 구성으로 재배치 완료**(Phase 2)                                | -                                                       | 완료                                 |
-| 코어-UI 분리              | **ESLint로 강제**(Phase 1.5, Phase 2에서 계층 규칙으로 확장)        | -                                                       | 완료                                 |
-| 정책 스키마               | **v2**: 모델/도구 트래픽 분리, 모델 프로필, 세션 정책. v1 자동 변환 | 민감 파일, 승인 규칙, MCP, 텔레메트리 전송 항목 추가    | 각 기능 단계(3·6·7)                  |
-| 입력 편집기               | **자체 여러 줄 편집기**(Phase 2)                                    | -                                                       | 완료                                 |
-| 세션                      | **SQLite 저장·복원·보존 기간**(Phase 2), 평문 저장                  | 파일 암호화(DPAPI/libsecret)                            | P2                                   |
-| 컨텍스트                  | **토큰 예산 + 사용량 보정**(Phase 2)                                | 오래된 교환 요약 압축                                   | Phase 3 이후                         |
-| 에이전트 모드             | Ask만 사용 가능                                                     | Plan·Architect·Code(Phase 4), Debug(Phase 5)            | Phase 4·5                            |
-| 승인 엔진                 | 없음(정책 허용/거부만)                                              | allow/deny/ask + `ApprovalPort`                         | Phase 3                              |
-| `read_file` 도구          | 작업 디렉터리 제한만, **민감 파일 차단 없음**                       | 민감 파일 차단 목록 + 비밀값 검출                       | Phase 3 전까지 관리자 허용 금지 권고 |
-| 네트워크 집행             | 앱 수준 검사만                                                      | OS 어댑터 + 수준 표시                                   | Phase 5                              |
-| 관측                      | 자체 Logger(JSON Lines), 로그 보존 기간 없음                        | OTel 브리지, 로그 보존 기간·회전                        | Phase 6                              |
-| 관리자 정책 위치 보호     | 파일 존재만 확인                                                    | 설치 프로그램이 ACL 설정, 신뢰 조건 검사(§SECURITY 3.4) | Phase 7                              |
-| 단축 실행 파일            | 미등록(문서만)                                                      | `bb` 충돌 검사 설치                                     | Phase 8                              |
-| 저작권 헤더·라이선스 검사 | **적용됨**(Phase 1.5)                                               | -                                                       | 완료                                 |
+| 영역                      | 현재                                                                                                   | 목표                                                    | 조치 시점             |
+| ------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- | --------------------- |
+| 패키지 구성               | **§2 구성으로 재배치 완료**(Phase 2)                                                                   | -                                                       | 완료                  |
+| 코어-UI 분리              | **ESLint로 강제**(Phase 1.5, Phase 2에서 계층 규칙으로 확장)                                           | -                                                       | 완료                  |
+| 정책 스키마               | **v2**: 모델/도구 트래픽 분리, 모델 프로필, 세션 정책, 민감 파일·읽기 승인 규칙(Phase 3). v1 자동 변환 | 쓰기·실행 승인 규칙, MCP, 텔레메트리 전송 항목 추가     | 각 기능 단계(4·5·6·7) |
+| 입력 편집기               | **자체 여러 줄 편집기**(Phase 2)                                                                       | -                                                       | 완료                  |
+| 세션                      | **SQLite 저장·복원·보존 기간**(Phase 2), 평문 저장                                                     | 파일 암호화(DPAPI/libsecret)                            | P2                    |
+| 컨텍스트                  | **토큰 예산 + 사용량 보정**(Phase 2)                                                                   | 오래된 교환 요약 압축                                   | Phase 3 이후          |
+| 에이전트 모드             | Ask만 사용 가능                                                                                        | Plan·Architect·Code(Phase 4), Debug(Phase 5)            | Phase 4·5             |
+| 승인 엔진                 | **allow/deny/ask + `ApprovalPort`**(Phase 3), 범위는 1회·세션 내 같은 도구                             | 인자 패턴별 승인, diff·명령 미리보기                    | Phase 4·5             |
+| 읽기 도구                 | **민감 파일 거부 + 결과 비밀값 가리기**(Phase 3)                                                       | -                                                       | 완료                  |
+| 네트워크 집행             | 앱 수준 검사만                                                                                         | OS 어댑터 + 수준 표시                                   | Phase 5               |
+| 관측                      | 자체 Logger(JSON Lines), 로그 보존 기간 없음                                                           | OTel 브리지, 로그 보존 기간·회전                        | Phase 6               |
+| 관리자 정책 위치 보호     | 파일 존재만 확인                                                                                       | 설치 프로그램이 ACL 설정, 신뢰 조건 검사(§SECURITY 3.4) | Phase 7               |
+| 단축 실행 파일            | 미등록(문서만)                                                                                         | `bb` 충돌 검사 설치                                     | Phase 8               |
+| 저작권 헤더·라이선스 검사 | **적용됨**(Phase 1.5)                                                                                  | -                                                       | 완료                  |
 
 ### 10.1 패키지 재배치 (Phase 1.5에서 계획, Phase 2에서 완료)
 

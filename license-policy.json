@@ -19,6 +19,12 @@
       "reviewedOn": "2026-10-23",
       "reviewer": "Claude Code (AI 초안) - 권리자 확인 필요",
       "note": "퍼블릭 도메인 헌정. 현재 type-fest의 (MIT OR CC0-1.0) 선택지로만 등장"
+    },
+    {
+      "license": "Zlib",
+      "reviewedOn": "2026-10-24",
+      "reviewer": "Claude Code (AI 초안) - 권리자 확인 필요",
+      "note": "관대한 라이선스(출처 오인 금지·고지 보존). pako(MIT AND Zlib, isomorphic-git 의존성)에서 사용"
     }
   ],
   "reviewRequired": ["MPL-", "LGPL-", "EPL-", "CDDL-", "CPL-", "OSL-", "EUPL-"],

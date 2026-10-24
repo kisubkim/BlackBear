@@ -44,19 +44,24 @@
 
 런타임(프로덕션) 외부 의존성: 43개(Phase 2에서 `ink-text-input` 제거 후, `npm run notices` 기준). 금지·불명 라이선스 0건. 선택적 의존성(`react-devtools-core` 등)은 설치되지 않음. GPL 계열 없음.
 개발 의존성 포함 전체: 외부 188개 - 허용 179, 검토 완료 9(ISC·BlueOak-1.0.0 등), 검토 필요·불명·금지 0 (`npm run license:check`, 2026-10-23).
+Phase 3(2026-10-24) 후: 외부 244개 - 허용 231, 검토 완료 13(Zlib 검토 기록 추가: pako), 검토 필요·불명·금지 0.
 
-| 직접 의존성                                       | 용도                                                                         | 라이선스           |
-| ------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------ |
-| `ink`                                             | TUI 렌더러                                                                   | MIT                |
-| `react`                                           | Ink 컴포넌트 모델                                                            | MIT                |
-| `node:sqlite` (Node 내장)                         | 세션 저장(Phase 2), 외부 의존성 아님                                         | (Node.js 라이선스) |
-| `wrap-ansi`                                       | TUI 줄바꿈 계산을 Ink 렌더링과 똑같이 맞추기 위해(Ink가 쓰는 것과 같은 버전) | MIT                |
-| `zod`                                             | 설정·정책 검증                                                               | MIT                |
-| `typescript` (dev)                                | 컴파일러                                                                     | Apache-2.0         |
-| `vitest` (dev)                                    | 테스트                                                                       | MIT                |
-| `eslint`, `@eslint/js`, `typescript-eslint` (dev) | 린트                                                                         | MIT                |
-| `prettier` (dev)                                  | 포맷                                                                         | MIT                |
-| `ink-testing-library` (dev)                       | TUI 테스트                                                                   | MIT                |
+| 직접 의존성                                       | 용도                                                                                    | 라이선스           |
+| ------------------------------------------------- | --------------------------------------------------------------------------------------- | ------------------ |
+| `diff` (jsdiff)                                   | Git diff 텍스트 생성(Phase 3, ADR 0004)                                                 | BSD-3-Clause       |
+| `ignore`                                          | 목록·검색에서 `.gitignore` 규칙 적용(isomorphic-git도 쓰는 같은 버전)                   | MIT                |
+| `ink`                                             | TUI 렌더러                                                                              | MIT                |
+| `isomorphic-git`                                  | 프로세스 실행 없이 Git 저장소 읽기(Phase 3, ADR 0004). 하위 의존성에 pako(MIT AND Zlib) | MIT                |
+| `picomatch`                                       | 민감 파일 패턴·glob 도구 매칭                                                           | MIT                |
+| `react`                                           | Ink 컴포넌트 모델                                                                       | MIT                |
+| `node:sqlite` (Node 내장)                         | 세션 저장(Phase 2), 외부 의존성 아님                                                    | (Node.js 라이선스) |
+| `wrap-ansi`                                       | TUI 줄바꿈 계산을 Ink 렌더링과 똑같이 맞추기 위해(Ink가 쓰는 것과 같은 버전)            | MIT                |
+| `zod`                                             | 설정·정책 검증                                                                          | MIT                |
+| `typescript` (dev)                                | 컴파일러                                                                                | Apache-2.0         |
+| `vitest` (dev)                                    | 테스트                                                                                  | MIT                |
+| `eslint`, `@eslint/js`, `typescript-eslint` (dev) | 린트                                                                                    | MIT                |
+| `prettier` (dev)                                  | 포맷                                                                                    | MIT                |
+| `ink-testing-library` (dev)                       | TUI 테스트                                                                              | MIT                |
 
 ## 5. SBOM과 자동 검사
 

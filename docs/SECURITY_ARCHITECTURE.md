@@ -26,26 +26,28 @@
 
 ## 2. 통제 현황표
 
-Phase 2 종료 시점(2026-10-23) 기준입니다.
+Phase 3 종료 시점(2026-10-24) 기준입니다.
 
-| 통제                                     | 목표 수준        | 현재 수준                           | 테스트                 | 비고                                                  |
-| ---------------------------------------- | ---------------- | ----------------------------------- | ---------------------- | ----------------------------------------------------- |
-| LLM 엔드포인트 허용 목록(모델 트래픽)    | L1 + (관리형) L3 | L1                                  | 있음                   | 요청마다 재검사, 리다이렉트 거부                      |
-| 정책 없음/무효 시 전체 거부              | L1               | L1                                  | 있음                   |                                                       |
-| 사용자 설정이 관리자 제한을 못 넓힘      | L1               | L1                                  | 있음(속성 테스트 포함) |                                                       |
-| v1 → v2 정책 변환이 넓어지지 않음        | L1               | L1                                  | 있음(속성 테스트)      | 모든 모델 최대 모드 ask                               |
-| 모델 허용 목록·모델 보안 프로필          | L1               | L1                                  | 있음                   | 프로필 없는 모델 사용 불가, `/model` 전환도 검사·감사 |
-| 에이전트 모드에 따른 도구 범주 제한      | L1               | L1                                  | 있음                   | 이 빌드는 Ask만 제공                                  |
-| 셸 실행 금지                             | L1(도구 부재)    | L1                                  | 있음                   | 실행 도구 자체가 없음, `shell.exec` 능력은 항상 거부  |
-| 자식 프로세스 네트워크 제한(도구 트래픽) | L2               | L0                                  | 없음                   | 정책 값은 `deny-all`만 허용, 셸 도구 도입 전 필수     |
-| 민감 도구 승인                           | L1               | L0                                  | 없음                   | Phase 3                                               |
-| 민감 파일 읽기 차단                      | L1               | L0                                  | 없음                   | `read_file`은 관리자 허용 시에만 활성                 |
-| 로그 마스킹                              | L1               | L1                                  | 있음                   |                                                       |
-| 세션 저장 관리자 비활성화·보존 기간      | L1               | L1                                  | 있음                   | 저장 거부·자동 삭제                                   |
-| 세션 DB 파일 보호                        | L3(OS 권한)      | POSIX 0700/0600, Windows 프로필 ACL | 일부                   | 평문 저장, 암호화 없음                                |
-| 감사 이벤트                              | L1               | L1                                  | 일부                   | 무결성(변조 방지) 없음                                |
-| 관리자 정책 파일 보호                    | L3(OS ACL)       | 미검증                              | 없음                   | 설치 프로그램 필요                                    |
-| 서명된 관리자 정책                       | L1               | L0                                  | 없음                   | 향후 기업판                                           |
+| 통제                                        | 목표 수준         | 현재 수준                           | 테스트                 | 비고                                                  |
+| ------------------------------------------- | ----------------- | ----------------------------------- | ---------------------- | ----------------------------------------------------- |
+| LLM 엔드포인트 허용 목록(모델 트래픽)       | L1 + (관리형) L3  | L1                                  | 있음                   | 요청마다 재검사, 리다이렉트 거부                      |
+| 정책 없음/무효 시 전체 거부                 | L1                | L1                                  | 있음                   |                                                       |
+| 사용자 설정이 관리자 제한을 못 넓힘         | L1                | L1                                  | 있음(속성 테스트 포함) |                                                       |
+| v1 → v2 정책 변환이 넓어지지 않음           | L1                | L1                                  | 있음(속성 테스트)      | 모든 모델 최대 모드 ask                               |
+| 모델 허용 목록·모델 보안 프로필             | L1                | L1                                  | 있음                   | 프로필 없는 모델 사용 불가, `/model` 전환도 검사·감사 |
+| 에이전트 모드에 따른 도구 범주 제한         | L1                | L1                                  | 있음                   | 이 빌드는 Ask만 제공                                  |
+| 셸 실행 금지                                | L1(도구 부재)     | L1                                  | 있음                   | 실행 도구 자체가 없음, `shell.exec` 능력은 항상 거부  |
+| 자식 프로세스 네트워크 제한(도구 트래픽)    | L2                | L0                                  | 없음                   | 정책 값은 `deny-all`만 허용, 셸 도구 도입 전 필수     |
+| 도구 실행 승인(allow/deny/ask)              | L1                | L1                                  | 있음                   | 범주별 규칙(현재 read), 비대화형은 ask → 거부         |
+| 민감 파일 접근 거부(읽기·목록·검색·Git)     | L1                | L1                                  | 있음(우회 시나리오)    | 경로 이름 기준. 하드 링크·복사본은 못 막음            |
+| 도구 결과 비밀값 가리기                     | L1                | L1                                  | 있음                   | 패턴 기반, 완전하지 않음(경로 거부가 1차 방어)        |
+| Git 조회 시 저장소 설정 기반 명령 실행 없음 | L1(프로세스 부재) | L1                                  | 있음                   | git 실행 파일을 쓰지 않음(ADR 0004)                   |
+| 로그 마스킹                                 | L1                | L1                                  | 있음                   |                                                       |
+| 세션 저장 관리자 비활성화·보존 기간         | L1                | L1                                  | 있음                   | 저장 거부·자동 삭제                                   |
+| 세션 DB 파일 보호                           | L3(OS 권한)       | POSIX 0700/0600, Windows 프로필 ACL | 일부                   | 평문 저장, 암호화 없음                                |
+| 감사 이벤트                                 | L1                | L1                                  | 일부                   | 무결성(변조 방지) 없음                                |
+| 관리자 정책 파일 보호                       | L3(OS ACL)        | 미검증                              | 없음                   | 설치 프로그램 필요                                    |
+| 서명된 관리자 정책                          | L1                | L0                                  | 없음                   | 향후 기업판                                           |
 
 ## 3. 정책 모델
 
@@ -71,7 +73,7 @@ Phase 2 종료 시점(2026-10-23) 기준입니다.
 
 원칙: **집행하는 항목만 스키마에 둡니다.** 정책 파일에 적었는데 실제로는 지켜지지 않는 항목이 있으면 관리자가 보호받는다고 오해하기 때문입니다. 알 수 없는 키는 오류(=기본 거부)이므로, 미래 항목을 미리 적은 정책은 거부됩니다.
 
-구현된 v2 (Phase 2, `packages/policy/src/schema.ts`)
+구현된 v2 (Phase 2, Phase 3에서 `tools.approval`·`files` 추가, `packages/policy/src/schema.ts`)
 
 ```jsonc
 {
@@ -88,12 +90,18 @@ Phase 2 종료 시점(2026-10-23) 기준입니다.
     // 모델 허용 목록 겸 프로필
     "Qwen/Qwen2.5-Coder-32B-Instruct": {
       "maxMode": "code",
-      "tools": ["current_time", "read_file"],
+      "tools": ["current_time", "read_file", "search_text"],
       "maxIterations": 8,
     },
     "*": { "maxMode": "ask", "tools": [] }, // 그 밖의 모든 모델(생략하면 목록 밖 모델 사용 불가)
   },
-  "tools": { "allowed": ["current_time"], "shell": "disabled", "untrusted": "disabled" },
+  "tools": {
+    "allowed": ["current_time", "read_file", "list_dir", "glob_files", "search_text", "git_status"],
+    "shell": "disabled",
+    "untrusted": "disabled",
+    "approval": { "read": "ask" }, // Phase 3: allow(기본) | ask | deny
+  },
+  "files": { "deny": ["**/*.sqlite", "/infra/secrets/**"] }, // Phase 3: 내장 목록에 추가
   "session": { "persistence": true, "maxRetentionDays": 30 },
   "agent": { "maxIterations": 8 },
 }
@@ -112,21 +120,11 @@ v1 호환: v1 파일은 v2로 변환합니다. 모델 목록이 없으면 `"*"` 
     "tools": { "mode": "allowlist", "allow": [{ "host": "registry.corp.local", "ports": [443] }] }, // Phase 5
     "telemetry": { "allow": [{ "url": "https://otel.corp.local:4318" }] },
   }, // Phase 6
-  "modelProfiles": { "<id>": { "dataClasses": ["internal"], "allowSecretsInContext": false } }, // Phase 3
+  "modelProfiles": { "<id>": { "dataClasses": ["internal"], "allowSecretsInContext": false } }, // 미정
   "tools": {
-    "approval": { "fs.write": "ask", "git.write": "ask", "shell.exec": "ask" }, // Phase 3
+    "approval": { "write": "ask", "execute": "ask" }, // Phase 4·5 (도구와 함께)
     "mcp": { "servers": [] },
   }, // Phase 7
-  "files": {
-    "deny": [
-      "**/.env*",
-      "**/*.pem",
-      "**/id_rsa*",
-      "**/.ssh/**",
-      "**/.aws/**",
-      "**/.git-credentials",
-    ],
-  }, // Phase 3
   "logging": { "maxRetentionDays": 90, "allowOtlpExport": false }, // Phase 6
 }
 ```
@@ -153,6 +151,16 @@ v1 호환: v1 파일은 v2로 변환합니다. 모델 목록이 없으면 `"*"` 
 
 ## 4. 승인 엔진
 
+구현(Phase 3, `packages/policy/src/approval.ts`, 연결은 `core`의 `Agent`)
+
+- 순서: 내장 잠금·관리자 허용 목록·모델 프로필·모드 검사(`evaluateToolPermission`) → 승인 규칙(`ApprovalEngine`) → 실행 → 결과 비밀값 가리기.
+- 규칙은 범주별 `allow | ask | deny`. 현재 범주는 `read`뿐이고 기본 `allow`(관리자 `tools.approval.read`), 사용자 `restrictions.approval.read`는 더 엄격하게만. 규칙이 없는 범주는 `ask`.
+- `ApprovalPort`: TUI(입력창 위 선택 목록, 1/2/3·클릭·Esc), 비대화형(`ask` 명령: 항상 거부), 테스트 대역.
+- 승인 범위: 이번 1회 / 이 세션 동안 같은 도구. `/new`에서 초기화. 턴 취소 시 대기 중 승인은 거부로 끝남.
+- 감사: `approval.requested`, `approval.resolved`(도구·범주·결정·주체·범위), 인자·경로 없음.
+
+목표 설계(쓰기·실행 도구 단계에서 확장)
+
 - 입력: `{ tool, category, args 요약, mode, modelProfile, cwd }` → 출력: `allow | deny | ask(preview)`.
 - 범주: `read`, `write`, `execute`, `network`, `git-write`, `sensitive`(민감 파일 경로 접근 시 자동 상향).
 - 승인 범위: 이번 1회 / 이 세션에서 같은 도구·같은 인자 패턴. **"항상 허용"은 관리자가 허용한 범주에만**, 셸은 1회 승인만.
@@ -162,8 +170,8 @@ v1 호환: v1 파일은 v2로 변환합니다. 모델 목록이 없으면 `"*"` 
 
 ## 5. 비밀값·민감 파일 보호
 
-1. **경로 차단**: 관리자 `files.deny` + 내장 기본 목록. `realpath` 후 검사(심볼릭 링크 우회 방지), 대소문자 무시(Windows).
-2. **내용 검사**: 모델로 보내는 도구 결과에 비밀값 패턴(개인 키, 토큰 형식, `password=` 등)이 있으면 마스킹하고 사용자에게 알립니다. 패턴 검출은 완전하지 않으므로 경로 차단이 1차 방어입니다.
+1. **경로 거부**(구현, L1): 내장 목록(`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `.ssh/**`, `.aws/**`, `.npmrc`, `.git/**` 등, `packages/policy/src/files.ts`) + 관리자 `files.deny` + 사용자 `restrictions.deniedFiles`(추가만). 적어 준 경로와 `realpath` 결과를 **둘 다** 검사(심볼릭 링크·정션·8.3 짧은 이름 우회 방지), 모든 플랫폼에서 대소문자 무시, Windows 대체 데이터 스트림(`file:stream`) 거부. 목록·glob·검색·Git status/diff에서도 제외하고 개수만 알림. 하드 링크와 복사본은 경로가 달라 막지 못합니다.
+2. **내용 검사**(구현, L1): 모델로 보내는 도구 결과에서 개인 키 블록, 알려진 토큰 형식(AWS, GitHub, GitLab, Slack, Google, npm, JWT, Bearer), URL 비밀번호, 비밀값 이름의 대입(`DB_PASSWORD=...`, `api_key: "..."`)을 `[REDACTED]`로 바꾸고 개수를 화면에 알립니다(`packages/shared/src/secrets.ts`). 패턴 검출은 완전하지 않으므로 경로 거부가 1차 방어입니다.
 3. **API 키**: 설정 파일에 저장 금지(환경 변수 이름만). 향후 OS 자격 증명 저장소(Windows Credential Manager, libsecret) 연동.
 4. **출력 경로**: 로그·텔레메트리·오류 메시지에는 내용 필드가 들어가지 않습니다(Logger 마스킹 + 속성 허용 목록).
 
@@ -219,7 +227,7 @@ interface EnforcementAdapter {
 
 ## 8. 감사
 
-- 이벤트 타입은 판별 유니언으로 고정(현재: `policy.loaded`, `policy.invalid`, `policy.override_ignored`, `endpoint.allowed`, `endpoint.denied`, `endpoint.redirect_blocked`, `model.denied`, `tool.allowed`, `tool.denied`, `secret.missing`). 추가 예정: `approval.requested/resolved`, `file.sensitive_blocked`, `sandbox.unavailable`, `policy.signature_invalid`.
+- 이벤트 타입은 판별 유니언으로 고정(현재: `policy.loaded`, `policy.invalid`, `policy.override_ignored`, `endpoint.allowed`, `endpoint.denied`, `endpoint.redirect_blocked`, `model.denied`, `tool.allowed`, `tool.denied`, `approval.requested`, `approval.resolved`, `file.sensitive_blocked`(일치한 패턴만, 경로 없음), `tool.secret_masked`(개수), `secret.missing`). 추가 예정: `sandbox.unavailable`, `policy.signature_invalid`.
 - 필드는 식별자·개수만. 인자·내용 금지.
 - 무결성: 현재 없음(로컬 사용자가 수정 가능). 향후 해시 체인 + 수집기 전송.
 

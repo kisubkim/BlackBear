@@ -21,6 +21,10 @@
   "dependencies": {
     "@blackbear/shared": "0.1.0",
     "@blackbear/telemetry": "0.1.0",
+    "picomatch": "^4.0.7",
     "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/picomatch": "^4.0.2"
   }
 }

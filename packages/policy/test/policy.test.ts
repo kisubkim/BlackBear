@@ -266,7 +266,13 @@ describe('schemas', () => {
 
   it('rejects unknown keys and unknown versions', () => {
     expect(parseAdminPolicy({ schemaVersion: 1, network: { allowAll: true } }).success).toBe(false);
-    expect(parseAdminPolicy({ schemaVersion: 2, files: { deny: [] } }).success).toBe(false);
+    // Keys of later phases are rejected until their enforcement exists.
+    expect(parseAdminPolicy({ schemaVersion: 2, logging: { maxRetentionDays: 9 } }).success).toBe(
+      false,
+    );
+    expect(
+      parseAdminPolicy({ schemaVersion: 2, tools: { approval: { write: 'allow' } } }).success,
+    ).toBe(false);
     expect(parseAdminPolicy({ schemaVersion: 3 }).success).toBe(false);
     expect(parseAdminPolicy({}).success).toBe(false);
     expect(UserConfigSchema.safeParse({ provider: { apiKey: 'sk-123' } }).success).toBe(false);

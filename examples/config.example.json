@@ -16,7 +16,9 @@
     "level": "info"
   },
   "restrictions": {
-    "disabledTools": []
+    "disabledTools": [],
+    "deniedFiles": [],
+    "approval": { "read": "ask" }
   },
   "session": {
     "enabled": true,

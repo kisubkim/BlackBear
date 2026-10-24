@@ -4,22 +4,33 @@
 import {
   BlackbearError,
   ErrorCode,
+  maskSecrets,
   newOperationId,
   toBlackbearError,
   withDeadline,
 } from '@blackbear/shared';
 import { Logger } from '@blackbear/telemetry';
 import {
+  APPROVAL_DENY_TEXT,
+  ApprovalEngine,
   HARD_MAX_ITERATIONS,
+  NON_INTERACTIVE_APPROVALS,
+  SensitivePathMatcher,
   effectiveMode,
   fallbackProfile,
   modelProfileFor,
   recordAudit,
 } from '@blackbear/policy';
-import type { AgentMode, EffectivePolicy, ModelProfile, ToolContextScope } from '@blackbear/policy';
+import type {
+  AgentMode,
+  ApprovalPort,
+  EffectivePolicy,
+  ModelProfile,
+  ToolContextScope,
+} from '@blackbear/policy';
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
 import type { Conversation } from './context/conversation.js';
-import type { EventDispatcher, TurnStatus } from './events.js';
+import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type { LlmProvider, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
 import type { ToolRegistry } from '@blackbear/tools';
 
@@ -30,6 +41,8 @@ export interface AgentOptions {
   mode?: AgentMode;
   tools: ToolRegistry;
   policy: EffectivePolicy;
+  /** Where approval questions go; defaults to refusing them (non-interactive). */
+  approvals?: ApprovalPort;
   events: EventDispatcher;
   logger?: Logger;
   /** Capped by the policy, the model profile and HARD_MAX_ITERATIONS. One iteration = one model call. */
@@ -74,6 +87,8 @@ export class Agent {
   readonly context: ContextManager;
   private currentModel: string;
   private requestedMode: AgentMode;
+  private readonly approvals: ApprovalEngine;
+  private readonly files: SensitivePathMatcher;
 
   constructor(
     readonly conversation: Conversation,
@@ -82,6 +97,11 @@ export class Agent {
     this.logger = options.logger ?? Logger.silent();
     this.currentModel = options.model;
     this.requestedMode = options.mode ?? 'ask';
+    this.approvals = new ApprovalEngine(
+      options.policy.approval,
+      options.approvals ?? NON_INTERACTIVE_APPROVALS,
+    );
+    this.files = new SensitivePathMatcher(options.policy.files.deny);
     this.context = new ContextManager({
       maxChars: options.maxContextChars,
       contextTokens: options.contextTokens,
@@ -112,6 +132,11 @@ export class Agent {
   setMode(mode: AgentMode): AgentMode {
     this.requestedMode = mode;
     return this.mode;
+  }
+
+  /** Forgets "for this session" approvals, e.g. when a new conversation starts. */
+  resetApprovals(): void {
+    this.approvals.reset();
   }
 
   get maxIterations(): number {
@@ -281,7 +306,11 @@ export class Agent {
     }
   }
 
-  /** Runs one tool call after an explicit permission check. Failures become tool results, not turn errors. */
+  /**
+   * Runs one tool call: permission check, approval, execution, secret
+   * masking. Failures and refusals become tool results for the model, not
+   * turn errors.
+   */
   private async executeTool(
     call: ToolCall,
     opId: string,
@@ -289,23 +318,30 @@ export class Agent {
     scope: ToolContextScope,
   ): Promise<string> {
     const { events, tools, policy } = this.options;
-    events.emit({ type: 'tool_call', opId, callId: call.id, toolName: call.name });
-
     const tool = tools.get(call.name);
+
+    let args: unknown;
+    let argsValid = true;
+    try {
+      args = JSON.parse(call.arguments === '' ? '{}' : call.arguments);
+    } catch {
+      argsValid = false;
+    }
+    const summary = tool && argsValid ? displaySummary(tool.summarize?.(args)) : '';
+    events.emit({ type: 'tool_call', opId, callId: call.id, toolName: call.name, summary });
+
+    const deny = (reason: ToolDeniedReason, message: string): string => {
+      events.emit({ type: 'tool_denied', opId, callId: call.id, toolName: call.name, reason });
+      return message;
+    };
+
     if (!tool) {
       recordAudit(
         this.logger,
         { type: 'tool.denied', tool: call.name, callId: call.id, reason: 'unknown_tool' },
         opId,
       );
-      events.emit({
-        type: 'tool_denied',
-        opId,
-        callId: call.id,
-        toolName: call.name,
-        reason: 'unknown_tool',
-      });
-      return `오류 [${ErrorCode.ToolNotFound}]: 존재하지 않는 도구입니다.`;
+      return deny('unknown_tool', `오류 [${ErrorCode.ToolNotFound}]: 존재하지 않는 도구입니다.`);
     }
     const decision = tools.check(tool, policy, scope);
     if (!decision.allowed) {
@@ -314,60 +350,123 @@ export class Agent {
         { type: 'tool.denied', tool: call.name, callId: call.id, reason: decision.reason },
         opId,
       );
-      events.emit({
-        type: 'tool_denied',
-        opId,
-        callId: call.id,
-        toolName: call.name,
-        reason: decision.reason,
-      });
-      return `오류 [${ErrorCode.PolicyToolDenied}]: 정책에 의해 이 도구 실행이 거부되었습니다.`;
+      return deny(
+        decision.reason,
+        `오류 [${ErrorCode.PolicyToolDenied}]: 정책에 의해 이 도구 실행이 거부되었습니다.`,
+      );
     }
-    recordAudit(this.logger, { type: 'tool.allowed', tool: call.name, callId: call.id }, opId);
 
-    let args: unknown;
-    try {
-      args = JSON.parse(call.arguments === '' ? '{}' : call.arguments);
-    } catch {
+    const result = (ok: boolean, resultSummary: string, detail: string, masked = 0): void => {
       events.emit({
         type: 'tool_result',
         opId,
         callId: call.id,
         toolName: call.name,
-        ok: false,
-        summary: ErrorCode.ToolArgsInvalid,
+        ok,
+        summary: resultSummary,
+        detail,
+        masked,
       });
+    };
+
+    if (!argsValid) {
+      result(false, ErrorCode.ToolArgsInvalid, '');
       return `오류 [${ErrorCode.ToolArgsInvalid}]: 인자가 올바른 JSON이 아닙니다.`;
     }
+
+    // Approval: by policy rule, an earlier "for this session" answer, or the user.
+    const asks = this.approvals.rule(tool.category) === 'ask';
+    if (asks) {
+      recordAudit(
+        this.logger,
+        { type: 'approval.requested', tool: call.name, callId: call.id, category: tool.category },
+        opId,
+      );
+    }
+    const outcome = await this.approvals.authorize(
+      { tool: call.name, category: tool.category, summary },
+      signal,
+    );
+    if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
+    if (asks || !outcome.allowed) {
+      recordAudit(
+        this.logger,
+        {
+          type: 'approval.resolved',
+          tool: call.name,
+          callId: call.id,
+          approved: outcome.allowed,
+          by: outcome.by,
+          ...(outcome.allowed && outcome.scope ? { scope: outcome.scope } : {}),
+        },
+        opId,
+      );
+    }
+    if (!outcome.allowed) {
+      return deny(
+        `approval_${outcome.by}`,
+        `오류 [${ErrorCode.ApprovalDenied}]: ${APPROVAL_DENY_TEXT[outcome.by]}. 이 도구를 다시 요청하지 말고 사용자에게 설명하세요.`,
+      );
+    }
+    recordAudit(this.logger, { type: 'tool.allowed', tool: call.name, callId: call.id }, opId);
 
     try {
       const output = await tool.execute(args, {
         signal,
         workspaceRoot: this.options.workspaceRoot,
+        files: this.files,
         opId,
       });
-      events.emit({
-        type: 'tool_result',
-        opId,
-        callId: call.id,
-        toolName: call.name,
-        ok: true,
-        summary: `${output.length}자`,
-      });
-      return output;
+      // Tool results go to the model; secret-looking values are replaced first.
+      const masked = maskSecrets(output);
+      if (masked.count > 0) {
+        recordAudit(
+          this.logger,
+          { type: 'tool.secret_masked', tool: call.name, callId: call.id, count: masked.count },
+          opId,
+        );
+      }
+      result(true, `${masked.text.length}자`, preview(masked.text), masked.count);
+      return masked.text;
     } catch (err) {
       if (signal.aborted) throw err;
       const error = toBlackbearError(err, ErrorCode.ToolFailed);
-      this.logger.warn('agent.tool_failed', { opId, code: error.code, data: { tool: call.name } });
-      events.emit({
-        type: 'tool_result',
-        opId,
-        callId: call.id,
-        toolName: call.name,
-        ok: false,
-        summary: error.code,
-      });
+      if (error.code === ErrorCode.PolicyFileDenied) {
+        const pattern = error.details['pattern'];
+        recordAudit(
+          this.logger,
+          {
+            type: 'file.sensitive_blocked',
+            tool: call.name,
+            callId: call.id,
+            pattern: typeof pattern === 'string' ? pattern : '',
+          },
+          opId,
+        );
+      } else {
+        this.logger.warn('agent.tool_failed', {
+          opId,
+          code: error.code,
+          data: { tool: call.name },
+        });
+      }
+      result(false, error.code, error.message);
       return `오류 [${error.code}]: ${error.message}`;
     }
   }
+}
+
+const SUMMARY_MAX = 80;
+const PREVIEW_LINES = 40;
+
+/** One line, length-capped: summaries come from model arguments. */
+function displaySummary(value: string | undefined): string {
+  const line = (value ?? '').replace(/\s+/g, ' ').trim();
+  return line.length > SUMMARY_MAX ? `${line.slice(0, SUMMARY_MAX)}…` : line;
+}
+
+function preview(text: string): string {
+  const lines = text.split('\n');
+  if (lines.length <= PREVIEW_LINES) return text;
+  return `${lines.slice(0, PREVIEW_LINES).join('\n')}\n…(${lines.length - PREVIEW_LINES}줄 더)`;
 }

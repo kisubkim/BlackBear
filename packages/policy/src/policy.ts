@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { stricterRule } from './approval.js';
+import type { ApprovalRule, ApprovalRules } from './approval.js';
+import { BUILTIN_SENSITIVE_PATTERNS, filePatternIssue } from './files.js';
 import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
 import { AGENT_MODES, IMPLEMENTED_MODES, modeRank } from './modes.js';
@@ -46,7 +49,8 @@ export type PolicyNoteKind =
   | 'profile_tool_not_allowed'
   | 'user_entry_invalid'
   | 'user_entry_outside_admin'
-  | 'user_limit_capped';
+  | 'user_limit_capped'
+  | 'user_rule_ignored';
 
 export interface PolicyNote {
   kind: PolicyNoteKind;
@@ -73,6 +77,10 @@ export interface EffectivePolicy {
   };
   tools: { allowed: readonly string[] };
   execution: { shell: 'disabled'; untrustedTools: 'disabled' };
+  /** Sensitive-file patterns: built-in, then admin, then user additions. */
+  files: { deny: readonly string[]; builtinCount: number };
+  /** Approval rule per tool category (see approval.ts). */
+  approval: ApprovalRules;
   agent: { maxIterations: number };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
   notes: readonly PolicyNote[];
@@ -92,6 +100,49 @@ function sortedUnique(values: Iterable<string>): string[] {
 function sortEndpoints(list: NormalizedEndpoint[]): NormalizedEndpoint[] {
   const byKey = new Map(list.map((e) => [formatEndpoint(e), e]));
   return [...byKey.keys()].sort().map((k) => byKey.get(k) as NormalizedEndpoint);
+}
+
+/**
+ * Built-in patterns plus valid admin and user additions. Invalid entries are
+ * dropped with a note; the built-in list always stays.
+ */
+function filePolicy(
+  admin: readonly string[],
+  user: readonly string[],
+  notes: PolicyNote[],
+): EffectivePolicy['files'] {
+  const valid = (list: readonly string[], kind: PolicyNoteKind): string[] =>
+    list.filter((p) => {
+      const issue = filePatternIssue(p);
+      if (issue) notes.push({ kind, detail: `files: ${p.slice(0, 80)} (${issue})` });
+      return issue === null;
+    });
+  const extra = sortedUnique([
+    ...valid(admin, 'admin_entry_invalid'),
+    ...valid(user, 'user_entry_invalid'),
+  ]).filter((p) => !BUILTIN_SENSITIVE_PATTERNS.includes(p));
+  return {
+    deny: [...BUILTIN_SENSITIVE_PATTERNS, ...extra],
+    builtinCount: BUILTIN_SENSITIVE_PATTERNS.length,
+  };
+}
+
+/** The admin rule, made stricter by the user's; a looser user rule is ignored with a note. */
+function approvalRule(
+  category: string,
+  admin: ApprovalRule,
+  user: ApprovalRule | undefined,
+  notes: PolicyNote[],
+): ApprovalRule {
+  if (user === undefined) return admin;
+  const combined = stricterRule(admin, user);
+  if (combined !== user) {
+    notes.push({
+      kind: 'user_rule_ignored',
+      detail: `approval.${category}: ${user} → ${admin} (관리자 정책보다 느슨함)`,
+    });
+  }
+  return combined;
 }
 
 function sessionPolicy(user: UserConfig, persistence: boolean, maxRetentionDays: number) {
@@ -128,6 +179,8 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       models: { allowed: [], profiles: {} },
       tools: { allowed: [] },
       execution: LOCKED_EXECUTION,
+      files: filePolicy([], user.config.restrictions.deniedFiles, notes),
+      approval: { read: 'deny' },
       agent: { maxIterations: Math.min(user.config.agent.maxIterations, DEFAULT_MAX_ITERATIONS) },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       notes,
@@ -226,6 +279,15 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     models: { allowed: '*' in profiles ? null : explicit, profiles },
     tools: { allowed: tools },
     execution: LOCKED_EXECUTION,
+    files: filePolicy(policy.files.deny, user.config.restrictions.deniedFiles, notes),
+    approval: {
+      read: approvalRule(
+        'read',
+        policy.tools.approval.read,
+        user.config.restrictions.approval.read,
+        notes,
+      ),
+    },
     agent: { maxIterations },
     session: sessionPolicy(
       user.config,

@@ -3,9 +3,16 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useCursor, useStdout } from 'ink';
-import { MODE_LABEL, TOOL_REASON_TEXT, availableModes } from '@blackbear/policy';
-import type { Agent, EventDispatcher } from '@blackbear/core';
+import {
+  APPROVAL_DENY_TEXT,
+  MODE_LABEL,
+  TOOL_REASON_TEXT,
+  availableModes,
+} from '@blackbear/policy';
+import type { Agent, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
+import { approvalChoices } from './approvals.js';
+import type { PendingApproval, PromptApprovals } from './approvals.js';
 import { bannerRows } from './banner.js';
 import type { BannerInfo } from './banner.js';
 import { builtinCommands } from './builtin-commands.js';
@@ -65,6 +72,8 @@ export interface AppProps {
   flushMs?: number;
   /** Interval of the activity indicator animation. */
   activityFrameMs?: number;
+  /** Approval questions from the agent; without it the agent refuses "ask" calls itself. */
+  approvals?: PromptApprovals;
 }
 
 const RESTORE_SHOWN = 20;
@@ -90,7 +99,7 @@ const ACTIVITY_FRAMES = ['✦', '✧'] as const;
 type Activity =
   | { phase: 'idle' }
   | { phase: 'thinking' | 'writing'; since: number; verb: string }
-  | { phase: 'tool'; since: number; verb: string; tool: string };
+  | { phase: 'tool' | 'approval'; since: number; verb: string; tool: string };
 
 function activityText(activity: Activity, now: number): string {
   if (activity.phase === 'idle') return '';
@@ -106,6 +115,8 @@ function activityText(activity: Activity, now: number): string {
     case 'tool':
       what = `도구 실행 중: ${activity.tool}`;
       break;
+    case 'approval':
+      return `승인 기다리는 중: ${activity.tool} (${seconds}초 · ↑↓·Enter 또는 1/2/3 · Esc 거부)`;
   }
   return `${what}… (${seconds}초 · Esc 취소 · 입력 후 Enter는 대기열에 추가)`;
 }
@@ -140,6 +151,12 @@ function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
       return (
         <Text wrap="truncate" color="yellow">
           {row.gutter + row.text}
+        </Text>
+      );
+    case 'detail':
+      return (
+        <Text wrap="truncate" dimColor>
+          {truncateToWidth(row.gutter + row.text, max)}
         </Text>
       );
     case 'error':
@@ -193,6 +210,54 @@ function PopupView({ popup, columns }: { popup: SlashPopup; columns: number }) {
       })}
     </Box>
   );
+}
+
+/** Rows of the approval question: a heading and one row per choice. */
+const APPROVAL_ROWS = 4;
+
+function ApprovalView({
+  pending,
+  selected,
+  columns,
+}: {
+  pending: PendingApproval;
+  selected: number;
+  columns: number;
+}) {
+  const max = Math.max(1, columns - 1);
+  const { tool, summary } = pending.request;
+  return (
+    <Box flexDirection="column">
+      <Text color="yellow" bold wrap="truncate">
+        {truncateToWidth(`? 도구 실행 승인: ${tool}${summary ? ` · ${summary}` : ''}`, max)}
+      </Text>
+      {approvalChoices(pending.request).map((choice, i) => (
+        <Text
+          key={choice.key}
+          color={i === selected ? 'cyan' : undefined}
+          dimColor={i !== selected}
+          wrap="truncate"
+        >
+          {truncateToWidth(`${i === selected ? '› ' : '  '}${choice.key}. ${choice.label}`, max)}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
+function deniedText(reason: ToolDeniedReason): string {
+  switch (reason) {
+    case 'unknown_tool':
+      return '알 수 없는 도구';
+    case 'approval_policy':
+      return APPROVAL_DENY_TEXT.policy;
+    case 'approval_user':
+      return APPROVAL_DENY_TEXT.user;
+    case 'approval_non_interactive':
+      return APPROVAL_DENY_TEXT.non_interactive;
+    default:
+      return TOOL_REASON_TEXT[reason];
+  }
 }
 
 /** Queued inputs, one row each (first line only). */
@@ -295,10 +360,51 @@ export function App(props: AppProps) {
   // Scrolling: follow the end, or stay at an absolute top row while reading older output.
   const scrollRef = useRef({ follow: true, top: 0 });
   const screenRef = useRef<ScreenMap>({ viewHeight: 1, total: 0, popupTop: -1, popup: null });
+  // Approval question waiting for an answer, and the highlighted choice.
+  const [approval, setApproval] = useState<PendingApproval | null>(null);
+  const [approvalSelected, setApprovalSelected] = useState(0);
+  const approvalRef = useRef<{ pending: PendingApproval | null; selected: number }>({
+    pending: null,
+    selected: 0,
+  });
+  // Tool details (result previews) shown under tool lines; toggled with Ctrl+O.
+  const [expanded, setExpanded] = useState(false);
+  // Transcript line of each running tool call, updated when its result arrives.
+  const toolLines = useRef(new Map<string, { id: number; label: string }>());
 
   const push = useCallback((kind: LineKind, text: string) => {
-    setLines((prev) => [...prev, { id: nextId.current++, kind, text }]);
+    const id = nextId.current++;
+    setLines((prev) => [...prev, { id, kind, text }]);
+    return id;
   }, []);
+
+  const updateLine = useCallback((id: number, text: string, detail?: string) => {
+    setLines((prev) =>
+      prev.map((l) => (l.id === id ? { ...l, text, ...(detail ? { detail } : {}) } : l)),
+    );
+  }, []);
+
+  const selectApproval = useCallback((index: number) => {
+    approvalRef.current.selected = index;
+    setApprovalSelected(index);
+  }, []);
+
+  useEffect(() => {
+    const port = props.approvals;
+    if (!port) return undefined;
+    return port.subscribe((pending) => {
+      approvalRef.current = { pending, selected: 0 };
+      setApproval(pending);
+      setApprovalSelected(0);
+      if (pending) {
+        setActivity((a) =>
+          a.phase === 'idle'
+            ? a
+            : { phase: 'approval', since: a.since, verb: a.verb, tool: pending.request.tool },
+        );
+      }
+    });
+  }, [props.approvals]);
 
   const setQueued = useCallback((next: string[]) => {
     queueRef.current = next;
@@ -377,20 +483,34 @@ export function App(props: AppProps) {
             ? a
             : { phase: 'tool', since: a.since, verb: a.verb, tool: e.toolName },
         );
-        push('tool', `⚙ ${e.toolName} 실행 중…`);
+        const label = e.summary ? `${e.toolName} ${e.summary}` : e.toolName;
+        // The activity line says whether it is waiting for approval or running.
+        toolLines.current.set(e.callId, { id: push('tool', `⚙ ${label}`), label });
       }),
       events.on('tool_result', (e) => {
         setActivity((a) =>
           a.phase === 'idle' ? a : { phase: 'thinking', since: a.since, verb: a.verb },
         );
-        push('tool', `${e.ok ? '✓' : '✗'} ${e.toolName} (${e.summary})`);
+        const line = toolLines.current.get(e.callId);
+        const label = line?.label ?? e.toolName;
+        const masked = e.masked > 0 ? ` · 비밀값 ${e.masked}개 가림` : '';
+        const text = e.ok
+          ? `✓ ${label} (${e.summary}${masked})`
+          : `✗ ${label} (${e.summary}${e.detail ? `: ${e.detail}` : ''})`;
+        if (line) updateLine(line.id, text, e.ok ? e.detail : undefined);
+        else push('tool', text);
+        toolLines.current.delete(e.callId);
       }),
-      events.on('tool_denied', (e) =>
-        push(
-          'tool',
-          `⛔ ${e.toolName} 거부됨: ${e.reason === 'unknown_tool' ? '알 수 없는 도구' : TOOL_REASON_TEXT[e.reason]}`,
-        ),
-      ),
+      events.on('tool_denied', (e) => {
+        setActivity((a) =>
+          a.phase === 'idle' ? a : { phase: 'thinking', since: a.since, verb: a.verb },
+        );
+        const line = toolLines.current.get(e.callId);
+        const text = `⛔ ${line?.label ?? e.toolName} 거부됨: ${deniedText(e.reason)}`;
+        if (line) updateLine(line.id, text);
+        else push('tool', text);
+        toolLines.current.delete(e.callId);
+      }),
       events.on('context_trimmed', (e) =>
         push(
           'info',
@@ -413,7 +533,7 @@ export function App(props: AppProps) {
     return () => {
       for (const off of offs) off();
     };
-  }, [events, push]);
+  }, [events, push, updateLine]);
 
   // Throttle re-renders while streaming instead of rendering every delta.
   useEffect(() => {
@@ -582,6 +702,45 @@ export function App(props: AppProps) {
     [activate, edit, refresh, select],
   );
 
+  /**
+   * Keys while an approval question is open: they answer it, nothing else.
+   * Ctrl+C still cancels the turn (which refuses the pending call).
+   */
+  const handleApprovalKey = useCallback(
+    (key: Key, pending: PendingApproval) => {
+      const choices = approvalChoices(pending.request);
+      const selectedChoice = approvalRef.current.selected;
+      switch (key.type) {
+        case 'move':
+          if (key.to === 'up' || key.to === 'down') {
+            const delta = key.to === 'up' ? -1 : 1;
+            selectApproval((selectedChoice + delta + choices.length) % choices.length);
+          }
+          return;
+        case 'enter':
+          pending.answer(choices[selectedChoice]?.answer ?? { approved: false });
+          return;
+        case 'escape':
+          pending.answer({ approved: false });
+          return;
+        case 'text': {
+          const k = key.text.toLowerCase();
+          const byKey = choices.find((c) => c.key === k);
+          if (byKey) pending.answer(byKey.answer);
+          else if (k === 'y') pending.answer({ approved: true, scope: 'once' });
+          else if (k === 'n') pending.answer({ approved: false });
+          return;
+        }
+        case 'ctrl':
+          if (key.key === 'c') cancel();
+          return;
+        default:
+          return;
+      }
+    },
+    [cancel, selectApproval],
+  );
+
   /** Mouse: wheel scrolls the conversation, a click on a popup item runs it. */
   const handleMouse = useCallback(
     (key: Extract<Key, { type: 'mouse' }>) => {
@@ -594,6 +753,14 @@ export function App(props: AppProps) {
         return;
       }
       if (key.action !== 'press') return;
+      const pending = approvalRef.current.pending;
+      if (pending) {
+        // Row 0 is the heading; the choices follow.
+        const index = key.y - 1 - screenRef.current.popupTop - 1;
+        const choice = approvalChoices(pending.request)[index];
+        if (choice) pending.answer(choice.answer);
+        return;
+      }
       const { popup, popupTop } = screenRef.current;
       if (!popup || popupTop < 0) return;
       let row = popupTop;
@@ -620,6 +787,14 @@ export function App(props: AppProps) {
       if (key.type === 'page') {
         const step = Math.max(1, screenRef.current.viewHeight - 2);
         scrollBy(key.direction === 'up' ? -step : step);
+        return;
+      }
+      if (approvalRef.current.pending) {
+        handleApprovalKey(key, approvalRef.current.pending);
+        return;
+      }
+      if (key.type === 'ctrl' && key.key === 'o') {
+        setExpanded((e) => !e);
         return;
       }
       const popup = currentPopup();
@@ -721,7 +896,18 @@ export function App(props: AppProps) {
           return;
       }
     },
-    [cancel, currentPopup, cycleMode, edit, exit, handleMouse, handlePopupKey, scrollBy, submit],
+    [
+      cancel,
+      currentPopup,
+      cycleMode,
+      edit,
+      exit,
+      handleApprovalKey,
+      handleMouse,
+      handlePopupKey,
+      scrollBy,
+      submit,
+    ],
   );
 
   useEffect(
@@ -748,7 +934,7 @@ export function App(props: AppProps) {
   const height = Math.max(6, rows - 1);
   const banner = bannerRows(props.banner, columns);
 
-  const all = transcript.current.build(lines, columns, banner);
+  const all = transcript.current.build(lines, columns, banner, expanded);
   const streamingNow = busy ? streaming : '';
   if (streamingNow !== '') {
     all.push(
@@ -761,14 +947,15 @@ export function App(props: AppProps) {
     );
   }
 
+  // While an approval question is open it takes the popup's place.
   const popup =
-    dismissedRef.current === editor.text
+    approval || dismissedRef.current === editor.text
       ? null
       : slashPopup(commands, editor.text, selected, context);
   const queued = queueRows(queue, columns);
   const activityLine = activityText(activity, Date.now());
   const activityRows = activityLine === '' ? 0 : 1;
-  const popupRows = popupRowCount(popup);
+  const popupRows = approval ? APPROVAL_ROWS : popupRowCount(popup);
   // The popup is not counted here: it covers the bottom of the conversation
   // instead of scrolling it, so opening the list does not move the text.
   const bottomRows = queued.length + activityRows + 1 + editorRows(editor, columns) + 1;
@@ -800,7 +987,7 @@ export function App(props: AppProps) {
   screenRef.current = {
     viewHeight,
     total: all.length,
-    popupTop: popup ? popupTop : -1,
+    popupTop: popup || approval ? popupTop : -1,
     popup,
   };
 
@@ -808,16 +995,22 @@ export function App(props: AppProps) {
   // composition window and text appear in place.
   setCursorPosition(editorCursorPosition(editor, columns, popupTop + popupRows + 1));
 
-  const popupHint = popup
-    ? `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`
-    : null;
+  const popupHint = approval
+    ? '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부'
+    : popup
+      ? `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`
+      : null;
   const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
   // Mode and model get their own colors; the model name is cut so the line never wraps.
   const modelText = truncateToWidth(
     agent.model,
     Math.max(4, columns - 1 - textWidth(modeName) - 40),
   );
-  const scrollHint = view.below > 0 ? `  ↓ 아래 ${view.below}줄 · PgDn/휠로 내려가기` : '  /status';
+  const hasDetails = lines.some((l) => l.detail);
+  const scrollHint =
+    view.below > 0
+      ? `  ↓ 아래 ${view.below}줄 · PgDn/휠로 내려가기`
+      : `  /status${hasDetails ? ` · Ctrl+O 도구 상세 ${expanded ? '접기' : '펼치기'}` : ''}`;
   const pulse = frame % 2 === 0;
 
   return (
@@ -846,6 +1039,9 @@ export function App(props: AppProps) {
         </Text>
       ) : null}
       {/* The list opens upward over the conversation; the separator and input stay put. */}
+      {approval ? (
+        <ApprovalView pending={approval} selected={approvalSelected} columns={columns} />
+      ) : null}
       {popup ? <PopupView popup={popup} columns={columns} /> : null}
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <EditorView state={editor} placeholder={PLACEHOLDER} dimmed={false} />
