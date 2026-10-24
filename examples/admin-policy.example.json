@@ -42,8 +42,8 @@
     ],
     "shell": "disabled",
     "untrusted": "disabled",
-    "approval": { "read": "allow", "write": "ask" },
-    "approvalModes": ["manual"]
+    "approval": { "read": "allow", "write": "allow" },
+    "approvalModes": ["manual", "auto-edit"]
   },
   "files": {
     "deny": ["**/*.sqlite"]

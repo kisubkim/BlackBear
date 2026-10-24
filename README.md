@@ -234,8 +234,8 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
     ],
     "shell": "disabled",
     "untrusted": "disabled",
-    "approval": { "read": "allow", "write": "ask" },
-    "approvalModes": ["manual"]
+    "approval": { "read": "allow", "write": "allow" },
+    "approvalModes": ["manual", "auto-edit"]
   },
   "files": { "deny": ["**/*.sqlite"] },
   "session": { "persistence": true, "maxRetentionDays": 30 },
