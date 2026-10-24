@@ -15,3 +15,4 @@ export * from './transcript.js';
 export * from './approvals.js';
 export * from './markdown.js';
 export * from './alerts.js';
+export * from './footer.js';

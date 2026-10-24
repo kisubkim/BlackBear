@@ -260,7 +260,7 @@ const LEVEL_TEXT: Record<ReasoningEffort | 'default', string> = {
 
 const level: SlashCommand<AppContext> = {
   name: 'level',
-  args: '[low|medium|high|default]',
+  args: '[수준]',
   description: '추론 수준 보기 / 바꾸기 (지원하는 모델만 반영)',
   complete: (prefix, ctx) =>
     (['default', ...REASONING_EFFORTS] as const)

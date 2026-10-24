@@ -730,6 +730,21 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('keeps the screen height and the input row after output with blank lines', async () => {
+    // The help text has blank lines; each must still take one row, or the cursor
+    // (and the IME composition) ends up one row below the input.
+    const { app, keys, screen } = setup({ workspace: 'D:\\work\\demo' });
+    const height = frame(app).split('\n').length;
+    keys.send('?');
+    await waitFor(() => screen().includes('/exit'));
+    keys.send('가');
+    await waitFor(() => frame(app).includes('› 가'));
+    const rows = frame(app).split('\n');
+    expect(rows).toHaveLength(height);
+    expect(rows.at(-3)).toContain('› 가');
+    app.unmount();
+  });
+
   it('shows the shortcuts for "?" on an empty input, and types it otherwise', async () => {
     const { app, keys, screen } = setup();
     keys.send('?');

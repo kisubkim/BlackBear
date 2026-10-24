@@ -31,8 +31,8 @@ export interface SlashPopup {
   offset: number;
 }
 
-export const POPUP_MAX_VISIBLE = 8;
-export const POPUP_MAX_VISIBLE_DETAILED = 4;
+export const POPUP_MAX_VISIBLE = 5;
+export const POPUP_MAX_VISIBLE_DETAILED = 3;
 
 /** Terminal rows the popup occupies (items plus their detail lines). */
 export function popupRowCount(popup: SlashPopup | null): number {

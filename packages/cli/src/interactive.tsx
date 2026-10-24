@@ -17,7 +17,9 @@ import {
   AlertCenter,
   App,
   PromptApprovals,
+  FooterLine,
   createTerminalKeySource,
+  withFooter,
   renderMarkdown,
 } from '@blackbear/tui';
 import type { ActiveTurn, BannerInfo } from '@blackbear/tui';
@@ -120,6 +122,7 @@ export async function runInteractive(
   const keys = createTerminalKeySource(process.stdin, process.stdout, { mouse: ui.mouse });
   const notices: string[] = [];
   const alerts = new AlertCenter();
+  const footer = new FooterLine();
   if (session.recorder) {
     session.recorder.onError = (e) => {
       notices.push(`[${e.code}] ${e.message}`);
@@ -149,10 +152,13 @@ export async function runInteractive(
       alerts={alerts}
       workspace={io.cwd}
       markdown={ui.markdown}
+      footer={footer}
     />
   );
   const instance = render(app, {
     exitOnCtrlC: false,
+    // The guidance row is written into the last screen row after each frame (footer.ts).
+    stdout: withFooter(process.stdout, footer),
     stdin: new PassThrough() as unknown as NodeJS.ReadStream,
     // Ink 6.8's incremental mode moves up one row too few when its output ends
     // with a newline, so every later frame lands one row lower (stale rows, the

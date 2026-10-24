@@ -12,6 +12,7 @@ import {
 import type { Agent, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
 import { AlertCenter } from './alerts.js';
+import type { FooterLine } from './footer.js';
 import type { Alert } from './alerts.js';
 import { approvalChoices } from './approvals.js';
 import type { PendingApproval, PromptApprovals } from './approvals.js';
@@ -82,7 +83,16 @@ export interface AppProps {
   workspace?: string;
   /** Render answers as Markdown (`ui.markdown`); /raw switches it. */
   markdown?: boolean;
+  /**
+   * The screen's last row (see footer.ts). Given by the terminal front end;
+   * without it the guidance row is part of the frame (tests, plain output).
+   */
+  footer?: FooterLine;
 }
+
+const ESC_CHAR = String.fromCharCode(27);
+const dimText = (text: string): string => `${ESC_CHAR}[2m${text}${ESC_CHAR}[22m`;
+const yellowText = (text: string): string => `${ESC_CHAR}[33m${text}${ESC_CHAR}[39m`;
 
 const RESTORE_SHOWN = 20;
 const ALERTS_SHOWN = 8;
@@ -143,10 +153,17 @@ function activityText(activity: Activity, workMs: number): string {
   }
 }
 
+/**
+ * One transcript row. Every row must be exactly one terminal row high: Ink
+ * gives an empty <Text> no height at all, which made the frame one row
+ * shorter than planned and put the cursor (and the IME composition) one row
+ * too low. Empty rows are therefore drawn as a single space.
+ */
 function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
   const max = Math.max(1, columns);
   switch (row.tone) {
     case 'banner':
+      if (!row.art && !row.text) return <Text> </Text>;
       return (
         <Text wrap="truncate">
           <Text color="gray">{row.art ?? ''}</Text>
@@ -178,7 +195,7 @@ function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
     case 'detail':
       return (
         <Text wrap="truncate" dimColor>
-          {truncateToWidth(row.gutter + row.text, max)}
+          {truncateToWidth(row.gutter + row.text, max) || ' '}
         </Text>
       );
     case 'error':
@@ -191,7 +208,7 @@ function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
     case 'busy':
       return (
         <Text wrap="truncate" dimColor>
-          {truncateToWidth(row.gutter + row.text, max)}
+          {truncateToWidth(row.gutter + row.text, max) || ' '}
         </Text>
       );
     case 'blank':
@@ -1106,10 +1123,12 @@ export function App(props: AppProps) {
       ? alertRowCount(alerts)
       : popupRowCount(popup);
   const inputRows = editorRows(editor, columns);
-  // Fixed rows below the conversation: queue, activity line, separator, input, two status rows.
+  // Fixed rows below the conversation: queue, activity line, separator, input, status
+  // line and the guidance row (unless it goes to the footer in the screen's last row).
   // The popup is not counted: it covers the bottom of the conversation instead of
   // scrolling it, so opening a list does not move the text.
-  const bottomRows = queued.length + 1 + 1 + inputRows + 2;
+  const hintRows = props.footer ? 0 : 1;
+  const bottomRows = queued.length + 1 + 1 + inputRows + 1 + hintRows;
   let viewHeight = Math.max(1, height - bottomRows);
   const scroll = scrollRef.current;
   let view = viewport(all, viewHeight, scroll.follow, scroll.top);
@@ -1200,6 +1219,8 @@ export function App(props: AppProps) {
   } else if (lines.some((l) => l.detail)) {
     hint = `${KEY_HINTS} (${expanded ? '접기' : '펼치기'})`;
   }
+  const hintText = truncateToWidth(hint, Math.max(1, columns - 1));
+  props.footer?.set(hintTone === 'scroll' ? yellowText(hintText) : dimText(hintText));
   const working = activity.phase !== 'idle';
   const pulse = frame % 2 === 0;
 
@@ -1259,9 +1280,14 @@ export function App(props: AppProps) {
           </Text>
         ) : null}
       </Text>
-      <Text wrap="truncate" {...(hintTone === 'scroll' ? { color: 'yellow' } : { dimColor: true })}>
-        {truncateToWidth(hint, Math.max(1, columns - 1))}
-      </Text>
+      {props.footer ? null : (
+        <Text
+          wrap="truncate"
+          {...(hintTone === 'scroll' ? { color: 'yellow' } : { dimColor: true })}
+        >
+          {hintText}
+        </Text>
+      )}
     </Box>
   );
 }
