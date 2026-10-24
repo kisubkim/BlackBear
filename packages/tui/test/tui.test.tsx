@@ -133,6 +133,7 @@ function setup(
       alerts={alerts}
       title={{ set: (t: string) => titles.push(t) }}
       titleFrameMs={20}
+      shimmerFrameMs={20}
       {...(options.workspace ? { workspace: options.workspace } : {})}
     />,
   );
@@ -287,11 +288,11 @@ describe('TUI', () => {
     expect(rows.some((r) => /^─{20,}$/.test(r))).toBe(true);
     // Input, status line and guidance are the last three rows. The input line has no
     // placeholder: a Korean IME draws its composition over it (see EditorView).
-    expect(rows.at(-3)?.trim()).toBe('›');
+    expect(rows.at(-4)?.trim()).toBe('›');
     expect(rows.at(-2)).toContain('mock-echo');
     expect(rows.at(-1)).toContain('Enter 전송');
     // The activity line is there even when idle.
-    expect(rows.at(-5)).toMatch(/^✧ 대기 중 · 누적 작업 0초/);
+    expect(rows.at(-6)).toMatch(/^✧ 대기 중 · 누적 작업 0초/);
     app.unmount();
   });
 
@@ -517,7 +518,7 @@ describe('TUI', () => {
     await waitFor(() => !frame(app).includes('답변 줄 39'));
     rows = frame(app).split('\n');
     expect(rows.at(-1)).toContain('아래');
-    expect(rows.at(-3)?.trim()).toBe('›');
+    expect(rows.at(-4)?.trim()).toBe('›');
     // PgDn back to the end.
     for (let i = 0; i < 5; i++) keys.send(`${ESC}[6~`);
     await waitFor(() => frame(app).includes('답변 줄 39'));
@@ -655,7 +656,7 @@ describe('TUI', () => {
     keys.send(ENTER);
     // Collapsed: the tool line says how many result lines there are and how to see them.
     await waitFor(() => /✓ list_dir packages .*결과 \d+줄 Ctrl\+O로 보기/.test(frame(app)));
-    expect(frame(app)).toContain('Ctrl+O 도구 결과 · 휠/PgUp 스크롤 (펼치기)');
+    expect(frame(app)).toContain('Ctrl+O 도구 결과 · F2 알림 · 휠/PgUp 스크롤 (펼치기)');
     expect(frame(app)).not.toContain('    tui/');
     keys.send('\x0f');
     await waitFor(() => frame(app).includes('    tui/'));
@@ -702,6 +703,49 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('opens and closes the alert list with F2', async () => {
+    const { app, keys, alerts } = setup();
+    alerts.push('error', '세션 저장 실패');
+    keys.send(`${ESC}OQ`);
+    await waitFor(() => frame(app).includes('알림 1개 (최근 1개)'));
+    keys.send(`${ESC}OQ`);
+    await waitFor(() => !frame(app).includes('알림 1개 (최근 1개)'));
+    app.unmount();
+  });
+
+  it('frames the input with a line above and below', () => {
+    const { app } = setup();
+    const rows = frame(app).split('\n');
+    expect(rows.at(-5)).toMatch(/^─{20,}$/);
+    expect(rows.at(-4)?.trim()).toBe('›');
+    expect(rows.at(-3)).toMatch(/^─{20,}$/);
+    app.unmount();
+  });
+
+  it('sweeps a brighter light over the activity label while working', async () => {
+    const { app, keys } = setup({
+      script: [{ text: 'a b c d e f g h i j k l m n o p q r s t' }],
+      chunkDelayMs: 40,
+    });
+    keys.send('질문');
+    keys.send(ENTER);
+    // The bright part (SGR 96, bright cyan) sits at different places over time.
+    const lit = new Set<string>();
+    const start = Date.now();
+    while (lit.size < 3 && Date.now() - start < 2_000) {
+      const row = (app.lastFrame() ?? '').split('\n').find((r) => r.includes('Esc 취소')) ?? '';
+      const match = new RegExp(`${ESC}\\[96m([^${ESC}]+)`).exec(row);
+      if (match?.[1]) lit.add(match[1]);
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    expect(lit.size).toBeGreaterThanOrEqual(3);
+    await waitFor(() => !frame(app).includes('Esc 취소'), 3_000);
+    // Idle: no light.
+    const idle = (app.lastFrame() ?? '').split('\n').find((r) => r.includes('대기 중')) ?? '';
+    expect(idle).not.toContain(`${ESC}[96m`);
+    app.unmount();
+  });
+
   it('counts unread alerts on the right and lists them with /alerts or a click', async () => {
     const { app, keys, alerts } = setup();
     alerts.push('warn', '정책: 사용자 설정 항목을 무시했습니다');
@@ -744,7 +788,7 @@ describe('TUI', () => {
     await waitFor(() => frame(app).includes('› 가'));
     const rows = frame(app).split('\n');
     expect(rows).toHaveLength(height);
-    expect(rows.at(-3)).toContain('› 가');
+    expect(rows.at(-4)).toContain('› 가');
     app.unmount();
   });
 
@@ -752,7 +796,7 @@ describe('TUI', () => {
     const { app, keys, screen } = setup();
     keys.send('?');
     await waitFor(() => screen().includes('단축키'));
-    expect(frame(app).split('\n').at(-3)?.trim()).toBe('›');
+    expect(frame(app).split('\n').at(-4)?.trim()).toBe('›');
     keys.send('왜?');
     await waitFor(() => frame(app).includes('› 왜?'));
     app.unmount();

@@ -94,6 +94,8 @@ export interface AppProps {
   title?: TitlePort;
   /** Interval of the title spinner. */
   titleFrameMs?: number;
+  /** Interval of the light sweeping over the activity label. */
+  shimmerFrameMs?: number;
 }
 
 const APP_NAME = 'Blackbear';
@@ -105,7 +107,7 @@ const yellowText = (text: string): string => `${ESC_CHAR}[33m${text}${ESC_CHAR}[
 const RESTORE_SHOWN = 20;
 const ALERTS_SHOWN = 8;
 /** Guidance under the status line (the input line itself stays empty; see EditorView). */
-const KEY_HINTS = 'Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · 휠/PgUp 스크롤';
+const KEY_HINTS = 'Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 휠/PgUp 스크롤';
 const QUEUE_SHOWN = 3;
 const STICKY_MAX_ROWS = 2;
 const WHEEL_ROWS = 3;
@@ -145,20 +147,55 @@ export function formatDuration(ms: number): string {
  * The line above the input, always shown. `workMs` is the time Blackbear has
  * spent working in this run, summed over all turns (it does not restart per message).
  */
-function activityText(activity: Activity, workMs: number): string {
+function activityText(activity: Activity, workMs: number): { label: string; detail: string } {
   const work = `누적 작업 ${formatDuration(workMs)}`;
   switch (activity.phase) {
     case 'idle':
-      return `대기 중 · ${work}`;
+      return { label: '대기 중', detail: ` · ${work}` };
     case 'approval':
-      return `승인 기다리는 중: ${activity.tool} (${work} · 1/2/3 · Esc 거부)`;
+      return {
+        label: `승인 기다리는 중: ${activity.tool}`,
+        detail: ` (${work} · 1/2/3 · Esc 거부)`,
+      };
     case 'thinking':
-      return `${activity.verb}… (${work} · Esc 취소 · 입력 후 Enter는 대기열에 추가)`;
+      return {
+        label: `${activity.verb}…`,
+        detail: ` (${work} · Esc 취소 · 입력 후 Enter는 대기열에 추가)`,
+      };
     case 'writing':
-      return `답변 쓰는 중… (${work} · Esc 취소 · 입력 후 Enter는 대기열에 추가)`;
+      return {
+        label: '답변 쓰는 중…',
+        detail: ` (${work} · Esc 취소 · 입력 후 Enter는 대기열에 추가)`,
+      };
     case 'tool':
-      return `도구 실행 중: ${activity.tool}… (${work} · Esc 취소)`;
+      return { label: `도구 실행 중: ${activity.tool}…`, detail: ` (${work} · Esc 취소)` };
   }
+}
+
+/** Characters lit at once by the shimmer, and blank steps before it starts over. */
+const SHIMMER_WIDTH = 3;
+const SHIMMER_PAUSE = 4;
+
+/**
+ * The activity label with a light sweeping across it: a few characters at a
+ * time are drawn brighter, moving left to right while Blackbear works.
+ */
+function ShimmerText({ text, step }: { text: string; step: number }) {
+  const chars = Array.from(text);
+  const center = step % (chars.length + SHIMMER_WIDTH + SHIMMER_PAUSE);
+  const from = Math.max(0, center - SHIMMER_WIDTH + 1);
+  const to = Math.min(chars.length, center + 1);
+  return (
+    <>
+      <Text color="cyan">{chars.slice(0, from).join('')}</Text>
+      {to > from ? (
+        <Text color="cyanBright" bold>
+          {chars.slice(from, to).join('')}
+        </Text>
+      ) : null}
+      <Text color="cyan">{chars.slice(Math.max(from, to)).join('')}</Text>
+    </>
+  );
 }
 
 /**
@@ -688,6 +725,15 @@ export function App(props: AppProps) {
     return () => clearInterval(timer);
   }, [busy, flushMs]);
 
+  // The light sweeping over the activity label while working (not while waiting for approval).
+  const [shimmerStep, setShimmerStep] = useState(0);
+  const shimmerMs = props.shimmerFrameMs ?? 90;
+  useEffect(() => {
+    if (activity.phase === 'idle' || activity.phase === 'approval') return undefined;
+    const timer = setInterval(() => setShimmerStep((s) => s + 1), shimmerMs);
+    return () => clearInterval(timer);
+  }, [activity.phase, shimmerMs]);
+
   // Animate the activity indicator (and its elapsed seconds) while a turn runs.
   useEffect(() => {
     if (activity.phase === 'idle') return undefined;
@@ -969,6 +1015,10 @@ export function App(props: AppProps) {
         handleApprovalKey(key, approvalRef.current.pending);
         return;
       }
+      if (key.type === 'function' && key.n === 2) {
+        showAlerts(!alertsOpenRef.current);
+        return;
+      }
       if (key.type === 'ctrl' && key.key === 'o') {
         setExpanded((e) => !e);
         return;
@@ -1146,7 +1196,14 @@ export function App(props: AppProps) {
   const now = Date.now();
   const workMs =
     workDoneRef.current + (turnStartRef.current === null ? 0 : now - turnStartRef.current);
-  const activityLine = activityText(activity, workMs);
+  const activityParts = activityText(activity, workMs);
+  // Cut to the screen width; the label keeps its shimmer only while it is whole.
+  const activityRoom = Math.max(1, columns - 3);
+  const activityFull = truncateToWidth(activityParts.label + activityParts.detail, activityRoom);
+  const labelFits = activityFull.startsWith(activityParts.label);
+  const activityLabel = labelFits ? activityParts.label : activityFull;
+  const activityDetail = labelFits ? activityFull.slice(activityParts.label.length) : '';
+  const shimmering = activity.phase !== 'idle' && activity.phase !== 'approval' && labelFits;
   const popupRows = approval
     ? APPROVAL_ROWS
     : alertsOpen
@@ -1158,7 +1215,7 @@ export function App(props: AppProps) {
   // The popup is not counted: it covers the bottom of the conversation instead of
   // scrolling it, so opening a list does not move the text.
   const hintRows = props.footer ? 0 : 1;
-  const bottomRows = queued.length + 1 + 1 + inputRows + 1 + hintRows;
+  const bottomRows = queued.length + 1 + 1 + inputRows + 1 + 1 + hintRows;
   let viewHeight = Math.max(1, height - bottomRows);
   const scroll = scrollRef.current;
   let view = viewport(all, viewHeight, scroll.follow, scroll.top);
@@ -1186,7 +1243,7 @@ export function App(props: AppProps) {
   const popupTop = header.length + shownHeight;
   // Rows: list, queue, activity line, separator, input, status line.
   const inputTop = popupTop + popupRows + queued.length + 1 + 1;
-  const statusRow = inputTop + inputRows;
+  const statusRow = inputTop + inputRows + 1; // below the input and its lower separator
 
   // ---- Status line: mode · model level · folder · conversation title, alerts on the right ----
   const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
@@ -1243,7 +1300,7 @@ export function App(props: AppProps) {
   let hint = KEY_HINTS;
   let hintTone: 'dim' | 'scroll' = 'dim';
   if (approval) hint = '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부';
-  else if (alertsOpen) hint = 'Esc 또는 Enter: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
+  else if (alertsOpen) hint = 'Esc·Enter·F2: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
   else if (popup) {
     hint = `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`;
   } else if (view.below > 0) {
@@ -1284,12 +1341,20 @@ export function App(props: AppProps) {
         <Text color="cyan" bold={working && pulse} dimColor={!working || !pulse}>
           {`${working ? (ACTIVITY_FRAMES[frame % ACTIVITY_FRAMES.length] ?? '✦') : '✧'} `}
         </Text>
-        <Text color={working ? 'cyan' : undefined} dimColor={!working}>
-          {truncateToWidth(activityLine, Math.max(1, columns - 3))}
+        {shimmering ? (
+          <ShimmerText text={activityLabel} step={shimmerStep} />
+        ) : (
+          <Text color={working ? 'cyan' : undefined} dimColor={!working}>
+            {activityLabel}
+          </Text>
+        )}
+        <Text color={working ? 'cyan' : undefined} dimColor>
+          {activityDetail}
         </Text>
       </Text>
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <EditorView state={editor} placeholder="" dimmed={false} />
+      <Text dimColor>{'─'.repeat(columns)}</Text>
       <Text wrap="truncate">
         <Text color="magenta" bold>
           {modeName}

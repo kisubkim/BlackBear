@@ -31,6 +31,8 @@ export type Key =
   /** Ctrl+<letter> that has no dedicated meaning above (a, c, d, e, k, l, o, u, ...). */
   | { type: 'ctrl'; key: string }
   | { type: 'page'; direction: 'up' | 'down' }
+  /** Function key F1..F12. */
+  | { type: 'function'; n: number }
   /** Mouse event (SGR 1006 encoding); x and y are 1-based screen cells. */
   | { type: 'mouse'; action: MouseAction; x: number; y: number }
   | { type: 'unknown'; sequence: string };
@@ -48,7 +50,23 @@ const CSI_KEYS: Record<string, Key> = {
   Z: { type: 'shift-tab' },
 };
 
+/** F1..F4 as SS3 (ESC O P..S, xterm and Windows Terminal) or CSI (ESC [ 1 ; mod P..S). */
+const FUNCTION_FINALS: Record<string, number> = { P: 1, Q: 2, R: 3, S: 4 };
+
 const TILDE_KEYS: Record<string, Key> = {
+  // F1..F12 in the VT220 "ESC [ n ~" form.
+  '11': { type: 'function', n: 1 },
+  '12': { type: 'function', n: 2 },
+  '13': { type: 'function', n: 3 },
+  '14': { type: 'function', n: 4 },
+  '15': { type: 'function', n: 5 },
+  '17': { type: 'function', n: 6 },
+  '18': { type: 'function', n: 7 },
+  '19': { type: 'function', n: 8 },
+  '20': { type: 'function', n: 9 },
+  '21': { type: 'function', n: 10 },
+  '23': { type: 'function', n: 11 },
+  '24': { type: 'function', n: 12 },
   '1': { type: 'move', to: 'home' },
   '7': { type: 'move', to: 'home' },
   '4': { type: 'move', to: 'end' },
@@ -72,6 +90,8 @@ function csiKey(params: string, final: string): Key {
     const [code] = params.split(';');
     return TILDE_KEYS[code ?? ''] ?? { type: 'unknown', sequence: `\x1b[${params}${final}` };
   }
+  const fn = FUNCTION_FINALS[final];
+  if (fn !== undefined) return { type: 'function', n: fn };
   const base = CSI_KEYS[final];
   if (!base) return { type: 'unknown', sequence: `\x1b[${params}${final}` };
   // Modifier parameter: 1;3 = Alt, 1;5 = Ctrl. Ctrl/Alt + left/right move by word.
@@ -196,9 +216,12 @@ export class KeyParser {
           continue;
         }
         if (next === 'O' && input.length >= 3) {
-          // SS3 (application cursor mode): ESC O A..D, H, F
+          // SS3 (application cursor mode): ESC O A..D, H, F; F1..F4: ESC O P..S
+          const fn = FUNCTION_FINALS[input[2] as string];
           keys.push(
-            CSI_KEYS[input[2] as string] ?? { type: 'unknown', sequence: input.slice(0, 3) },
+            fn !== undefined
+              ? { type: 'function', n: fn }
+              : (CSI_KEYS[input[2] as string] ?? { type: 'unknown', sequence: input.slice(0, 3) }),
           );
           input = input.slice(3);
           continue;

@@ -66,9 +66,18 @@ describe('KeyParser: Windows Terminal / conhost (libuv VT translation)', () => {
     expect(parse(data)).toEqual([key]);
   });
 
-  it('ignores unknown function keys instead of inserting garbage', () => {
-    expect(parse(`${ESC}[15~`)).toEqual([{ type: 'unknown', sequence: `${ESC}[15~` }]);
+  it('ignores unknown keys (Insert) instead of inserting garbage', () => {
     expect(parse(`${ESC}[2~`)).toEqual([{ type: 'unknown', sequence: `${ESC}[2~` }]);
+  });
+
+  it('parses function keys in SS3, CSI and VT220 forms', () => {
+    expect(parse(`${ESC}OQ`)).toEqual([{ type: 'function', n: 2 }]); // Windows Terminal, xterm
+    expect(parse(`${ESC}[1;5Q`)).toEqual([{ type: 'function', n: 2 }]); // with a modifier
+    expect(parse(`${ESC}[12~`)).toEqual([{ type: 'function', n: 2 }]); // VT220 / rxvt
+    expect(parse(`${ESC}[15~${ESC}[24~`)).toEqual([
+      { type: 'function', n: 5 },
+      { type: 'function', n: 12 },
+    ]);
   });
 });
 

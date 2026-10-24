@@ -71,7 +71,7 @@ export const KEY_HELP = [
   '  휠, PgUp/PgDn    대화 스크롤 (글자 복사는 Shift+드래그)',
   '  Ctrl+O           도구 줄 아래에 도구가 돌려준 결과(파일 내용·검색 결과 등) 펼치기/접기',
   '  승인 질문         1 이번만 허용 · 2 이 세션 동안 허용 · 3/Esc 거부 (클릭 가능)',
-  '  상태줄 오른쪽 알림 클릭 또는 /alerts 로 알림 목록 보기',
+  '  F2               알림 목록 열기/닫기 (상태줄 오른쪽 알림 클릭, /alerts 도 같음)',
 ].join('\n');
 
 function formatTime(d: Date): string {
