@@ -451,3 +451,99 @@ describe('switching servers', () => {
     expect(JSON.stringify(second.requests[0]?.messages)).toContain('첫 질문');
   });
 });
+
+describe('git_commit approvals (Phase 4b)', () => {
+  async function repo(): Promise<void> {
+    const git = (await import('isomorphic-git')).default;
+    const fs = await import('node:fs');
+    await git.init({ fs, dir: workspace, defaultBranch: 'main' });
+    await git.setConfig({ fs, dir: workspace, path: 'user.name', value: 'T' });
+    await git.setConfig({ fs, dir: workspace, path: 'user.email', value: 't@example.com' });
+    await git.add({ fs, dir: workspace, filepath: 'src/config.ts' });
+    await git.commit({
+      fs,
+      dir: workspace,
+      message: 'init',
+      author: { name: 'T', email: 't@example.com' },
+    });
+    writeFileSync(join(workspace, 'src', 'config.ts'), 'export const port = 7070;\n');
+    const later = Math.floor(Date.now() / 1000) + 5;
+    fs.utimesSync(join(workspace, 'src', 'config.ts'), later, later);
+  }
+  const commit: MockTurn = {
+    toolCalls: [
+      { name: 'git_commit', arguments: { message: '포트 변경', paths: ['src/config.ts'] } },
+    ],
+  };
+  const commitAdmin = (commitRule: 'allow' | 'ask') => ({
+    schemaVersion: 2,
+    modelProfiles: { 'mock-echo': { maxMode: 'code' } },
+    tools: {
+      allowed: [...TOOLS, 'git_commit'],
+      approval: { read: 'allow', write: 'allow', commit: commitRule },
+      approvalModes: ['manual', 'auto-edit', 'auto'],
+    },
+  });
+  function run(commitRule: 'allow' | 'ask', approvalMode: ApprovalMode, mode: AgentMode = 'code') {
+    const { port, asked } = answering({ approved: false });
+    const sink = new MemorySink();
+    const events: AgentEvent[] = [];
+    const dispatcher = new EventDispatcher();
+    dispatcher.on('*', (e) => events.push(e));
+    const agent = new Agent(new Conversation('system'), {
+      provider: new MockProvider({ script: [commit, done] }),
+      model: 'mock-echo',
+      mode,
+      approvalMode,
+      tools: new ToolRegistry(builtinTools()),
+      policy: policyFrom(commitAdmin(commitRule)),
+      approvals: port,
+      events: dispatcher,
+      logger: new Logger({ level: 'debug', sink }),
+      maxIterations: 4,
+      turnTimeoutMs: 5_000,
+      maxContextChars: 100_000,
+      workspaceRoot: workspace,
+    });
+    return { agent, asked, events, logs: () => JSON.stringify(sink.records) };
+  }
+
+  it('asks in auto-edit even when the admin allows automatic commits, showing message and files', async () => {
+    await repo();
+    const { agent, asked } = run('allow', 'auto-edit');
+    await agent.runTurn('커밋해줘');
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.category).toBe('commit');
+    expect(asked[0]?.details?.lines).toEqual(
+      expect.arrayContaining(['  포트 변경', '  M src/config.ts']),
+    );
+  });
+
+  it('commits without asking only in auto mode with the admin rule "allow", and audits it', async () => {
+    await repo();
+    const { agent, asked, logs } = run('allow', 'auto');
+    await agent.runTurn('커밋해줘');
+    expect(asked).toHaveLength(0);
+    expect(logs()).toContain('security.git.committed');
+    expect(logs()).not.toContain('포트 변경');
+    const git = (await import('isomorphic-git')).default;
+    const fs = await import('node:fs');
+    const [head] = await git.log({ fs, dir: workspace, depth: 1 });
+    expect(head?.commit.message).toBe('포트 변경\n');
+  });
+
+  it('asks in auto mode when the admin rule is "ask" (the default)', async () => {
+    await repo();
+    const { agent, asked } = run('ask', 'auto');
+    await agent.runTurn('커밋해줘');
+    expect(asked).toHaveLength(1);
+  });
+
+  it('is not offered in Ask or Plan mode', async () => {
+    const { agent, events } = run('allow', 'auto', 'plan');
+    await agent.runTurn('커밋해줘');
+    expect(events.find((e) => e.type === 'tool_denied')).toMatchObject({
+      reason: 'mode_not_permitted',
+    });
+  });
+});

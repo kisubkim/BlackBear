@@ -21,7 +21,8 @@
         "git_diff",
         "git_log",
         "edit_file",
-        "create_file"
+        "create_file",
+        "git_commit"
       ],
       "maxIterations": 8,
       "maxApprovalMode": "auto-edit"
@@ -38,11 +39,12 @@
       "git_diff",
       "git_log",
       "edit_file",
-      "create_file"
+      "create_file",
+      "git_commit"
     ],
     "shell": "disabled",
     "untrusted": "disabled",
-    "approval": { "read": "allow", "write": "allow" },
+    "approval": { "read": "allow", "write": "allow", "commit": "ask" },
     "approvalModes": ["manual", "auto-edit"]
   },
   "files": {

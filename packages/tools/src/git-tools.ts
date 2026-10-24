@@ -24,7 +24,7 @@ const LOG_DEFAULT = 20;
 const LOG_MAX = 100;
 const STATUS_MAX = 300;
 
-interface Repo {
+export interface Repo {
   /** Real path of the repository's working tree. */
   dir: string;
   /** Workspace position inside the repository ("" when it is the repository root). */
@@ -68,14 +68,14 @@ async function findRepoRoot(start: string): Promise<string> {
   }
 }
 
-async function openRepo(ctx: ToolContext): Promise<Repo> {
+export async function openRepo(ctx: ToolContext): Promise<Repo> {
   const workspace = await realpath(ctx.workspaceRoot);
   const dir = await findRepoRoot(workspace);
   return { dir, prefix: slash(relative(dir, workspace)), workspace, cache: {} };
 }
 
 /** Repository path → workspace-relative path, or null when outside the workspace. */
-function toWorkspace(repo: Repo, filepath: string): string | null {
+export function toWorkspace(repo: Repo, filepath: string): string | null {
   if (repo.prefix === '') return filepath;
   return filepath.startsWith(`${repo.prefix}/`) ? filepath.slice(repo.prefix.length + 1) : null;
 }
@@ -89,7 +89,7 @@ function toRepo(repo: Repo, workspacePath: string): string {
  * Optional path filter given by the model, checked lexically (the file may be
  * deleted) against the workspace boundary and the sensitive-file list.
  */
-function pathFilter(ctx: ToolContext, value: unknown): string {
+export function pathFilter(ctx: ToolContext, value: unknown): string {
   if (value === undefined || value === null || value === '' || value === '.') return '';
   if (typeof value !== 'string' || value.includes('\0')) {
     throw argsError('path 인자는 문자열이어야 합니다.');
@@ -104,7 +104,7 @@ function pathFilter(ctx: ToolContext, value: unknown): string {
   return path;
 }
 
-function within(path: string, filter: string): boolean {
+export function within(path: string, filter: string): boolean {
   return filter === '' || path === filter || path.startsWith(`${filter}/`);
 }
 

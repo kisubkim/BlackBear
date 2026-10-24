@@ -167,6 +167,7 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 | `git_status`, `git_diff`, `git_log` | 변경 목록·diff·커밋 목록(git 실행 파일 없이 직접 읽음, [ADR 0004](docs/ADR/0004-git-read-without-subprocess.md)) |
 | `edit_file`                         | 기존 파일에서 정확히 한 번 나오는 문자열 바꾸기(여러 곳 가능), 승인 후 적용                                      |
 | `create_file`                       | 새 파일 만들기(있는 파일은 덮어쓰지 않음), 승인 후 적용                                                          |
+| `git_commit`                        | 지정한 파일·폴더의 변경을 로컬 저장소에 커밋(push 없음, Git 훅 실행 안 함), 승인 후 커밋                         |
 
 - 작업 디렉터리 밖은 읽지 않습니다. 심볼릭 링크는 실제 경로로 다시 검사하고, 목록·검색은 링크를 따라가지 않습니다.
 - **민감 파일**(`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `.ssh/`, `.aws/`, `.npmrc`, `.git/` 등 내장 목록 + 관리자·사용자 추가)은 읽기·목록·검색·Git diff 모두에서 제외합니다. 대소문자를 바꾸거나 링크를 거쳐도 마찬가지입니다. Blackbear 앱 안의 검사(L1)이므로 하드 링크·복사본까지는 막지 못합니다.
@@ -179,6 +180,13 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
   - 쓰기 전 원본을 `~/.blackbear/sessions/backups/<실행 시각>/`에 저장하고(세션 보존 기간이 지나면 삭제, `--ephemeral`이면 메모리에만), `/undo`는 Blackbear가 쓴 뒤 아무도 고치지 않았을 때만 되돌립니다.
   - 심볼릭 링크를 통한 쓰기, `.git/`·`node_modules/`·민감 파일·작업 폴더 밖 쓰기는 정책과 관계없이 거부합니다.
   - 감사 로그에는 경로 대신 경로의 해시(앞 12자)와 줄 수만 남습니다.
+- 커밋 안전장치(`git_commit`):
+  - 승인 화면에 커밋 메시지·파일 목록(추가 A/수정 M/삭제 D)·작성자·브랜치를 보여 주고, 승인한 그대로만 커밋합니다.
+  - 사용자가 미리 스테이징해 둔 다른 파일이 있으면 거부합니다(그 파일까지 커밋에 들어가므로). 승인 뒤 파일이 바뀌면 커밋하지 않습니다.
+  - 민감 파일은 이름을 지정하면 거부, 폴더 안에 있으면 빼고 커밋합니다.
+  - isomorphic-git으로 커밋하므로 pre-commit 등 **Git 훅은 실행되지 않습니다**. 작성자는 저장소·전역 git 설정의 user.name/email입니다. push는 하지 않습니다.
+  - `/undo`는 커밋을 되돌리지 않습니다(이력을 다시 쓰지 않음).
+  - 한계: isomorphic-git은 파일 시각을 초 단위로 비교해서, 마지막 `git add` 직후 1초 안에 같은 크기로 고친 파일은 "변경 없음"으로 보일 수 있습니다(커밋에서 빠질 뿐, 승인하지 않은 내용이 들어가지는 않음).
 
 ## 세션
 
@@ -251,7 +259,7 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
     ],
     "shell": "disabled",
     "untrusted": "disabled",
-    "approval": { "read": "allow", "write": "allow" },
+    "approval": { "read": "allow", "write": "allow", "commit": "ask" },
     "approvalModes": ["manual", "auto-edit"]
   },
   "files": { "deny": ["**/*.sqlite"] },
@@ -264,6 +272,7 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 - `network.tools`: 자식 프로세스 트래픽. OS 격리(Phase 5) 전까지 `"deny-all"`만 허용됩니다.
 - `tools.approval.read`: 읽기 도구 실행 전 승인(`allow` 기본, `ask`, `deny`).
 - `tools.approval.write`: 파일 쓰기 승인의 상한(`ask` 기본 = 항상 묻기, `allow` = 진행 방식이 편집 자동·자동이면 묻지 않음, `deny` = 쓰지 않음).
+- `tools.approval.commit`: `git_commit` 승인의 상한(`ask` 기본 = 항상 묻기, `allow` = 진행 방식이 **자동**일 때만 묻지 않음, `deny`). 편집 자동에서는 커밋을 항상 묻습니다.
 - `tools.approvalModes`: 사용자가 고를 수 있는 진행 방식(`manual`, `auto-edit`, `auto`). 기본 `["manual"]`이며 `manual`은 항상 포함됩니다. 모델 프로필의 `maxApprovalMode`로 모델별로 더 낮출 수 있습니다.
 - `files.deny`: 민감 파일 패턴을 **추가**합니다(내장 목록은 항상 적용). `/`로 시작하면 작업 폴더 기준, 아니면 어느 깊이든 일치합니다.
 - `modelProfiles`: **모델 허용 목록 겸 모델별 보안 프로필**입니다. 프로필이 있는 모델만 쓸 수 있고, `"*"`는 그 밖의 모든 모델에 적용됩니다. 프로필은 최대 모드, 도구(전역 `tools.allowed`의 부분집합), 최대 반복을 더 좁힐 수 있습니다.

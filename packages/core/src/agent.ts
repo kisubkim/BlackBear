@@ -595,6 +595,7 @@ export class Agent {
         ...(prepared?.grantKey === undefined ? {} : { grantKey: prepared.grantKey }),
         ...(prepared?.grantLabel === undefined ? {} : { grantLabel: prepared.grantLabel }),
         ...(change ? { preview: change } : {}),
+        ...(prepared?.details ? { details: prepared.details } : {}),
       },
       signal,
       approvalMode,
@@ -677,6 +678,20 @@ export class Agent {
         preview: change,
         by: outcome.by,
       });
+    }
+    const committed = prepared?.outcome;
+    if (committed?.commit !== undefined) {
+      recordAudit(
+        this.logger,
+        {
+          type: 'git.committed',
+          tool: call.name,
+          callId: call.id,
+          fileCount: committed.fileCount ?? 0,
+          commit: committed.commit,
+        },
+        opId,
+      );
     }
     // Tool results go to the model; secret-looking values are replaced first.
     const masked = maskSecrets(output);

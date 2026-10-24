@@ -133,6 +133,8 @@ export const AdminPolicyV2Schema = z
           .object({
             read: z.enum(APPROVAL_RULES).default('allow'),
             write: z.enum(APPROVAL_RULES).default('ask'),
+            /** git_commit; "allow" lets only the "auto" approval mode skip the question. */
+            commit: z.enum(APPROVAL_RULES).default('ask'),
           })
           .strict()
           .default({}),
@@ -324,6 +326,7 @@ export const UserConfigSchema = z
           .object({
             read: z.enum(APPROVAL_RULES).optional(),
             write: z.enum(APPROVAL_RULES).optional(),
+            commit: z.enum(APPROVAL_RULES).optional(),
           })
           .strict()
           .default({}),

@@ -50,6 +50,8 @@ export interface ApprovalRequest {
   /** Description of the grant for the question ("이 세션 동안 … 허용"). */
   grantLabel?: string;
   preview?: ChangePreview;
+  /** Text shown with the question for calls that are not file edits (e.g. a commit). Display only. */
+  details?: { title: string; lines: readonly string[] };
 }
 
 /** "once" = this call only; "session" = the request's grant (tool or file) until the session ends. */

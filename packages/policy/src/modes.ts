@@ -6,15 +6,16 @@ export const AGENT_MODES = ['ask', 'plan', 'architect', 'code', 'debug'] as cons
 export type AgentMode = (typeof AGENT_MODES)[number];
 
 /** What kind of effect a tool has; modes and approvals are defined in these terms. */
-export type ToolCategory = 'read' | 'write' | 'execute' | 'network';
+/** `commit` is kept apart from `write`: a commit enters shared history (ADR 0005 §6). */
+export type ToolCategory = 'read' | 'write' | 'commit' | 'execute' | 'network';
 
 /** Upper bound of tool categories per mode (docs/ARCHITECTURE.md §4.1). */
 export const MODE_TOOL_CATEGORIES: Record<AgentMode, readonly ToolCategory[]> = {
   ask: ['read'],
   plan: ['read'],
-  architect: ['read', 'write'],
-  code: ['read', 'write'],
-  debug: ['read', 'write', 'execute'],
+  architect: ['read', 'write', 'commit'],
+  code: ['read', 'write', 'commit'],
+  debug: ['read', 'write', 'commit', 'execute'],
 };
 
 /**

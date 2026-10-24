@@ -24,7 +24,7 @@ export const APPROVAL_MODE_LABEL: Record<ApprovalMode, string> = {
 export const APPROVAL_MODE_DESCRIPTION: Record<ApprovalMode, string> = {
   manual: '파일 쓰기마다 승인',
   'auto-edit': '파일 쓰기는 자동 적용, 그 밖에는 승인',
-  auto: '관리자가 허용한 범주는 모두 자동 진행 (명령 실행은 항상 승인)',
+  auto: '파일 쓰기 자동, 커밋도 관리자가 허용하면 자동 (명령 실행은 항상 승인)',
 };
 
 /**
@@ -35,7 +35,7 @@ export const APPROVAL_MODE_DESCRIPTION: Record<ApprovalMode, string> = {
 const AUTO_CATEGORIES: Record<ApprovalMode, readonly ToolCategory[]> = {
   manual: ['read'],
   'auto-edit': ['read', 'write'],
-  auto: ['read', 'write'],
+  auto: ['read', 'write', 'commit'],
 };
 
 export function approvalModeRank(mode: ApprovalMode): number {

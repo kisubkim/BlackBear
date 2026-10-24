@@ -28,6 +28,13 @@ const WRITE_RULE_TEXT = {
   deny: '쓰지 않음',
 } as const;
 
+/** For commits, "allow" only lets the "auto" approval mode skip the question. */
+const COMMIT_RULE_TEXT = {
+  allow: '진행 방식이 자동이면 바로 커밋, 그 밖에는 승인',
+  ask: '매번 사용자 승인 (진행 방식과 관계없이)',
+  deny: '커밋하지 않음',
+} as const;
+
 export function configShow(runtime: Runtime, json: boolean): number {
   const { config, user, io } = runtime;
   const apiKeyEnv = config.provider.apiKeyEnv;
@@ -129,6 +136,7 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     '[승인 - 허용된 도구를 실행하기 전 (범주별 상한)]',
     `  읽기 도구: ${APPROVAL_RULE_TEXT[policy.approval.read ?? 'ask']}`,
     `  파일 쓰기: ${WRITE_RULE_TEXT[policy.approval.write ?? 'ask']}`,
+    `  Git 커밋: ${COMMIT_RULE_TEXT[policy.approval.commit ?? 'ask']}`,
     `  고를 수 있는 진행 방식: ${policy.approvalModes.map((m) => APPROVAL_MODE_LABEL[m]).join(', ')}`,
     '  ※ 비대화형 실행(ask 명령)에서는 승인이 필요한 호출을 거부합니다.',
     '',

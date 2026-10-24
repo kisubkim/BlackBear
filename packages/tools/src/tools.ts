@@ -16,6 +16,7 @@ import type { ToolSpec } from '@blackbear/providers';
 import { globFilesTool, listDirTool, readFileTool, searchTextTool } from './fs-tools.js';
 import { gitDiffTool, gitLogTool, gitStatusTool } from './git-tools.js';
 import { createFileTool, editFileTool } from './write-tools.js';
+import { gitCommitTool } from './git-commit.js';
 import type { ChangeJournal } from './changes.js';
 
 export interface ToolContext {
@@ -39,6 +40,10 @@ export interface PreparedCall {
   /** What a "for this session" approval covers (default: the tool). */
   grantKey?: string;
   grantLabel?: string;
+  /** Text shown with the question for calls that are not file edits (a commit). */
+  details?: { title: string; lines: readonly string[] };
+  /** Filled in by `run` with identifiers worth auditing (never content or paths). */
+  outcome?: { commit?: string; fileCount?: number };
   /** Carries out the call after approval; returns text for the model. */
   run(): Promise<string>;
 }
@@ -140,5 +145,6 @@ export function builtinTools(): Tool[] {
     gitLogTool,
     editFileTool,
     createFileTool,
+    gitCommitTool,
   ];
 }

@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-25 · Phase 4b git_commit, main 병합
+
+- 사람의 지시: phase-4를 main에 병합·push하고 다음 항목 하나 진행.
+- 병합: main을 phase-4로 fast-forward(커밋 10개), 검증 후 push. Release `v0.1.0-phase4`는 phase-4 커밋에 그대로.
+- 구현: `git_commit`(isomorphic-git, 훅 미실행, push 없음), 범주 `commit`, 승인 화면 `details`, 감사 `git.committed`. 사용자가 미리 스테이징한 파일이 있으면 거부(인덱스 전체가 커밋되므로).
+- 테스트에서 드러난 한계: 같은 초·같은 크기 수정은 isomorphic-git이 변경으로 보지 않음(racy clean). 테스트는 파일 시각을 뒤로 밀어 실제 사용과 맞춤, 문서에 한계 기록.
+- 의존성 변경: 없음(isomorphic-git은 Phase 3부터 사용).
+
 ## 2026-10-24 · 서버 등록·전환 (`/server`, `blackbear server`)
 
 - 사람의 요청: Blackbear 안에서 OpenAI 호환 서버(vLLM, Ollama, llama.cpp 등)를 등록할 수 있게.

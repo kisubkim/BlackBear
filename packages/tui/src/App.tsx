@@ -383,9 +383,14 @@ export interface ApprovalLayout {
   choicesTop: number;
 }
 
+/** Rows shown under the heading of an approval question: a diff, or details such as a commit. */
+function approvalBody(request: PendingApproval['request']): readonly string[] {
+  return request.preview?.lines ?? request.details?.lines ?? [];
+}
+
 /** How a question with a change preview fits into `maxRows` (the conversation area). */
 export function approvalLayout(pending: PendingApproval, maxRows: number): ApprovalLayout {
-  const diffTotal = pending.request.preview?.lines.length ?? 0;
+  const diffTotal = approvalBody(pending.request).length;
   if (diffTotal === 0) {
     return { diffShown: 0, diffTotal, scrollRow: false, total: APPROVAL_ROWS, choicesTop: 1 };
   }
@@ -410,13 +415,20 @@ function ApprovalView({
   offset: number;
 }) {
   const max = Math.max(1, columns - 1);
-  const { tool, summary, preview } = pending.request;
+  const { tool, summary, preview, details } = pending.request;
   const heading = preview
     ? `? 파일 ${preview.created ? '만들기' : '수정'} 승인: ${sanitizeForScreen(preview.path)} (+${preview.added} -${preview.removed})`
-    : `? 도구 실행 승인: ${tool}${summary ? ` · ${summary}` : ''}`;
+    : details
+      ? `? ${sanitizeForScreen(details.title)}`
+      : `? 도구 실행 승인: ${tool}${summary ? ` · ${summary}` : ''}`;
+  const window = approvalBody(pending.request).slice(offset, offset + layout.diffShown);
+  // Details are plain text (a commit message, file list); only diffs get colors.
   const rows = preview
-    ? diffRows(preview.lines.slice(offset, offset + layout.diffShown), max - 2)
-    : [];
+    ? diffRows(window, max - 2)
+    : window.map((line) => ({
+        text: truncateToWidth(sanitizeForScreen(line), max - 2),
+        tone: 'plain' as const,
+      }));
   return (
     <Box flexDirection="column">
       <Text color="yellow" bold wrap="truncate">
@@ -425,7 +437,7 @@ function ApprovalView({
       {rows.map((row, i) => (
         <Text key={`diff-${offset + i}`} wrap="truncate">
           {'  '}
-          <Text {...DIFF_STYLE[row.tone]}>{row.text || ' '}</Text>
+          <Text {...(row.tone === 'plain' ? {} : DIFF_STYLE[row.tone])}>{row.text || ' '}</Text>
         </Text>
       ))}
       {layout.scrollRow ? (
@@ -1136,7 +1148,8 @@ export function App(props: AppProps) {
   const handleMouse = useCallback(
     (key: Extract<Key, { type: 'mouse' }>) => {
       // While a change waits for approval, the wheel scrolls its diff.
-      const withDiff = approvalRef.current.pending?.request.preview !== undefined;
+      const pendingRequest = approvalRef.current.pending?.request;
+      const withDiff = pendingRequest !== undefined && approvalBody(pendingRequest).length > 0;
       if (withDiff && (key.action === 'wheel-up' || key.action === 'wheel-down')) {
         scrollApproval(key.action === 'wheel-up' ? -WHEEL_ROWS : WHEEL_ROWS);
         return;
@@ -1187,7 +1200,10 @@ export function App(props: AppProps) {
         handleMouse(key);
         return;
       }
-      if (key.type === 'page' && approvalRef.current.pending?.request.preview) {
+      const pendingBody = approvalRef.current.pending
+        ? approvalBody(approvalRef.current.pending.request)
+        : [];
+      if (key.type === 'page' && pendingBody.length > 0) {
         const page = Math.max(1, screenRef.current.approvalPage - 1);
         scrollApproval(key.direction === 'up' ? -page : page);
         return;
@@ -1503,9 +1519,10 @@ export function App(props: AppProps) {
   let hint = KEY_HINTS;
   let hintTone: 'dim' | 'scroll' = 'dim';
   if (approval) {
-    hint = approval.request.preview
-      ? '↑↓ 선택 · Enter 확인 · 1/2/3 · 휠·PgUp/PgDn diff 스크롤 · Esc 거부'
-      : '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부';
+    hint =
+      approvalBody(approval.request).length > 0
+        ? '↑↓ 선택 · Enter 확인 · 1/2/3 · 휠·PgUp/PgDn 내용 스크롤 · Esc 거부'
+        : '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부';
   } else if (alertsOpen) hint = 'Esc·Enter·F2: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
   else if (popup) {
     hint = `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`;

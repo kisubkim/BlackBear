@@ -143,6 +143,13 @@ Phase 4에서 구현하는 범위
 5. 테스트(위 표) → 문서
 6. (4b) `git_commit`
 
+## 구현 기록 4b (2026-10-25)
+
+- 범주를 `write`와 나눈 `commit`으로 둠(모드 상한: Architect·Code·Debug). 자동 진행은 진행 방식 `auto` + 관리자 `tools.approval.commit: allow`일 때만.
+- `Tool.prepare`의 `details`(제목·줄)로 승인 화면에 메시지·파일 목록·작성자·훅 미실행 안내를 표시. `outcome`으로 커밋 ID(앞 12자)·파일 수를 감사 `git.committed`에 기록.
+- 승인한 것만 커밋: 지정 경로의 변경만 스테이징, 다른 스테이징 파일이 있으면 거부(`git.commit`은 인덱스 전체를 커밋하므로), 승인 뒤 파일 내용 해시가 바뀌면 거부.
+- 한계: isomorphic-git의 상태 비교가 초 단위 시각이라 "racy clean" 파일은 변경 없음으로 보일 수 있음(누락만 가능, 승인 밖 내용 포함은 불가).
+
 ## 구현 기록 (2026-10-24, 1~5 완료)
 
 - 정책: `approval-mode.ts`(진행 방식·결정 규칙), `ApprovalEngine.decide`, 스키마 `tools.approval.write`·`tools.approvalModes`·`maxApprovalMode`·`agent.approvalMode`·`restrictions.approval.write`.

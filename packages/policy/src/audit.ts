@@ -75,6 +75,8 @@ export type SecurityAuditEvent =
       reason: FileWriteRejectReason;
     }
   | { type: 'file.undone'; pathHash: string; deleted: boolean }
+  /** A commit made by git_commit; the message and paths are not recorded. */
+  | { type: 'git.committed'; tool: string; callId: string; fileCount: number; commit: string }
   | { type: 'secret.missing'; envName: string };
 
 /** Why a prepared write was not carried out. */
@@ -100,6 +102,7 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'file.written': 'info',
   'file.write_rejected': 'warn',
   'file.undone': 'info',
+  'git.committed': 'info',
   'secret.missing': 'warn',
 };
 

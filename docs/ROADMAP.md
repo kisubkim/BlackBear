@@ -11,7 +11,7 @@
 | 1.5  | 정합화·컴플라이언스 기반   | 완료(2026-10-23, `phase-1.5` 브랜치)             |
 | 2    | 대화 경험·세션             | 구현 완료(2026-10-23), 수동 점검표 일부 남음     |
 | 3    | 읽기 도구·승인 엔진        | 구현 완료(2026-10-24, `phase-3` 브랜치)          |
-| 4    | 쓰기 도구·diff 승인·모드   | 구현 완료(2026-10-24, `phase-4` 브랜치), 4b 남음 |
+| 4    | 쓰기 도구·diff 승인·모드   | 구현 완료(4: 2026-10-24, 4b: 2026-10-25)         |
 | 5    | 실행 도구·OS 집행 어댑터   | 예정(결정 필요 항목 있음)                        |
 | 6    | 관측성(OpenTelemetry)·진단 | 예정                                             |
 | 7    | 기업 정책                  | 예정                                             |
@@ -110,7 +110,9 @@
 | 진행 방식          | 충족 | `agent-write.test.ts`, `files-approval.test.ts`(관리자 `ask`·`approvalModes`·프로필 상한, auto-edit 자동 적용, 자동에서도 민감 파일 거부)   |
 | 보안 회귀          | 충족 | `write-tools.test.ts`(민감 파일·`.git`·`node_modules`·밖 경로·링크), `tui.test.tsx`(승인 화면의 실제 diff, 제어 문자 표시)                  |
 
-남은 일: 4b `git_commit`, 실제 vLLM에서 쓰기 도구 수동 점검(점검표 37~44).
+4b(2026-10-25): `git_commit` 구현. 범주 `commit`(관리자 `tools.approval.commit`, 기본 `ask`, 진행 방식 자동에서만 자동 가능), 승인 화면에 메시지·파일·작성자, 다른 스테이징 파일이 있으면 거부, 승인 뒤 변경 감지, 감사 `git.committed`. 테스트: `packages/tools/test/git-commit.test.ts`, `agent-write.test.ts`.
+
+남은 일: 실제 vLLM에서 쓰기·커밋 수동 점검(점검표 37~45).
 
 ## Phase 5 - 실행 도구·OS 집행 어댑터
 
