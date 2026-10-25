@@ -116,3 +116,21 @@ interface EnforcementAdapter {
 5. 승인 화면·감사·TUI(`/sandbox`, 상태줄 "격리 없음" 표시)
 6. 테스트(위 표) → 문서
 7. (5b) AppContainer PoC
+
+## PoC 결과 (2026-10-25, 개발 PC WSL Ubuntu 24.04, bubblewrap 0.9.0)
+
+비특권 사용자(`nobody`)로 `bwrap --unshare-user --unshare-pid --unshare-ipc --unshare-uts --unshare-net --clearenv`, `/usr`·`/etc` 읽기 전용, `/home`·`/tmp`는 빈 tmpfs, 작업 폴더(Windows 폴더, `/mnt/c/...`)만 쓰기, `.git` 읽기 전용, `.env`는 `/dev/null`로 가림. 14개 항목 모두 기대대로.
+
+| 항목                                                   | 결과                                                                     |
+| ------------------------------------------------------ | ------------------------------------------------------------------------ |
+| 바깥 인터넷(1.1.1.1:443), DNS                          | 실패(Network is unreachable, 이름 해석 실패)                             |
+| Windows 호스트(WSL 게이트웨이 IP:8000)                 | 실패                                                                     |
+| 격리 안 127.0.0.1끼리                                  | 성공                                                                     |
+| 작업 폴더 쓰기 / `/mnt` 다른 위치·`/usr`               | 성공 / 실패(보이지 않음·읽기 전용)                                       |
+| 실제 홈 폴더                                           | 보이지 않음                                                              |
+| `.git` 쓰기                                            | 실패(읽기 전용)                                                          |
+| `.env` 내용                                            | 읽을 수 없음(가림)                                                       |
+| interop: `/mnt/c/.../cmd.exe`, PATH의 `powershell.exe` | 실패(보이지 않음)                                                        |
+| interop: 작업 폴더에 복사한 `cmd.exe` 실행             | 실패("required file not found": interop 해석기 `/init`이 격리 안에 없음) |
+
+남은 확인: 허용 목록 프록시·호스트 포트 전달(구현 4단계), WSL 기본 사용자가 일반 사용자인 PC(이 PC는 root가 기본이라 `nobody`로 시험).
