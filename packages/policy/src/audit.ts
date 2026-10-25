@@ -8,6 +8,7 @@ import type { SourceStatus } from './policy.js';
 import type { ApprovalOutcome, ApprovalScope } from './approval.js';
 import type { ToolCategory } from './modes.js';
 import type { ToolDenyReason } from './permissions.js';
+import type { Isolation } from './execution.js';
 
 /**
  * Security-relevant events. Every one is written to the local log as a
@@ -77,6 +78,17 @@ export type SecurityAuditEvent =
   | { type: 'file.undone'; pathHash: string; deleted: boolean }
   /** A commit made by git_commit; the message and paths are not recorded. */
   | { type: 'git.committed'; tool: string; callId: string; fileCount: number; commit: string }
+  /** A command run by run_command; never the command text or its output (only a hash). */
+  | {
+      type: 'exec.finished';
+      tool: string;
+      callId: string;
+      isolation: Isolation;
+      exitCode: number | null;
+      durationMs: number;
+      outputBytes: number;
+      commandHash: string;
+    }
   | { type: 'secret.missing'; envName: string };
 
 /** Why a prepared write was not carried out. */
@@ -103,6 +115,7 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'file.write_rejected': 'warn',
   'file.undone': 'info',
   'git.committed': 'info',
+  'exec.finished': 'info',
   'secret.missing': 'warn',
 };
 

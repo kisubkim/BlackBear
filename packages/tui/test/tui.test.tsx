@@ -21,7 +21,8 @@ import {
   contextStatus,
   textWidth,
 } from '@blackbear/tui';
-import type { ActiveTurn, ModelPort, ServerPort, SessionPort } from '@blackbear/tui';
+import type { ActiveTurn, ModelPort, SandboxPort, ServerPort, SessionPort } from '@blackbear/tui';
+import type { ExecRunner } from '@blackbear/tools';
 import type { ApprovalMode } from '@blackbear/policy';
 import { policyFrom } from '../../policy/test/helpers.js';
 
@@ -82,6 +83,9 @@ function setup(
     /** Enable the write tools in this folder, with the given admin write rule and modes. */
     writes?: { root: string; rule?: 'allow' | 'ask'; modes?: ApprovalMode[] };
     servers?: ServerPort;
+    exec?: ExecRunner;
+    sandbox?: SandboxPort;
+    execute?: 'allow' | 'ask';
   } = {},
 ) {
   const events = new EventDispatcher();
@@ -102,6 +106,7 @@ function setup(
           'current_time',
           'list_dir',
           ...(options.writes ? ['read_file', 'edit_file', 'create_file'] : []),
+          ...(options.exec ? ['run_command'] : []),
         ],
         approval: {
           ...(options.askRead ? { read: 'ask' } : {}),
@@ -109,9 +114,13 @@ function setup(
         },
         ...(options.writes?.modes ? { approvalModes: options.writes.modes } : {}),
       },
+      ...(options.exec
+        ? { execution: { shell: 'enabled', isolation: ['wsl', 'linux', 'none'] } }
+        : {}),
       modelProfiles: { 'mock-echo': { maxMode: 'code' }, other: {} },
     }),
-    ...(options.writes ? { mode: 'code' as const } : {}),
+    ...(options.writes || options.exec ? { mode: 'code' as const } : {}),
+    ...(options.exec ? { exec: options.exec } : {}),
     approvals,
     events,
     maxIterations: 4,
@@ -163,6 +172,7 @@ function setup(
       shimmerFrameMs={20}
       {...(options.workspace ? { workspace: options.workspace } : {})}
       {...(options.servers ? { servers: options.servers } : {})}
+      {...(options.sandbox ? { sandbox: options.sandbox } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -347,7 +357,7 @@ describe('TUI', () => {
     const { app, keys, agent, screen } = setup();
     keys.send('/mode debug');
     keys.send(ENTER);
-    await waitFor(() => screen().includes('아직 사용할 수 없습니다'));
+    await waitFor(() => screen().includes('알 수 없는 모드입니다: debug'));
     expect(agent.mode).toBe('ask');
     keys.send('/mode code');
     keys.send(ENTER);
@@ -1139,6 +1149,100 @@ describe('TUI: /server', () => {
     keys.send(ENTER);
     await waitFor(() => calls.includes('remove lab'));
     expect(calls).toEqual(['add http://127.0.0.1:11434 lab', 'use gpu', 'use old', 'remove lab']);
+    app.unmount();
+  });
+});
+
+describe('TUI: commands (ADR 0006)', () => {
+  const runner = (level: 'L0' | 'L2'): ExecRunner => ({
+    isolation: level === 'L0' ? 'none' : 'wsl',
+    level,
+    label: level === 'L0' ? '격리 없음 · 네트워크 제한 없음' : 'WSL 격리 · 네트워크 차단',
+    probe: () => Promise.resolve({ ok: true, detail: 'ok' }),
+    run: () =>
+      Promise.resolve({
+        exitCode: 0,
+        output: 'all tests passed',
+        outputBytes: 16,
+        truncated: false,
+        durationMs: 4,
+        timedOut: false,
+        cancelled: false,
+      }),
+  });
+  const runTests = {
+    toolCalls: [{ name: 'run_command', arguments: { command: 'npm test' } }],
+  };
+
+  it('asks with the command and where it runs, with no "for this session" choice', async () => {
+    const { app, keys, screen } = setup({ exec: runner('L2'), script: [runTests, { text: '끝' }] });
+    keys.send('테스트');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('? 명령 실행 승인: npm test'));
+    expect(frame(app)).toContain('실행 위치: WSL 격리 · 네트워크 차단 (L2)');
+    expect(frame(app)).toContain('1. 이번 명령 실행');
+    expect(frame(app)).not.toContain('이 세션 동안');
+    keys.send('1');
+    await waitFor(() => screen().includes('✓ run_command npm test'));
+    app.unmount();
+  });
+
+  it('marks the status line when commands run without isolation', () => {
+    const { app } = setup({ exec: runner('L0') });
+    expect(frame(app).split('\n').at(-2)).toMatch(/^수동 · Code · 격리 없음 · /);
+    app.unmount();
+    const isolated = setup({ exec: runner('L2') });
+    expect(frame(isolated.app)).not.toContain('격리 없음');
+    isolated.app.unmount();
+  });
+
+  it('shows and changes the sandbox settings with /sandbox', async () => {
+    const changes: unknown[] = [];
+    const port: SandboxPort = {
+      view: () => ({
+        enabled: true,
+        isolation: 'wsl',
+        choices: [
+          { id: 'wsl', label: 'WSL 격리', level: 'L2' },
+          { id: 'none', label: '격리 없음', level: 'L0' },
+        ],
+        label: 'WSL 격리 · 네트워크 차단',
+        level: 'L2',
+        writable: ['.'],
+        gitWritable: false,
+        showHome: false,
+        network: 'deny-all',
+      }),
+      set: (change) => {
+        changes.push(change);
+        return [];
+      },
+      check: () => Promise.resolve('확인됨: WSL 격리 동작 확인'),
+    };
+    const { app, keys, screen } = setup({ sandbox: port });
+    keys.send('/sandbox status');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('명령 실행: WSL 격리 · 네트워크 차단 (L2)'));
+    expect(screen()).toContain('.git 쓰기: 읽기 전용');
+    for (const command of [
+      '/sandbox use none',
+      '/sandbox git on',
+      '/sandbox write src test',
+      '/sandbox net on',
+    ]) {
+      keys.send(command);
+      keys.send(ENTER);
+    }
+    await waitFor(() => changes.length === 4);
+    expect(changes).toEqual([
+      { isolation: 'none' },
+      { gitWritable: true },
+      { writable: ['src', 'test'] },
+      { network: 'allowlist' },
+    ]);
+    keys.send('/sandbox check');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('확인됨: WSL 격리 동작 확인'));
     app.unmount();
   });
 });

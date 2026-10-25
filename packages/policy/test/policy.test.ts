@@ -172,18 +172,25 @@ describe('agent modes', () => {
   const plan: ModelProfile = { ...base, maxMode: 'plan' };
 
   it('offers only implemented modes up to the profile ceiling', () => {
-    // Phase 4 adds Plan, Architect and Code; Debug waits for OS isolation (Phase 5).
+    // Debug was folded into Code (ADR 0006 D).
     expect(availableModes(code)).toEqual(['ask', 'plan', 'architect', 'code']);
     expect(availableModes(plan)).toEqual(['ask', 'plan']);
     expect(availableModes(ask)).toEqual(['ask']);
-    expect(availableModes({ ...base, maxMode: 'debug' })).not.toContain('debug');
   });
 
   it('lowers a requested mode to an available one', () => {
     expect(effectiveMode('code', code)).toBe('code');
     expect(effectiveMode('code', plan)).toBe('plan');
-    expect(effectiveMode('debug', code)).toBe('code');
-    expect(effectiveMode('debug', ask)).toBe('ask');
+    expect(effectiveMode('architect', ask)).toBe('ask');
+  });
+
+  it('reads "debug" in older files as "code"', () => {
+    const p = policyFrom(
+      { ...ADMIN, modelProfiles: { m: { maxMode: 'debug' } } },
+      { agent: { mode: 'debug' } },
+    );
+    expect(p.models.profiles['m']?.maxMode).toBe('code');
+    expect(UserConfigSchema.parse({ agent: { mode: 'debug' } }).agent.mode).toBe('code');
   });
 });
 
@@ -219,12 +226,29 @@ describe('tool permissions', () => {
     expect(evaluateToolPermission(subject, policy, scope)).toEqual({ allowed: false, reason });
   });
 
-  it('never allows shell, even when allowlisted, profiled and in debug mode', () => {
-    const debug = { profile: { ...profile, maxMode: 'debug' as const }, mode: 'debug' as const };
+  it('allows commands only when the admin turned execution on, in Code mode', () => {
+    const code = { profile: { ...profile, maxMode: 'code' as const }, mode: 'code' as const };
     const shell = tool({ name: 'shell', category: 'execute', capabilities: ['shell.exec'] });
-    expect(evaluateToolPermission(shell, policy, debug)).toEqual({
+    expect(evaluateToolPermission(shell, policy, code)).toEqual({
       allowed: false,
       reason: 'shell_disabled',
+    });
+    const enabled = policyFrom(
+      {
+        ...ADMIN,
+        tools: { allowed: ['shell'] },
+        modelProfiles: { m: { maxMode: 'code', tools: ['shell'] } },
+        execution: { shell: 'enabled', isolation: ['wsl', 'linux'] },
+      },
+      {},
+      'linux',
+    );
+    const onLinux = enabled;
+    expect(evaluateToolPermission(shell, onLinux, code)).toEqual({ allowed: true });
+    const architect = { ...code, mode: 'architect' as const };
+    expect(evaluateToolPermission(shell, onLinux, architect)).toEqual({
+      allowed: false,
+      reason: 'mode_not_permitted',
     });
   });
 });
@@ -266,7 +290,8 @@ describe('schemas', () => {
       { schemaVersion: 1, execution: { untrustedTools: 'enabled' } },
       { schemaVersion: 2, tools: { shell: 'enabled' } },
       { schemaVersion: 2, tools: { untrusted: 'enabled' } },
-      { schemaVersion: 2, network: { tools: { mode: 'allowlist' } } },
+      { schemaVersion: 2, execution: { shell: 'yes' } },
+      { schemaVersion: 2, execution: { isolation: ['host'] } },
     ]) {
       expect(parseAdminPolicy(raw).success).toBe(false);
     }
@@ -279,7 +304,7 @@ describe('schemas', () => {
       false,
     );
     expect(
-      parseAdminPolicy({ schemaVersion: 2, tools: { approval: { execute: 'allow' } } }).success,
+      parseAdminPolicy({ schemaVersion: 2, tools: { approval: { network: 'allow' } } }).success,
     ).toBe(false);
     expect(parseAdminPolicy({ schemaVersion: 3 }).success).toBe(false);
     expect(parseAdminPolicy({}).success).toBe(false);

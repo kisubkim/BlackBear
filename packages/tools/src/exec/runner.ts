@@ -1,0 +1,431 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ISOLATION_LABEL, ISOLATION_LEVEL } from '@blackbear/policy';
+import type { ExecutionPolicy, Isolation, SensitivePathMatcher } from '@blackbear/policy';
+import { BRIDGE_PY } from './bridge.js';
+
+/**
+ * Runs commands where the policy says (ADR 0006): isolated with bubblewrap
+ * inside WSL or on Linux (L2), or directly on this machine (L0, "none").
+ * This module is the only place in Blackbear that starts processes (lint rule).
+ */
+
+export interface ExecRequest {
+  command: string;
+  /** Absolute workspace folder on this machine. */
+  cwd: string;
+  timeoutMs: number;
+  signal: AbortSignal;
+}
+
+export interface ExecResult {
+  exitCode: number | null;
+  /** Standard output and error, interleaved, capped (head and tail kept). */
+  output: string;
+  outputBytes: number;
+  truncated: boolean;
+  durationMs: number;
+  timedOut: boolean;
+  cancelled: boolean;
+}
+
+export type ProbeResult = { ok: true; detail: string } | { ok: false; reason: string };
+
+export interface ExecRunner {
+  readonly isolation: Isolation;
+  readonly level: 'L0' | 'L2';
+  /** One line for screens: where and with which network commands run. */
+  readonly label: string;
+  /** Checks that the isolation really works here (network cut off), once per runner. */
+  probe(): Promise<ProbeResult>;
+  run(request: ExecRequest): Promise<ExecResult>;
+}
+
+const OUTPUT_HEAD = 16 * 1024;
+const OUTPUT_TAIL = 48 * 1024;
+const SCAN_MAX_ENTRIES = 20_000;
+const PROBE_TIMEOUT_MS = 30_000;
+
+/** Keeps the first and last part of a long output. */
+class OutputBuffer {
+  private head: Buffer[] = [];
+  private headBytes = 0;
+  private tail: Buffer[] = [];
+  private tailBytes = 0;
+  total = 0;
+
+  push(chunk: Buffer): void {
+    this.total += chunk.length;
+    if (this.headBytes < OUTPUT_HEAD) {
+      const take = chunk.subarray(0, OUTPUT_HEAD - this.headBytes);
+      this.head.push(take);
+      this.headBytes += take.length;
+      chunk = chunk.subarray(take.length);
+    }
+    if (chunk.length === 0) return;
+    this.tail.push(chunk);
+    this.tailBytes += chunk.length;
+    while (this.tailBytes - (this.tail[0]?.length ?? 0) >= OUTPUT_TAIL) {
+      this.tailBytes -= this.tail.shift()?.length ?? 0;
+    }
+  }
+
+  text(decode: (bytes: Buffer) => string = (b) => b.toString('utf8')): {
+    output: string;
+    truncated: boolean;
+  } {
+    const head = decode(Buffer.concat(this.head));
+    const tailBuf = Buffer.concat(this.tail);
+    // The tail buffer may hold a little more than OUTPUT_TAIL; only its last part is shown.
+    const tailKept = Math.min(tailBuf.length, OUTPUT_TAIL);
+    const tail = decode(tailBuf.subarray(tailBuf.length - tailKept));
+    const omitted = this.total - this.headBytes - tailKept;
+    if (omitted <= 0) return { output: head + tail, truncated: false };
+    return {
+      output: `${head}\n…(${omitted}바이트 생략)…\n${tail}`,
+      truncated: true,
+    };
+  }
+}
+
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true });
+const cp949 = new TextDecoder('euc-kr');
+
+/**
+ * Windows console programs write in the system code page (CP949 on Korean
+ * Windows) while others (git, node) write UTF-8: text that is not valid
+ * UTF-8 is read as CP949.
+ */
+export function decodeWindowsOutput(bytes: Buffer): string {
+  try {
+    return strictUtf8.decode(bytes);
+  } catch {
+    return cp949.decode(bytes);
+  }
+}
+
+/** Single-quotes a string for bash. */
+export function shQuote(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`;
+}
+
+/** `D:\work\x` → `/mnt/d/work/x` (WSL's default automount root). */
+export function toWslPath(windowsPath: string): string {
+  const match = /^([A-Za-z]):[\\/]?(.*)$/.exec(windowsPath);
+  if (!match) throw new Error(`WSL 경로로 바꿀 수 없는 경로입니다: ${windowsPath}`);
+  const rest = (match[2] ?? '').replaceAll('\\', '/').replace(/\/+$/, '');
+  return `/mnt/${(match[1] ?? '').toLowerCase()}${rest === '' ? '' : `/${rest}`}`;
+}
+
+/** Sensitive files and folders inside the workspace, to be hidden in the isolation. */
+async function sensitiveEntries(
+  root: string,
+  files: SensitivePathMatcher,
+): Promise<{ path: string; dir: boolean }[]> {
+  const found: { path: string; dir: boolean }[] = [];
+  const queue = [''];
+  let seen = 0;
+  while (queue.length > 0 && seen < SCAN_MAX_ENTRIES) {
+    const dir = queue.shift() as string;
+    const items = await readdir(join(root, dir), { withFileTypes: true }).catch(() => []);
+    for (const item of items) {
+      seen++;
+      const rel = dir === '' ? item.name : `${dir}/${item.name}`;
+      const isDir = item.isDirectory();
+      if (isDir && (item.name === 'node_modules' || item.name === '.git')) continue;
+      if (files.match(rel)) {
+        found.push({ path: rel, dir: isDir });
+        continue;
+      }
+      if (isDir) queue.push(rel);
+    }
+  }
+  return found;
+}
+
+interface ScriptInput {
+  policy: ExecutionPolicy;
+  /** Workspace path as the shell running bwrap sees it. */
+  workspace: string;
+  hidden: readonly { path: string; dir: boolean }[];
+  gitExists: boolean;
+  /** Files of this run, as the shell sees them. */
+  runDir: string;
+}
+
+/**
+ * The bash script that starts the network bridge (allowlist only) and runs
+ * the command file inside bubblewrap. The command itself is read from a file,
+ * so no quoting crosses process boundaries.
+ */
+export function sandboxScript(input: ScriptInput): string {
+  const { policy, workspace, runDir } = input;
+  const ws = shQuote(workspace);
+  const allowlist = policy.network.mode === 'allowlist';
+  const args: string[] = [
+    'bwrap',
+    '--unshare-user --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try --unshare-net',
+    '--die-with-parent --new-session --clearenv',
+    '--setenv PATH /usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+    '--setenv LANG C.UTF-8 --setenv TERM dumb',
+    '--ro-bind /usr /usr --ro-bind /etc /etc',
+    '--symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --symlink usr/sbin /sbin',
+    '--ro-bind-try /opt /opt',
+    '--proc /proc --dev /dev --tmpfs /tmp',
+  ];
+  if (policy.sandbox.showHome) {
+    args.push('--ro-bind-try "$HOME" "$HOME" --setenv HOME "$HOME"');
+  } else {
+    args.push('--tmpfs /home --dir /home/sandbox --setenv HOME /home/sandbox');
+  }
+  const writable = policy.sandbox.writable.map((w) =>
+    w
+      .replaceAll('\\', '/')
+      .replace(/^\.\/?/, '')
+      .replace(/\/+$/, ''),
+  );
+  if (writable.includes('')) {
+    args.push(`--bind ${ws} ${ws}`);
+  } else {
+    args.push(`--ro-bind ${ws} ${ws}`);
+    for (const w of writable) {
+      const path = shQuote(`${workspace}/${w}`);
+      args.push(`--bind-try ${path} ${path}`);
+    }
+  }
+  if (input.gitExists && !policy.sandbox.gitWritable) {
+    const git = shQuote(`${workspace}/.git`);
+    args.push(`--ro-bind ${git} ${git}`);
+  }
+  for (const entry of input.hidden) {
+    const path = shQuote(`${workspace}/${entry.path}`);
+    args.push(entry.dir ? `--tmpfs ${path}` : `--ro-bind /dev/null ${path}`);
+  }
+  if (allowlist) {
+    args.push(
+      `--dir /run/bb --ro-bind ${shQuote(`${runDir}/bridge.py`)} /run/bb/bridge.py --bind "$SOCKDIR" /run/bb/net`,
+      '--setenv HTTP_PROXY http://127.0.0.1:3128 --setenv HTTPS_PROXY http://127.0.0.1:3128',
+      '--setenv http_proxy http://127.0.0.1:3128 --setenv https_proxy http://127.0.0.1:3128',
+      '--setenv NO_PROXY 127.0.0.1,localhost --setenv no_proxy 127.0.0.1,localhost',
+    );
+  }
+  args.push(`--chdir ${ws}`);
+
+  const ports = policy.network.hostPorts.join(' ');
+  const inner = allowlist
+    ? `python3 /run/bb/bridge.py inside /run/bb/net/s ${ports} >/dev/null 2>&1 & sleep 0.3; exec bash -lc "$1"`
+    : 'exec bash -lc "$1"';
+  const config = JSON.stringify({
+    allow: policy.network.allow,
+    hostPorts: policy.network.hostPorts,
+  });
+  return [
+    '#!/bin/bash',
+    'set -u',
+    `CMD=$(cat ${shQuote(`${runDir}/command.sh`)})`,
+    'command -v bwrap >/dev/null || { echo "bubblewrap(bwrap)이 설치되어 있지 않습니다" >&2; exit 127; }',
+    ...(allowlist
+      ? [
+          'command -v python3 >/dev/null || { echo "허용 목록 네트워크에는 python3가 필요합니다" >&2; exit 127; }',
+          'SOCKDIR=$(mktemp -d /tmp/bb-net.XXXXXX)',
+          `python3 ${shQuote(`${runDir}/bridge.py`)} outside "$SOCKDIR/s" ${shQuote(config)} >/dev/null 2>&1 &`,
+          'BRIDGE=$!',
+          'for _ in $(seq 50); do [ -S "$SOCKDIR/s" ] && break; sleep 0.05; done',
+        ]
+      : []),
+    `${args.join(' \\\n  ')} \\\n  -- bash -c ${shQuote(inner)} bb "$CMD"`,
+    'CODE=$?',
+    ...(allowlist ? ['kill "$BRIDGE" 2>/dev/null', 'rm -rf "$SOCKDIR"'] : []),
+    'exit $CODE',
+    '',
+  ].join('\n');
+}
+
+interface Spawned {
+  file: string;
+  args: string[];
+  verbatim?: boolean;
+  decode?: (bytes: Buffer) => string;
+}
+
+function runProcess(spawned: Spawned, request: Omit<ExecRequest, 'command'>): Promise<ExecResult> {
+  const started = Date.now();
+  const output = new OutputBuffer();
+  return new Promise((resolve) => {
+    const child = spawn(spawned.file, spawned.args, {
+      cwd: request.cwd,
+      windowsHide: true,
+      windowsVerbatimArguments: spawned.verbatim === true,
+      detached: process.platform !== 'win32',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let timedOut = false;
+    let cancelled = false;
+    const kill = (): void => {
+      if (child.pid === undefined || child.exitCode !== null) return;
+      if (process.platform === 'win32') {
+        spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { windowsHide: true });
+      } else {
+        try {
+          process.kill(-child.pid, 'SIGKILL');
+        } catch {
+          child.kill('SIGKILL');
+        }
+      }
+    };
+    const timer = setTimeout(() => {
+      timedOut = true;
+      kill();
+    }, request.timeoutMs);
+    const onAbort = (): void => {
+      cancelled = true;
+      kill();
+    };
+    request.signal.addEventListener('abort', onAbort, { once: true });
+    child.stdout.on('data', (c: Buffer) => output.push(c));
+    child.stderr.on('data', (c: Buffer) => output.push(c));
+    const finish = (exitCode: number | null): void => {
+      clearTimeout(timer);
+      request.signal.removeEventListener('abort', onAbort);
+      const { output: text, truncated } = output.text(spawned.decode);
+      resolve({
+        exitCode,
+        output: text,
+        outputBytes: output.total,
+        truncated,
+        durationMs: Date.now() - started,
+        timedOut,
+        cancelled,
+      });
+    };
+    child.on('error', (err) => {
+      output.push(Buffer.from(`실행하지 못했습니다: ${err.message}\n`));
+      finish(null);
+    });
+    child.on('close', (code) => finish(code));
+  });
+}
+
+export interface RunnerOptions {
+  files: SensitivePathMatcher;
+  platform?: NodeJS.Platform;
+}
+
+function networkLabel(policy: ExecutionPolicy, isolated: boolean): string {
+  if (!isolated) return '네트워크 제한 없음';
+  if (policy.network.mode === 'deny-all') return '네트워크 차단';
+  const hosts = policy.network.allow.length;
+  const ports = policy.network.hostPorts.length;
+  return `네트워크: 허용 목록(호스트 ${hosts}곳${ports > 0 ? `, 이 PC 포트 ${ports}개` : ''})`;
+}
+
+/** Runner for the isolation chosen by the policy, or null when execution is off. */
+export function createExecRunner(
+  policy: ExecutionPolicy,
+  options: RunnerOptions,
+): ExecRunner | null {
+  const isolation = policy.isolation;
+  if (policy.shell !== 'enabled' || isolation === null) return null;
+  const platform = options.platform ?? process.platform;
+  const level = ISOLATION_LEVEL[isolation];
+  const label = `${ISOLATION_LABEL[isolation]} · ${networkLabel(policy, level === 'L2')}`;
+
+  if (isolation === 'none') {
+    return {
+      isolation,
+      level,
+      label,
+      probe: () => Promise.resolve({ ok: true, detail: '격리 없이 이 PC에서 그대로 실행' }),
+      run: (request) =>
+        platform === 'win32'
+          ? runProcess(
+              {
+                file: 'cmd.exe',
+                // /s keeps the command exactly as typed.
+                args: ['/d', '/s', '/c', `"${request.command}"`],
+                verbatim: true,
+                decode: decodeWindowsOutput,
+              },
+              request,
+            )
+          : runProcess({ file: '/bin/bash', args: ['-lc', request.command] }, request),
+    };
+  }
+
+  const wsl = isolation === 'wsl';
+  const shellPath = (path: string): string => (wsl ? toWslPath(path) : path);
+  const runIsolated = async (request: ExecRequest): Promise<ExecResult> => {
+    const runDir = join(tmpdir(), `blackbear-exec-${randomBytes(6).toString('hex')}`);
+    await mkdir(runDir, { recursive: true });
+    try {
+      const hidden = await sensitiveEntries(request.cwd, options.files);
+      const gitExists = await readdir(join(request.cwd, '.git')).then(
+        () => true,
+        () => false,
+      );
+      const script = sandboxScript({
+        policy,
+        workspace: shellPath(request.cwd),
+        hidden,
+        gitExists,
+        runDir: shellPath(runDir),
+      });
+      await writeFile(join(runDir, 'run.sh'), script, { mode: 0o700 });
+      await writeFile(join(runDir, 'command.sh'), request.command, { mode: 0o600 });
+      if (policy.network.mode === 'allowlist') {
+        await writeFile(join(runDir, 'bridge.py'), BRIDGE_PY, { mode: 0o600 });
+      }
+      const scriptPath = shellPath(join(runDir, 'run.sh'));
+      return await runProcess(
+        wsl
+          ? {
+              file: 'wsl.exe',
+              args: [
+                ...(policy.wslDistro ? ['-d', policy.wslDistro] : []),
+                '--exec',
+                'bash',
+                scriptPath,
+              ],
+            }
+          : { file: '/bin/bash', args: [scriptPath] },
+        request,
+      );
+    } finally {
+      await rm(runDir, { recursive: true, force: true });
+    }
+  };
+
+  let probed: Promise<ProbeResult> | undefined;
+  return {
+    isolation,
+    level,
+    label,
+    probe: () => {
+      // The isolation must run and must cut the command off from the outside network.
+      probed ??= runIsolated({
+        command:
+          'if timeout 3 bash -c "echo > /dev/tcp/1.1.1.1/443" 2>/dev/null; then echo LEAK; else echo ISOLATED; fi',
+        cwd: tmpdir(),
+        timeoutMs: PROBE_TIMEOUT_MS,
+        signal: new AbortController().signal,
+      }).then((r): ProbeResult => {
+        if (r.exitCode === 0 && r.output.includes('ISOLATED')) {
+          return { ok: true, detail: `${ISOLATION_LABEL[isolation]} 동작 확인(바깥 연결 차단)` };
+        }
+        if (r.output.includes('LEAK')) {
+          return { ok: false, reason: '격리 안에서 바깥 연결이 차단되지 않았습니다' };
+        }
+        const why = r.output.trim().split('\n').at(-1) ?? '';
+        return { ok: false, reason: why || `격리 실행 실패(종료 코드 ${r.exitCode ?? '없음'})` };
+      });
+      return probed;
+    },
+    run: runIsolated,
+  };
+}

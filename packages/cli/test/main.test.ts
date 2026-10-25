@@ -231,13 +231,13 @@ describe('main: mock conversation and show commands', () => {
     const c = capture();
     expect(await main(['policy', 'show'], c.io, deps)).toBe(0);
     expect(c.out()).toContain('http://10.0.0.5:8000/v1');
-    expect(c.out()).toContain('셸 실행: 비활성화');
+    expect(c.out()).toContain('명령 실행: 꺼짐');
     expect(c.out()).toContain('거부  read_file');
 
     const j = capture();
     expect(await main(['policy', 'show', '--json'], j.io, deps)).toBe(0);
     expect(JSON.parse(j.out())).toMatchObject({
-      execution: { shell: 'disabled', untrustedTools: 'disabled' },
+      execution: { shell: 'disabled', untrustedTools: 'disabled', isolation: null },
     });
   });
 

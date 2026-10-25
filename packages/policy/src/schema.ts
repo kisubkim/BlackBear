@@ -3,7 +3,8 @@
 
 import { z } from 'zod';
 import { LOG_LEVELS } from '@blackbear/telemetry';
-import { AGENT_MODES } from './modes.js';
+import { AGENT_MODES, legacyMode } from './modes.js';
+import { ISOLATIONS } from './execution.js';
 import { APPROVAL_RULES } from './approval.js';
 import { APPROVAL_MODES } from './approval-mode.js';
 
@@ -21,6 +22,8 @@ export const DEFAULT_RETENTION_DAYS = 30;
 const iterations = z.number().int().min(1).max(HARD_MAX_ITERATIONS);
 
 const filePatterns = z.array(z.string().min(1).max(256)).default([]);
+
+const port = z.number().int().min(1).max(65535);
 
 const endpointRule = z
   .object({
@@ -75,8 +78,8 @@ export type AdminPolicyV1 = z.infer<typeof AdminPolicyV1Schema>;
 
 const modelProfile = z
   .object({
-    /** Most capable mode this model may run in. */
-    maxMode: z.enum(AGENT_MODES).default('ask'),
+    /** Most capable mode this model may run in ("debug" from older files means "code"). */
+    maxMode: z.preprocess(legacyMode, z.enum(AGENT_MODES).default('ask')),
     /** Subset of `tools.allowed`; omitted = all tools the policy allows. */
     tools: z.array(z.string().min(1)).optional(),
     maxIterations: iterations.optional(),
@@ -110,9 +113,27 @@ export const AdminPolicyV2Schema = z
           })
           .strict()
           .default({}),
-        /** Traffic from child processes; only "deny-all" until OS adapters exist (Phase 5). */
+        /**
+         * Traffic from child processes (ADR 0006). Enforced by an isolation (L2);
+         * commands run without isolation are not filtered.
+         */
         tools: z
-          .object({ mode: z.literal('deny-all').default('deny-all') })
+          .object({
+            mode: z.enum(['deny-all', 'allowlist']).default('deny-all'),
+            /** Hosts reached through the allowlist proxy. */
+            allow: z
+              .array(
+                z
+                  .object({
+                    host: z.string().min(1).max(253),
+                    ports: z.array(port).min(1).default([443]),
+                  })
+                  .strict(),
+              )
+              .default([]),
+            /** Ports of this machine's 127.0.0.1 passed into the isolation. */
+            hostPorts: z.array(port).default([]),
+          })
           .strict()
           .default({}),
       })
@@ -135,6 +156,8 @@ export const AdminPolicyV2Schema = z
             write: z.enum(APPROVAL_RULES).default('ask'),
             /** git_commit; "allow" lets only the "auto" approval mode skip the question. */
             commit: z.enum(APPROVAL_RULES).default('ask'),
+            /** run_command; "allow" lets only the "auto" approval mode skip the question. */
+            execute: z.enum(APPROVAL_RULES).default('ask'),
           })
           .strict()
           .default({}),
@@ -145,6 +168,25 @@ export const AdminPolicyV2Schema = z
       .default({}),
     /** Sensitive files, added to the built-in list (which cannot be removed). */
     files: z.object({ deny: filePatterns }).strict().default({}),
+    /** Command execution (ADR 0006); off by default. */
+    execution: z
+      .object({
+        shell: z.enum(['disabled', 'enabled']).default('disabled'),
+        /** Where commands may run; "none" (no isolation) only when listed here. */
+        isolation: z.array(z.enum(ISOLATIONS)).default(['wsl', 'linux']),
+        wslDistro: z.string().min(1).max(100).optional(),
+        /** Ceiling of what an isolated command may see and change; users may only narrow it. */
+        sandbox: z
+          .object({
+            writable: z.array(z.string().min(1).max(256)).default(['.']),
+            gitWritable: z.boolean().default(false),
+            showHome: z.boolean().default(false),
+          })
+          .strict()
+          .default({}),
+      })
+      .strict()
+      .default({}),
     session: z
       .object({
         /** Whether conversations may be stored locally at all. */
@@ -269,7 +311,7 @@ export const UserConfigSchema = z
       .default({}),
     agent: z
       .object({
-        mode: z.enum(AGENT_MODES).default('ask'),
+        mode: z.preprocess(legacyMode, z.enum(AGENT_MODES).default('ask')),
         /** Approval mode a session starts in; lowered to what the policy allows. */
         approvalMode: z.enum(APPROVAL_MODES).default('manual'),
         maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
@@ -327,9 +369,26 @@ export const UserConfigSchema = z
             read: z.enum(APPROVAL_RULES).optional(),
             write: z.enum(APPROVAL_RULES).optional(),
             commit: z.enum(APPROVAL_RULES).optional(),
+            execute: z.enum(APPROVAL_RULES).optional(),
           })
           .strict()
           .default({}),
+      })
+      .strict()
+      .default({}),
+    /** Command execution choices (`/sandbox`), within what the admin policy allows. */
+    execution: z
+      .object({
+        isolation: z.enum(ISOLATIONS).optional(),
+        sandbox: z
+          .object({
+            writable: z.array(z.string().min(1).max(256)).optional(),
+            gitWritable: z.boolean().optional(),
+            showHome: z.boolean().optional(),
+          })
+          .strict()
+          .default({}),
+        network: z.enum(['deny-all', 'allowlist']).optional(),
       })
       .strict()
       .default({}),

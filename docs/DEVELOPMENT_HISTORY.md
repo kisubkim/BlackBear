@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-25 · Phase 5a 명령 실행과 격리 (ADR 0006)
+
+- 사람의 결정: 실행 위치를 옵션으로(WSL 격리·AppContainer·격리 없음), 자식 네트워크는 자기 자신과 지정 네트워크만, 승인은 진행 방식대로(자동이면 격리 없음에서도 승인 없이), Debug 모드를 없애고 Code에 명령 실행, 범위는 `/sandbox`로 설정, bubblewrap은 시스템 패키지 호출만.
+- 검토 의견 기록: 격리 없음 + 자동 실행의 위험을 알렸고, 권리자가 관리자 정책 두 곳을 모두 열어야만 가능하도록 하는 조건으로 채택. AGENTS.md의 셸 규칙을 이에 맞게 수정.
+- 구현: 정책(`execution`, `network.tools`, `approval.execute`), 실행기(WSL·Linux bubblewrap, 격리 없음), 허용 목록 중계기, `run_command`, 승인 화면(명령·위치·수준, 세션 승인 없음), `/sandbox`, 상태줄 "격리 없음", doctor 격리 시험, 감사 `exec.finished`(명령 해시만), 프로세스 실행 위치 린트 규칙.
+- 환경 변경: 개발 PC WSL에 bubblewrap 0.9.0 설치(apt). vLLM 컨테이너에 재시작 정책(unless-stopped) 추가.
+- 의존성 변경: 없음(중계기는 WSL·Linux의 python3 표준 라이브러리).
+
 ## 2026-10-25 · 상태줄 배치, 진행 방식 색, 서버를 넘나드는 /model (사용자 피드백)
 
 - 사람의 피드백: context 표시는 맨 오른쪽에, 진행 방식 글자에도 색. Ollama의 gemma4가 있는데 /model에 vLLM의 Qwen만 보임. 띄운 흑곰에서 자동 모드로 바뀌지 않음.

@@ -8,6 +8,8 @@ import type { ApprovalMode } from './approval-mode.js';
 import { BUILTIN_SENSITIVE_PATTERNS, filePatternIssue } from './files.js';
 import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
+import { EXECUTION_DISABLED, resolveExecution } from './execution.js';
+import type { ExecutionPolicy } from './execution.js';
 import { AGENT_MODES, IMPLEMENTED_MODES, modeRank } from './modes.js';
 import type { AgentMode } from './modes.js';
 import { DEFAULT_MAX_ITERATIONS, DEFAULT_RETENTION_DAYS, HARD_MAX_ITERATIONS } from './schema.js';
@@ -72,15 +74,15 @@ export interface EffectivePolicy {
   sources: { admin: PolicySource; user: PolicySource };
   /** Model traffic: Blackbear → LLM endpoints. */
   network: EndpointPolicy;
-  /** Child-process traffic. Only "deny-all" exists until OS adapters land. */
-  toolNetwork: 'deny-all';
+
   models: {
     /** Explicitly profiled model IDs, or null when a "*" profile admits any model. */
     allowed: readonly string[] | null;
     profiles: Readonly<Record<string, ModelProfile>>;
   };
   tools: { allowed: readonly string[] };
-  execution: { shell: 'disabled'; untrustedTools: 'disabled' };
+  /** Command execution and child-process network (ADR 0006). */
+  execution: ExecutionPolicy;
   /** Sensitive-file patterns: built-in, then admin, then user additions. */
   files: { deny: readonly string[]; builtinCount: number };
   /** Approval rule per tool category (see approval.ts). */
@@ -95,9 +97,9 @@ export interface EffectivePolicy {
 export interface ResolveInput {
   admin: { source: PolicySource; policy: AdminPolicy | null };
   user: { source: PolicySource; config: UserConfig };
+  /** Which isolations can run here; defaults to the current platform (tests set it). */
+  platform?: NodeJS.Platform;
 }
-
-const LOCKED_EXECUTION = { shell: 'disabled', untrustedTools: 'disabled' } as const;
 
 function sortedUnique(values: Iterable<string>): string[] {
   return [...new Set(values)].sort();
@@ -181,12 +183,11 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     return {
       sources,
       network: { allowedEndpoints: [], deniedHosts: [], requireTls: false },
-      toolNetwork: 'deny-all',
       models: { allowed: [], profiles: {} },
       tools: { allowed: [] },
-      execution: LOCKED_EXECUTION,
+      execution: EXECUTION_DISABLED,
       files: filePolicy([], user.config.restrictions.deniedFiles, notes),
-      approval: { read: 'deny', write: 'deny', commit: 'deny' },
+      approval: { read: 'deny', write: 'deny', commit: 'deny', execute: 'deny' },
       approvalModes: ['manual'],
       agent: { maxIterations: Math.min(user.config.agent.maxIterations, DEFAULT_MAX_ITERATIONS) },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
@@ -283,10 +284,26 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       deniedHosts,
       requireTls: policy.network.model.requireTls,
     },
-    toolNetwork: 'deny-all',
     models: { allowed: '*' in profiles ? null : explicit, profiles },
     tools: { allowed: tools },
-    execution: LOCKED_EXECUTION,
+    execution: resolveExecution(
+      {
+        admin: {
+          shell: policy.execution.shell,
+          isolation: policy.execution.isolation,
+          wslDistro: policy.execution.wslDistro,
+          sandbox: policy.execution.sandbox,
+          network: policy.network.tools,
+        },
+        user: {
+          isolation: user.config.execution.isolation,
+          sandbox: user.config.execution.sandbox,
+          network: user.config.execution.network,
+        },
+        platform: input.platform ?? process.platform,
+      },
+      notes,
+    ),
     files: filePolicy(policy.files.deny, user.config.restrictions.deniedFiles, notes),
     approval: {
       read: approvalRule(
@@ -305,6 +322,12 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
         'commit',
         policy.tools.approval.commit,
         user.config.restrictions.approval.commit,
+        notes,
+      ),
+      execute: approvalRule(
+        'execute',
+        policy.tools.approval.execute,
+        user.config.restrictions.approval.execute,
         notes,
       ),
     },

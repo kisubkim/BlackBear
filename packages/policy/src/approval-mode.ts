@@ -24,18 +24,18 @@ export const APPROVAL_MODE_LABEL: Record<ApprovalMode, string> = {
 export const APPROVAL_MODE_DESCRIPTION: Record<ApprovalMode, string> = {
   manual: '파일 쓰기마다 승인',
   'auto-edit': '파일 쓰기는 자동 적용, 그 밖에는 승인',
-  auto: '파일 쓰기 자동, 커밋도 관리자가 허용하면 자동 (명령 실행은 항상 승인)',
+  auto: '파일 쓰기 자동, 커밋·명령 실행도 관리자가 허용하면 자동',
 };
 
 /**
  * Categories that may run without a question in each mode, provided the
- * admin rule for the category is "allow". `execute` is never in any list:
- * shell commands always need a person (ADR 0005 §8, rule 1).
+ * admin rule for the category is "allow". Commands (`execute`) run without a
+ * question only in "auto" (ADR 0006 C, replacing ADR 0005 §8 rule 1).
  */
 const AUTO_CATEGORIES: Record<ApprovalMode, readonly ToolCategory[]> = {
   manual: ['read'],
   'auto-edit': ['read', 'write'],
-  auto: ['read', 'write', 'commit'],
+  auto: ['read', 'write', 'commit', 'execute'],
 };
 
 export function approvalModeRank(mode: ApprovalMode): number {

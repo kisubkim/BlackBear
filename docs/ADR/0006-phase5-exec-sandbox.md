@@ -134,3 +134,11 @@ interface EnforcementAdapter {
 | interop: 작업 폴더에 복사한 `cmd.exe` 실행             | 실패("required file not found": interop 해석기 `/init`이 격리 안에 없음) |
 
 남은 확인: 허용 목록 프록시·호스트 포트 전달(구현 4단계), WSL 기본 사용자가 일반 사용자인 PC(이 PC는 root가 기본이라 `nobody`로 시험).
+
+## 구현 기록 (2026-10-25, 5a 완료)
+
+- 정책: `execution.shell/isolation/wslDistro/sandbox`, `network.tools`(`deny-all`|`allowlist`, `allow`, `hostPorts`), `tools.approval.execute`, 사용자 `execution`(좁히기만). Debug 모드 제거(옛 파일의 `debug`는 `code`로 읽음). 진행 방식 `auto`의 자동 범주에 `execute`.
+- 실행: `packages/tools/src/exec/`(`runner.ts`, `bridge.ts`, `run-command.ts`). 프로세스 실행은 이 폴더에서만(린트 규칙). 명령은 임시 파일로 전달(따옴표가 Windows↔WSL 경계를 넘지 않음). 중계기는 python3 표준 라이브러리.
+- 실기 확인(개발 PC): 차단 모드 네트워크·.git·.env·Windows 프로그램 차단, 허용 목록 `example.com` 200·`github.com` 거부·이 PC 포트 8000(vLLM) 통과, 격리 없음 한글 출력(CP949 해석). gemma4가 자동 모드에서 `python3 calc.py`·`uname -a`를 실행해 답함.
+- 테스트로 잡은 결함: 큰 출력에서 중간을 버리면서 "생략" 표시가 빠짐 → 수정.
+- 남은 것(5b): AppContainer PoC, WSL 기본 사용자가 일반 계정인 PC 확인.

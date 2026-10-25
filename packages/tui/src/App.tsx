@@ -28,6 +28,7 @@ import type {
   AppContext,
   ModelChoice,
   ModelPort,
+  SandboxPort,
   ServerPort,
   SessionPort,
 } from './builtin-commands.js';
@@ -81,6 +82,8 @@ export interface AppProps {
   models: ModelPort;
   /** Saved LLM server connections (`/server`); null where switching servers is not offered. */
   servers?: ServerPort | null;
+  /** Command execution settings (`/sandbox`). */
+  sandbox?: SandboxPort | null;
   /** Conversation restored with --resume/--continue, shown at start. */
   initialMessages?: readonly ChatMessage[];
   commands?: CommandRegistry<AppContext>;
@@ -368,8 +371,6 @@ const DIFF_STYLE: Record<DiffTone, { color?: string; dimColor?: boolean }> = {
   context: { dimColor: true },
 };
 
-/** Rows of the approval question without a diff: a heading and one row per choice. */
-const APPROVAL_ROWS = 4;
 /** Fewest diff rows shown, even on a short screen. */
 const APPROVAL_MIN_DIFF_ROWS = 3;
 
@@ -394,14 +395,16 @@ function approvalBody(request: PendingApproval['request']): readonly string[] {
 /** How a question with a change preview fits into `maxRows` (the conversation area). */
 export function approvalLayout(pending: PendingApproval, maxRows: number): ApprovalLayout {
   const diffTotal = approvalBody(pending.request).length;
+  // The heading and one row per choice (commands have no "for this session" choice).
+  const choiceRows = 1 + approvalChoices(pending.request).length;
   if (diffTotal === 0) {
-    return { diffShown: 0, diffTotal, scrollRow: false, total: APPROVAL_ROWS, choicesTop: 1 };
+    return { diffShown: 0, diffTotal, scrollRow: false, total: choiceRows, choicesTop: 1 };
   }
-  const room = Math.max(APPROVAL_MIN_DIFF_ROWS, maxRows - APPROVAL_ROWS);
+  const room = Math.max(APPROVAL_MIN_DIFF_ROWS, maxRows - choiceRows);
   const scrollRow = diffTotal > room;
   const diffShown = scrollRow ? Math.max(APPROVAL_MIN_DIFF_ROWS, room - 1) : diffTotal;
   const extra = diffShown + (scrollRow ? 1 : 0);
-  return { diffShown, diffTotal, scrollRow, total: APPROVAL_ROWS + extra, choicesTop: 1 + extra };
+  return { diffShown, diffTotal, scrollRow, total: choiceRows + extra, choicesTop: 1 + extra };
 }
 
 function ApprovalView({
@@ -937,6 +940,7 @@ export function App(props: AppProps) {
       sessions,
       models,
       servers: props.servers ?? null,
+      sandbox: props.sandbox ?? null,
       modelChoices,
       reloadModels,
       statusLines: props.statusLines,
@@ -959,6 +963,7 @@ export function App(props: AppProps) {
       sessions,
       models,
       props.servers,
+      props.sandbox,
       modelChoices,
       reloadModels,
       props.statusLines,
@@ -1484,7 +1489,11 @@ export function App(props: AppProps) {
         ? `알림 ${alerts.total}`
         : '';
   const sep = ' · ';
-  const leftFixed = textWidth(`${approvalName}${sep}${modeName}${sep}${modelText} ${levelText}`);
+  // Commands run without isolation: say so next to the mode, always.
+  const unisolated = agent.exec?.level === 'L0' ? '격리 없음' : '';
+  const leftFixed = textWidth(
+    `${approvalName}${sep}${modeName}${unisolated ? `${sep}${unisolated}` : ''}${sep}${modelText} ${levelText}`,
+  );
   // Right end: alerts (when any), then the context fill level at the very end.
   const alertGap = '  ';
   const rightWidth =
@@ -1607,6 +1616,12 @@ export function App(props: AppProps) {
         <Text color="magenta" bold>
           {modeName}
         </Text>
+        {unisolated ? <Text dimColor>{sep}</Text> : null}
+        {unisolated ? (
+          <Text color="red" bold>
+            {unisolated}
+          </Text>
+        ) : null}
         <Text dimColor>{sep}</Text>
         <Text color="cyan">{modelText}</Text>
         <Text color="cyan" dimColor={agent.reasoningEffort === undefined}>

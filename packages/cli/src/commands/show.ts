@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import {
+  ISOLATION_LABEL,
+  ISOLATION_LEVEL,
   APPROVAL_MODE_LABEL,
   IMPLEMENTED_MODES,
   MODE_LABEL,
@@ -35,6 +37,29 @@ const COMMIT_RULE_TEXT = {
   deny: '커밋하지 않음',
 } as const;
 
+/** Command execution as resolved for this PC (admin ceiling, user choices). */
+export function executionLines(policy: EffectivePolicy): string[] {
+  const e = policy.execution;
+  if (e.shell !== 'enabled') return ['  명령 실행: 꺼짐 (관리자 정책 execution.shell)'];
+  const where =
+    e.isolation === null
+      ? '쓸 수 있는 실행 위치 없음'
+      : `${ISOLATION_LABEL[e.isolation]} (${ISOLATION_LEVEL[e.isolation]})`;
+  const net =
+    e.isolation === 'none'
+      ? '제한 없음(격리 없음에서는 걸러낼 수 없음)'
+      : e.network.mode === 'deny-all'
+        ? '차단'
+        : `허용 목록 - ${e.network.allow.map((r) => `${r.host}:${r.ports.join('/')}`).join(', ') || '(없음)'}${e.network.hostPorts.length > 0 ? `, 이 PC 포트 ${e.network.hostPorts.join(', ')}` : ''}`;
+  return [
+    `  명령 실행: 켜짐 · 실행 위치 ${where}`,
+    `  고를 수 있는 위치: ${e.isolations.map((i) => ISOLATION_LABEL[i]).join(', ') || '(없음)'}`,
+    `  쓰기 허용: ${e.sandbox.writable.join(', ') || '(없음)'} · .git 쓰기 ${e.sandbox.gitWritable ? '허용' : '읽기 전용'} · 홈 폴더 ${e.sandbox.showHome ? '보임' : '숨김'}`,
+    `  네트워크: ${net}`,
+    `  승인: ${APPROVAL_RULE_TEXT[policy.approval.execute ?? 'ask']} (allow면 진행 방식 자동에서 승인 없이 실행)`,
+  ];
+}
+
 export function configShow(runtime: Runtime, json: boolean): number {
   const { config, user, io } = runtime;
   const apiKeyEnv = config.provider.apiKeyEnv;
@@ -66,12 +91,12 @@ function profileLine(id: string, p: ModelProfile): string {
 function adminOnlyScope(policy: EffectivePolicy) {
   return {
     profile: {
-      maxMode: 'debug' as const,
+      maxMode: 'code' as const,
       tools: policy.tools.allowed,
       maxIterations: 1,
       maxApprovalMode: 'auto' as const,
     },
-    mode: 'debug' as const,
+    mode: 'code' as const,
   };
 }
 
@@ -145,8 +170,8 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     `  추가 ${policy.files.deny.length - policy.files.builtinCount}개: ${policy.files.deny.slice(policy.files.builtinCount).join(' ') || '(없음)'}`,
     '  ※ 경로 이름 기준 검사입니다(심볼릭 링크는 실제 경로도 검사). 하드 링크·복사본은 막지 못합니다.',
     '',
-    '[실행 잠금 - OS 격리 구현 전까지 변경 불가]',
-    `  셸 실행: ${policy.execution.shell === 'disabled' ? '비활성화' : policy.execution.shell}`,
+    '[명령 실행 - ADR 0006]',
+    ...executionLines(policy),
     `  비신뢰 도구: ${policy.execution.untrustedTools === 'disabled' ? '비활성화' : policy.execution.untrustedTools}`,
     '',
     '[세션]',

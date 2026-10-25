@@ -38,7 +38,14 @@ import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type { LlmProvider, ReasoningEffort, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
 import { ChangeJournal } from '@blackbear/tools';
-import type { ChangeRecord, PreparedCall, ToolContext, ToolRegistry } from '@blackbear/tools';
+import type {
+  ChangeRecord,
+  ExecRunner,
+  PreparedCall,
+  Tool,
+  ToolContext,
+  ToolRegistry,
+} from '@blackbear/tools';
 import { MODE_INSTRUCTIONS } from './modes.js';
 
 export interface AgentOptions {
@@ -51,6 +58,8 @@ export interface AgentOptions {
   tools: ToolRegistry;
   /** File changes of the session (backups, undo); defaults to one kept in memory. */
   changes?: ChangeJournal;
+  /** Where run_command runs (ADR 0006); without one the tool is not offered. */
+  exec?: ExecRunner | null;
   policy: EffectivePolicy;
   /** Where approval questions go; defaults to refusing them (non-interactive). */
   approvals?: ApprovalPort;
@@ -114,6 +123,7 @@ export class Agent {
   private requestedMode: AgentMode;
   private requestedApprovalMode: ApprovalMode;
   private readonly journal: ChangeJournal;
+  private execRunner: ExecRunner | null;
   private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
   private readonly files: SensitivePathMatcher;
@@ -129,6 +139,7 @@ export class Agent {
     this.requestedMode = options.mode ?? 'ask';
     this.requestedApprovalMode = options.approvalMode ?? 'manual';
     this.journal = options.changes ?? new ChangeJournal();
+    this.execRunner = options.exec ?? null;
     this.effort = options.reasoningEffort;
     this.approvals = new ApprovalEngine(
       options.policy.approval,
@@ -213,6 +224,30 @@ export class Agent {
     return this.approvalMode;
   }
 
+  /** Where commands run, or null when command execution is off or unavailable. */
+  get exec(): ExecRunner | null {
+    return this.execRunner;
+  }
+
+  /** Switches where commands run (`/sandbox`); the policy was checked by the caller. */
+  setExec(runner: ExecRunner | null): void {
+    this.execRunner = runner;
+  }
+
+  /** Tools needing a runner are not offered (or run) without one. */
+  private usable(tool: Tool): boolean {
+    return !tool.capabilities.includes('shell.exec') || this.execRunner !== null;
+  }
+
+  /** Tool definitions offered to the model in the current mode. */
+  private offeredSpecs(scope: ToolContextScope): ToolSpec[] {
+    const { tools, policy } = this.options;
+    return tools
+      .list()
+      .filter((tool) => this.usable(tool) && tools.check(tool, policy, scope).allowed)
+      .map((tool) => tool.spec);
+  }
+
   /** File changes made in this session. */
   get changes(): ChangeJournal {
     return this.journal;
@@ -250,11 +285,11 @@ export class Agent {
    * reported usage; without a known context window the budget is characters.
    */
   contextUsage(): ContextUsage {
-    const { tools, policy, maxContextChars } = this.options;
+    const { maxContextChars } = this.options;
     const { provider, contextTokens } = this;
     const scope = this.scope();
     this.conversation.setRole(MODE_INSTRUCTIONS[scope.mode]);
-    const specs = provider.supportsTools ? tools.allowedSpecs(policy, scope) : [];
+    const specs = provider.supportsTools ? this.offeredSpecs(scope) : [];
     const build = this.context.build(this.conversation, estimateToolSpecTokens(specs));
     if (contextTokens === undefined) {
       const used = build.messages.reduce((sum, m) => sum + charSize(m), 0);
@@ -288,16 +323,14 @@ export class Agent {
   }
 
   async runTurn(input: string, signal?: AbortSignal): Promise<TurnResult> {
-    const { events, policy } = this.options;
+    const { events } = this.options;
     const provider = this.provider;
     const opId = newOperationId('turn');
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);
     const scope = this.scope();
     const model = this.currentModel;
     const maxIterations = this.maxIterations;
-    const toolSpecs: ToolSpec[] = provider.supportsTools
-      ? this.options.tools.allowedSpecs(policy, scope)
-      : [];
+    const toolSpecs: ToolSpec[] = provider.supportsTools ? this.offeredSpecs(scope) : [];
     const toolTokens = estimateToolSpecTokens(toolSpecs);
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
     let trimmedReported = false;
@@ -486,7 +519,11 @@ export class Agent {
       );
       return deny('unknown_tool', `오류 [${ErrorCode.ToolNotFound}]: 존재하지 않는 도구입니다.`);
     }
-    const decision = tools.check(tool, policy, scope);
+    const checked = tools.check(tool, policy, scope);
+    const decision: typeof checked =
+      checked.allowed && !this.usable(tool)
+        ? { allowed: false, reason: 'isolation_unavailable' }
+        : checked;
     if (!decision.allowed) {
       recordAudit(
         this.logger,
@@ -523,6 +560,7 @@ export class Agent {
       files: this.files,
       opId,
       changes: this.journal,
+      ...(this.execRunner ? { exec: this.execRunner } : {}),
     };
     const failed = (err: unknown): string => {
       if (signal.aborted) throw err;
@@ -678,6 +716,23 @@ export class Agent {
         preview: change,
         by: outcome.by,
       });
+    }
+    const ran = prepared?.outcome;
+    if (ran?.commandHash !== undefined && this.execRunner) {
+      recordAudit(
+        this.logger,
+        {
+          type: 'exec.finished',
+          tool: call.name,
+          callId: call.id,
+          isolation: this.execRunner.isolation,
+          exitCode: ran.exitCode ?? null,
+          durationMs: ran.durationMs ?? 0,
+          outputBytes: ran.outputBytes ?? 0,
+          commandHash: ran.commandHash,
+        },
+        opId,
+      );
     }
     const committed = prepared?.outcome;
     if (committed?.commit !== undefined) {

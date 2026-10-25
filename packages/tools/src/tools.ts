@@ -18,6 +18,8 @@ import { gitDiffTool, gitLogTool, gitStatusTool } from './git-tools.js';
 import { createFileTool, editFileTool } from './write-tools.js';
 import { gitCommitTool } from './git-commit.js';
 import type { ChangeJournal } from './changes.js';
+import type { ExecRunner } from './exec/runner.js';
+import { runCommandTool } from './exec/run-command.js';
 
 export interface ToolContext {
   signal: AbortSignal;
@@ -28,6 +30,8 @@ export interface ToolContext {
   opId: string;
   /** File changes of this session (last reads, backups, undo); write tools require it. */
   changes?: ChangeJournal;
+  /** Where run_command runs; absent when command execution is off or unavailable. */
+  exec?: ExecRunner;
 }
 
 /**
@@ -43,7 +47,14 @@ export interface PreparedCall {
   /** Text shown with the question for calls that are not file edits (a commit). */
   details?: { title: string; lines: readonly string[] };
   /** Filled in by `run` with identifiers worth auditing (never content or paths). */
-  outcome?: { commit?: string; fileCount?: number };
+  outcome?: {
+    commit?: string;
+    fileCount?: number;
+    exitCode?: number | null;
+    durationMs?: number;
+    outputBytes?: number;
+    commandHash?: string;
+  };
   /** Carries out the call after approval; returns text for the model. */
   run(): Promise<string>;
 }
@@ -146,5 +157,6 @@ export function builtinTools(): Tool[] {
     editFileTool,
     createFileTool,
     gitCommitTool,
+    runCommandTool,
   ];
 }

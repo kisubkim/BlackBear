@@ -63,6 +63,13 @@ export interface ApprovalChoice {
 }
 
 export function approvalChoices(request: ApprovalRequest): ApprovalChoice[] {
+  // Every command is its own question (ADR 0006): no "for this session".
+  if (request.category === 'execute') {
+    return [
+      { key: '1', label: '이번 명령 실행', answer: { approved: true, scope: 'once' } },
+      { key: '3', label: '거부 (Esc)', answer: { approved: false } },
+    ];
+  }
   return [
     {
       key: '1',

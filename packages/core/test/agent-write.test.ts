@@ -27,6 +27,7 @@ import type {
 import { MockProvider } from '@blackbear/providers';
 import type { MockTurn } from '@blackbear/providers';
 import { ChangeJournal, ToolRegistry, builtinTools } from '@blackbear/tools';
+import type { ExecRunner } from '@blackbear/tools';
 import { policyFrom } from '../../policy/test/helpers.js';
 
 const TOOLS = ['read_file', 'edit_file', 'create_file'];
@@ -545,5 +546,121 @@ describe('git_commit approvals (Phase 4b)', () => {
     expect(events.find((e) => e.type === 'tool_denied')).toMatchObject({
       reason: 'mode_not_permitted',
     });
+  });
+});
+
+describe('run_command (ADR 0006)', () => {
+  const ranCommands: string[] = [];
+  const fakeRunner = (level: 'L0' | 'L2'): ExecRunner => ({
+    isolation: level === 'L0' ? 'none' : 'wsl',
+    level,
+    label: level === 'L0' ? '격리 없음' : 'WSL 격리',
+    probe: () => Promise.resolve({ ok: true, detail: 'ok' }),
+    run: (r) => {
+      ranCommands.push(r.command);
+      return Promise.resolve({
+        exitCode: 0,
+        output: 'tests passed',
+        outputBytes: 12,
+        truncated: false,
+        durationMs: 3,
+        timedOut: false,
+        cancelled: false,
+      });
+    },
+  });
+  const runTests: MockTurn = {
+    toolCalls: [{ name: 'run_command', arguments: { command: 'npm test -- --secret-flag' } }],
+  };
+  function setup(options: {
+    exec: ExecRunner | null;
+    execute?: 'allow' | 'ask';
+    approvalMode?: ApprovalMode;
+    mode?: AgentMode;
+    answer?: ApprovalAnswer;
+  }) {
+    ranCommands.length = 0;
+    const { port, asked } = answering(options.answer ?? { approved: false });
+    const sink = new MemorySink();
+    const events: AgentEvent[] = [];
+    const dispatcher = new EventDispatcher();
+    dispatcher.on('*', (e) => events.push(e));
+    const provider = new MockProvider({ script: [runTests, done] });
+    const agent = new Agent(new Conversation('system'), {
+      provider,
+      model: 'mock-echo',
+      mode: options.mode ?? 'code',
+      approvalMode: options.approvalMode ?? 'manual',
+      tools: new ToolRegistry(builtinTools()),
+      exec: options.exec,
+      policy: policyFrom({
+        schemaVersion: 2,
+        modelProfiles: { 'mock-echo': { maxMode: 'code' } },
+        tools: {
+          allowed: ['read_file', 'run_command'],
+          approval: { execute: options.execute ?? 'ask' },
+          approvalModes: ['manual', 'auto-edit', 'auto'],
+        },
+        execution: { shell: 'enabled', isolation: ['wsl', 'linux', 'none'] },
+      }),
+      approvals: port,
+      events: dispatcher,
+      logger: new Logger({ level: 'debug', sink }),
+      maxIterations: 4,
+      turnTimeoutMs: 5_000,
+      maxContextChars: 100_000,
+      workspaceRoot: workspace,
+    });
+    return { agent, asked, events, provider, logs: () => JSON.stringify(sink.records) };
+  }
+
+  it('is not offered when no runner is available', async () => {
+    const { agent, provider, events } = setup({ exec: null });
+    await agent.runTurn('테스트 돌려줘');
+    expect(provider.requests[0]?.tools?.map((t) => t.name)).not.toContain('run_command');
+    expect(events.find((e) => e.type === 'tool_denied')).toMatchObject({
+      reason: 'isolation_unavailable',
+    });
+    expect(ranCommands).toEqual([]);
+  });
+
+  it('asks in manual mode, showing the command and where it runs', async () => {
+    const { agent, asked } = setup({ exec: fakeRunner('L2') });
+    await agent.runTurn('테스트 돌려줘');
+    expect(asked[0]?.category).toBe('execute');
+    expect(asked[0]?.details?.lines).toContain('  npm test -- --secret-flag');
+    expect(ranCommands).toEqual([]); // refused
+  });
+
+  it('asks in auto-edit, and in auto when the admin rule is "ask"', async () => {
+    for (const [approvalMode, execute] of [
+      ['auto-edit', 'allow'],
+      ['auto', 'ask'],
+    ] as const) {
+      const { agent, asked } = setup({ exec: fakeRunner('L2'), approvalMode, execute });
+      await agent.runTurn('테스트 돌려줘');
+      expect(asked).toHaveLength(1);
+    }
+  });
+
+  it('runs without asking in auto mode with "allow", also without isolation, and audits only a hash', async () => {
+    const { agent, asked, logs } = setup({
+      exec: fakeRunner('L0'),
+      approvalMode: 'auto',
+      execute: 'allow',
+    });
+    await agent.runTurn('테스트 돌려줘');
+    expect(asked).toHaveLength(0);
+    expect(ranCommands).toEqual(['npm test -- --secret-flag']);
+    expect(logs()).toContain('security.exec.finished');
+    expect(logs()).toContain('"isolation":"none"');
+    expect(logs()).not.toContain('secret-flag');
+    expect(logs()).not.toContain('tests passed');
+  });
+
+  it('is not available in Architect mode', async () => {
+    const { agent, provider } = setup({ exec: fakeRunner('L2'), mode: 'architect' });
+    await agent.runTurn('테스트 돌려줘');
+    expect(provider.requests[0]?.tools?.map((t) => t.name)).not.toContain('run_command');
   });
 });

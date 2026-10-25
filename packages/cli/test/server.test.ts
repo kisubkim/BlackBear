@@ -12,6 +12,7 @@ import { detectServer, normalizeBaseUrl } from '../src/connections.js';
 import { parseCli } from '../src/args.js';
 import { ConnectionManager } from '../src/connections.js';
 import { createModelPort } from '../src/model-port.js';
+import { createSandboxPort } from '../src/sandbox-port.js';
 import { createProvider, loadRuntime } from '../src/runtime.js';
 import type { GlobalOptions } from '../src/args.js';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
@@ -280,5 +281,55 @@ describe('/model across saved servers', () => {
     expect(agent.llm.label).toContain('10.0.0.5:8000');
     expect(agent.contextUsage()).toMatchObject({ unit: 'tokens', limit: 32768 });
     expect(saved().provider).toMatchObject({ connection: 'gpu', model: 'qwen-coder' });
+  });
+});
+
+describe('/sandbox settings', () => {
+  it('saves choices to the user config and applies only what the admin policy allows', async () => {
+    const execPolicy = {
+      ...policy,
+      execution: { shell: 'enabled', isolation: ['wsl', 'linux'], sandbox: { writable: ['.'] } },
+    };
+    const policyPath = join(home, 'policy.json');
+    writeFileSync(policyPath, JSON.stringify(execPolicy));
+    writeFileSync(config, JSON.stringify({ provider: { type: 'mock' } }));
+    const io: Io = {
+      stdout: { write: () => undefined },
+      stderr: { write: () => undefined },
+      stdinIsTty: false,
+      env: { BLACKBEAR_HOME: home },
+      cwd: home,
+    };
+    const options: GlobalOptions = {
+      config,
+      mock: true,
+      json: false,
+      continueLatest: false,
+      ephemeral: true,
+      all: false,
+    };
+    const runtime = loadRuntime(options, io, { systemPolicyPath: policyPath });
+    const agent = new Agent(new Conversation('system'), {
+      provider: createProvider(runtime).provider,
+      model: 'mock-echo',
+      tools: new ToolRegistry([]),
+      policy: runtime.policy,
+      events: new EventDispatcher(),
+      maxIterations: 2,
+      turnTimeoutMs: 5_000,
+      maxContextChars: 10_000,
+      workspaceRoot: home,
+    });
+    const port = createSandboxPort(runtime, agent);
+    // "none" is not in the admin list: saved, but not applied, with a note.
+    const notes = port.set({ isolation: 'none', writable: ['src'], gitWritable: true });
+    expect(notes.join('\n')).toContain('execution.isolation');
+    expect(notes.join('\n')).toContain('gitWritable');
+    expect(port.view()).toMatchObject({ writable: ['src'], gitWritable: false });
+    expect(port.view().isolation).not.toBe('none');
+    expect(JSON.parse(readFileSync(config, 'utf8')).execution).toMatchObject({
+      isolation: 'none',
+      sandbox: { writable: ['src'], gitWritable: true },
+    });
   });
 });
