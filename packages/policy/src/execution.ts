@@ -27,9 +27,9 @@ export const ISOLATION_LABEL: Record<Isolation, string> = {
   none: '격리 없음',
 };
 
-/** Isolations this build can run on a platform (AppContainer is not implemented yet). */
+/** Isolations this build can run on a platform. */
 export function isolationsFor(platform: NodeJS.Platform): Isolation[] {
-  if (platform === 'win32') return ['wsl', 'none'];
+  if (platform === 'win32') return ['wsl', 'appcontainer', 'none'];
   if (platform === 'linux') return ['linux', 'none'];
   return ['none'];
 }
@@ -42,6 +42,11 @@ export interface SandboxScope {
   gitWritable: boolean;
   /** Whether the real home folder is visible (an empty one otherwise). */
   showHome: boolean;
+  /**
+   * Folders outside the workspace an AppContainer may read and run from
+   * (tool folders such as Node or Python). Set by the admin only.
+   */
+  readable: readonly string[];
 }
 
 export interface ToolNetworkRule {
@@ -81,7 +86,7 @@ export interface ExecutionInput {
   } | null;
   user: {
     isolation?: Isolation | undefined;
-    sandbox?: Partial<SandboxScope> | undefined;
+    sandbox?: Partial<Omit<SandboxScope, 'readable'>> | undefined;
     network?: 'deny-all' | 'allowlist' | undefined;
   };
   platform: NodeJS.Platform;
@@ -92,7 +97,7 @@ export const EXECUTION_DISABLED: ExecutionPolicy = {
   untrustedTools: 'disabled',
   isolations: [],
   isolation: null,
-  sandbox: { writable: ['.'], gitWritable: false, showHome: false },
+  sandbox: { writable: ['.'], gitWritable: false, showHome: false, readable: [] },
   network: { mode: 'deny-all', allow: [], hostPorts: [] },
 };
 
@@ -170,6 +175,7 @@ export function resolveExecution(input: ExecutionInput, notes: PolicyNote[]): Ex
       writable,
       gitWritable: narrowFlag('gitWritable'),
       showHome: narrowFlag('showHome'),
+      readable: admin.sandbox.readable,
     },
     network: user.network === 'deny-all' ? { ...admin.network, mode: 'deny-all' } : admin.network,
   };

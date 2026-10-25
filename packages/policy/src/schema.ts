@@ -181,6 +181,8 @@ export const AdminPolicyV2Schema = z
             writable: z.array(z.string().min(1).max(256)).default(['.']),
             gitWritable: z.boolean().default(false),
             showHome: z.boolean().default(false),
+            /** AppContainer: tool folders (Node, Python...) the container may read and run. */
+            readable: z.array(z.string().min(1).max(260)).default([]),
           })
           .strict()
           .default({}),

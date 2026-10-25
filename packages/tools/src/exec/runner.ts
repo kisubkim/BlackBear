@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ISOLATION_LABEL, ISOLATION_LEVEL } from '@blackbear/policy';
 import type { ExecutionPolicy, Isolation, SensitivePathMatcher } from '@blackbear/policy';
 import { BRIDGE_PY } from './bridge.js';
+import { APPCONTAINER_CS, APPCONTAINER_PS1 } from './appcontainer.js';
 
 /**
  * Runs commands where the policy says (ADR 0006): isolated with bubblewrap
@@ -319,6 +320,12 @@ export interface RunnerOptions {
 
 function networkLabel(policy: ExecutionPolicy, isolated: boolean): string {
   if (!isolated) return '네트워크 제한 없음';
+  // AppContainer blocks loopback too, so the allowlist bridge cannot be reached.
+  if (policy.isolation === 'appcontainer') {
+    return policy.network.mode === 'allowlist'
+      ? '네트워크 차단(AppContainer는 허용 목록 미지원)'
+      : '네트워크 차단';
+  }
   if (policy.network.mode === 'deny-all') return '네트워크 차단';
   const hosts = policy.network.allow.length;
   const ports = policy.network.hostPorts.length;
@@ -357,6 +364,8 @@ export function createExecRunner(
           : runProcess({ file: '/bin/bash', args: ['-lc', request.command] }, request),
     };
   }
+
+  if (isolation === 'appcontainer') return appContainerRunner(policy, options, label);
 
   const wsl = isolation === 'wsl';
   const shellPath = (path: string): string => (wsl ? toWslPath(path) : path);
@@ -427,5 +436,96 @@ export function createExecRunner(
       return probed;
     },
     run: runIsolated,
+  };
+}
+
+/** Container name per workspace, so one project's commands never reach another's folder. */
+export function appContainerName(workspace: string): string {
+  const hash = createHash('sha256').update(workspace.toLowerCase()).digest('hex').slice(0, 16);
+  return `Blackbear.${hash}`;
+}
+
+function appContainerRunner(
+  policy: ExecutionPolicy,
+  options: RunnerOptions,
+  label: string,
+): ExecRunner {
+  const sourceHash = createHash('sha256').update(APPCONTAINER_CS).digest('hex').slice(0, 12);
+  const dll = join(tmpdir(), `blackbear-ac-${sourceHash}.dll`);
+  const run = async (request: ExecRequest): Promise<ExecResult> => {
+    const runDir = join(tmpdir(), `blackbear-exec-${randomBytes(6).toString('hex')}`);
+    await mkdir(runDir, { recursive: true });
+    try {
+      const hidden = await sensitiveEntries(request.cwd, options.files);
+      const writable = policy.sandbox.writable.map((w) =>
+        w
+          .replaceAll('/', '\\')
+          .replace(/^\.\\?/, '')
+          .replace(/\\+$/, ''),
+      );
+      const config = {
+        writable,
+        readable: policy.sandbox.readable,
+        gitWritable: policy.sandbox.gitWritable,
+        hidden: hidden.map((h) => ({ path: h.path.replaceAll('/', '\\'), dir: h.dir })),
+      };
+      await writeFile(join(runDir, 'ac.cs'), APPCONTAINER_CS);
+      await writeFile(join(runDir, 'run.ps1'), APPCONTAINER_PS1);
+      await writeFile(join(runDir, 'command.txt'), request.command);
+      await writeFile(join(runDir, 'config.json'), JSON.stringify(config));
+      return await runProcess(
+        {
+          file: 'powershell.exe',
+          args: [
+            '-NoProfile',
+            '-NonInteractive',
+            '-ExecutionPolicy',
+            'Bypass',
+            '-File',
+            join(runDir, 'run.ps1'),
+            join(runDir, 'ac.cs'),
+            dll,
+            appContainerName(request.cwd),
+            request.cwd,
+            join(runDir, 'command.txt'),
+            join(runDir, 'config.json'),
+          ],
+          decode: decodeWindowsOutput,
+        },
+        request,
+      );
+    } finally {
+      await rm(runDir, { recursive: true, force: true });
+    }
+  };
+  let probed: Promise<ProbeResult> | undefined;
+  return {
+    isolation: 'appcontainer',
+    level: 'L2',
+    label,
+    probe: () => {
+      probed ??= (async (): Promise<ProbeResult> => {
+        const cwd = join(tmpdir(), 'blackbear-ac-probe');
+        await mkdir(cwd, { recursive: true });
+        const r = await run({
+          command:
+            "powershell -NoProfile -Command \"try { (New-Object Net.Sockets.TcpClient).Connect('1.1.1.1',443); 'LEAK' } catch { 'ISOLATED' }\"",
+          cwd,
+          timeoutMs: PROBE_TIMEOUT_MS,
+          signal: new AbortController().signal,
+        });
+        if (r.output.includes('ISOLATED')) {
+          return { ok: true, detail: 'AppContainer 격리 동작 확인(바깥 연결 차단)' };
+        }
+        if (r.output.includes('LEAK'))
+          return { ok: false, reason: '격리 안에서 바깥 연결이 차단되지 않았습니다' };
+        return {
+          ok: false,
+          reason: r.output.trim().split('\n').at(-1) || 'AppContainer 실행 실패',
+        };
+      })();
+      return probed;
+    },
+    run,
   };
 }

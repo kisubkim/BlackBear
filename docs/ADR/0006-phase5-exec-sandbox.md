@@ -142,3 +142,10 @@ interface EnforcementAdapter {
 - 실기 확인(개발 PC): 차단 모드 네트워크·.git·.env·Windows 프로그램 차단, 허용 목록 `example.com` 200·`github.com` 거부·이 PC 포트 8000(vLLM) 통과, 격리 없음 한글 출력(CP949 해석). gemma4가 자동 모드에서 `python3 calc.py`·`uname -a`를 실행해 답함.
 - 테스트로 잡은 결함: 큰 출력에서 중간을 버리면서 "생략" 표시가 빠짐 → 수정.
 - 남은 것(5b): AppContainer PoC, WSL 기본 사용자가 일반 계정인 PC 확인.
+
+## 구현 기록 5b (2026-10-25, Phase 5 완료)
+
+- AppContainer(`appcontainer`, L2): 도우미는 C# 소스를 Windows PowerShell `Add-Type`(Windows 기본 .NET Framework 컴파일러)로 처음 한 번 컴파일해 임시 폴더에 캐시 - 배포물에 네이티브 실행 파일 없음. 프로필은 작업 폴더별(`Blackbear.<경로 해시>`)이라 다른 프로젝트 폴더에 닿지 않음. capability 없이 실행해 네트워크 없음(루프백 포함 → 허용 목록 중계 불가, 화면에 표시). 자식은 작업 개체(job)에 넣어 도우미가 끝나면 함께 종료.
+- PoC에서 확인한 Windows 동작: **컨테이너 SID에 대한 거부(DENY) 항목은 적용되지 않음**(`.env` 읽힘, `.git` 써짐). 그래서 `.git`·민감 파일은 상속을 끊고 컨테이너 권한을 빼는 방식으로 바꿈(다른 항목은 복사되어 사용자 권한은 그대로). 고친 뒤 `.env`·`.git`·작업 폴더 밖 쓰기 모두 거부 확인(실기 자동 테스트).
+- 도구: 작업 폴더 밖 도구는 ACL이 필요. 관리자 `execution.sandbox.readable`의 폴더에 읽기·실행을 부여(사용자 폴더의 Python 확인). `C:\Program Files` 아래(예: Node)는 관리자 권한으로 한 번 `ALL APPLICATION PACKAGES`(S-1-15-2-1) 읽기·실행 부여가 필요.
+- 비특권 사용자 확인: WSL 기본 사용자가 root인 PC라 `runuser -u nobody`로 비특권 bubblewrap을 확인(PoC 14항목).

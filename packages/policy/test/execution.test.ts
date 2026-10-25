@@ -24,7 +24,7 @@ describe('command execution policy (ADR 0006)', () => {
   });
 
   it('offers only isolations the admin lists and this platform can run', () => {
-    expect(isolationsFor('win32')).toEqual(['wsl', 'none']);
+    expect(isolationsFor('win32')).toEqual(['wsl', 'appcontainer', 'none']);
     expect(isolationsFor('linux')).toEqual(['linux', 'none']);
     expect(isolationsFor('darwin')).toEqual(['none']);
     // Default admin list is isolated only: no "none".
@@ -59,6 +59,7 @@ describe('command execution policy (ADR 0006)', () => {
       writable: ['src/app'],
       gitWritable: false,
       showHome: false,
+      readable: [],
     });
     expect(narrowed.notes.map((n) => n.detail)).toEqual(
       expect.arrayContaining([

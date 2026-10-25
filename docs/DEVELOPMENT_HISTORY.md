@@ -6,6 +6,13 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-25 · Phase 5b AppContainer
+
+- 사람의 지시: 5b까지 완전히 끝내기.
+- 구현: AppContainer 실행 위치(C# 도우미를 PowerShell Add-Type으로 컴파일·캐시, 작업 폴더별 컨테이너, capability 없음, job으로 종료 보장), `execution.sandbox.readable`(관리자 전용 도구 폴더).
+- PoC에서 드러난 Windows 동작과 수정: 컨테이너 SID 대상 DENY 항목이 무시되어 `.env`가 읽히고 `.git`이 써짐 → 상속 끊기 + 컨테이너 권한 제거로 변경. 테스트의 `'.git\HEAD'`가 TypeScript 이스케이프로 다른 파일을 가리켜 거짓 통과하던 것도 바로잡음.
+- 의존성 변경: 없음.
+
 ## 2026-10-25 · Phase 5a 명령 실행과 격리 (ADR 0006)
 
 - 사람의 결정: 실행 위치를 옵션으로(WSL 격리·AppContainer·격리 없음), 자식 네트워크는 자기 자신과 지정 네트워크만, 승인은 진행 방식대로(자동이면 격리 없음에서도 승인 없이), Debug 모드를 없애고 Code에 명령 실행, 범위는 `/sandbox`로 설정, bubblewrap은 시스템 패키지 호출만.

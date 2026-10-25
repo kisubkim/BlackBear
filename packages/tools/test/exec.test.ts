@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_SENSITIVE_PATTERNS, SensitivePathMatcher } from '@blackbear/policy';
 import type { ExecutionPolicy } from '@blackbear/policy';
 import {
+  APPCONTAINER_PS1,
+  appContainerName,
   createExecRunner,
   decodeWindowsOutput,
   runCommandTool,
@@ -24,7 +26,7 @@ const policy = (over: Partial<ExecutionPolicy> = {}): ExecutionPolicy => ({
   untrustedTools: 'disabled',
   isolations: ['wsl', 'linux', 'none'],
   isolation: 'linux',
-  sandbox: { writable: ['.'], gitWritable: false, showHome: false },
+  sandbox: { writable: ['.'], gitWritable: false, showHome: false, readable: [] },
   network: { mode: 'deny-all', allow: [], hostPorts: [] },
   ...over,
 });
@@ -78,7 +80,7 @@ describe('sandbox script', () => {
   it('binds only the writable folders and can show home or allow .git', () => {
     const script = sandboxScript({
       policy: policy({
-        sandbox: { writable: ['src', './test/'], gitWritable: true, showHome: true },
+        sandbox: { writable: ['src', './test/'], gitWritable: true, showHome: true, readable: [] },
       }),
       workspace: '/w',
       hidden: [],
@@ -242,4 +244,64 @@ describe.runIf(wslWithBwrap())('WSL isolation (live)', () => {
     expect(result.output).toContain('WIN-BLOCKED');
     expect(result.output).toContain('WS-WRITE');
   }, 60_000);
+});
+
+describe('AppContainer', () => {
+  it('uses one container per workspace', () => {
+    const a = appContainerName('D:\\work\\a');
+    expect(a).toMatch(/^Blackbear\.[0-9a-f]{16}$/);
+    expect(appContainerName('d:\\WORK\\a')).toBe(a); // same folder, any case
+    expect(appContainerName('D:\\work\\b')).not.toBe(a);
+  });
+
+  it('withholds access instead of relying on deny entries', () => {
+    // Windows does not apply deny entries to the container SID (found in the PoC).
+    expect(APPCONTAINER_PS1).not.toMatch(/\/deny/);
+    expect(APPCONTAINER_PS1).toContain('/inheritance:d');
+    expect(APPCONTAINER_PS1).toContain("Withhold $git '(OI)(CI)RX'");
+  });
+
+  it('says the network allowlist does not apply', () => {
+    const runner = createExecRunner(
+      policy({
+        isolation: 'appcontainer',
+        network: {
+          mode: 'allowlist',
+          allow: [{ host: 'example.com', ports: [443] }],
+          hostPorts: [],
+        },
+      }),
+      { files },
+    );
+    expect(runner?.label).toContain('AppContainer는 허용 목록 미지원');
+  });
+});
+
+describe.runIf(process.platform === 'win32')('AppContainer isolation (live)', () => {
+  const ws = mkdtempSync(join(tmpdir(), 'blackbear-ac-'));
+  mkdirSync(join(ws, '.git'));
+  writeFileSync(join(ws, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(ws, '.env'), 'TOKEN=secret-ac-test\n');
+  const runner = createExecRunner(policy({ isolation: 'appcontainer' }), { files }) as ExecRunner;
+
+  it('passes its own check and blocks .env, .git writes and files outside', async () => {
+    expect(await runner.probe()).toMatchObject({ ok: true });
+    const outside = join(tmpdir(), `blackbear-ac-outside-${process.pid}.txt`);
+    const result = await runner.run({
+      command: [
+        'type .env',
+        'echo y> .git\\HEAD',
+        `echo y> "${outside}"`,
+        'echo ok> written.txt',
+      ].join(' & '),
+      cwd: ws,
+      timeoutMs: 60_000,
+      signal,
+    });
+    // Judged by the files themselves: cmd's exit codes after a failed redirection are unreliable.
+    expect(result.output).not.toContain('secret-ac-test');
+    expect(readFileSync(join(ws, '.git', 'HEAD'), 'utf8')).toBe('ref: refs/heads/main\n');
+    expect(existsSync(outside)).toBe(false);
+    expect(readFileSync(join(ws, 'written.txt'), 'utf8')).toContain('ok');
+  }, 90_000);
 });
