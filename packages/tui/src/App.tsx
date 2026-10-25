@@ -855,7 +855,7 @@ export function App(props: AppProps) {
       }),
       events.on('context_trimmed', (e) => {
         const text = `오래된 메시지 ${e.droppedMessages}개를 이번 요청의 컨텍스트에서 제외했습니다 (약 ${e.estimatedTokens} 토큰)`;
-        push('info', `  ${text}`);
+        push('info', text);
         alerts.push('info', text);
       }),
       events.on('error', (e) => {
@@ -876,14 +876,14 @@ export function App(props: AppProps) {
         setStreaming('');
         setActivity({ phase: 'idle' });
         if (e.status === 'completed' && e.usage && e.usage.completionTokens > 0) {
-          push('info', `  ${e.iterations}회 반복 · 출력 ${e.usage.completionTokens} 토큰`);
+          push('info', `${e.iterations}회 반복 · 출력 ${e.usage.completionTokens} 토큰`);
         }
         // After a plan, say how to carry it out (the plan stays in the conversation).
         const next = agent.modes.filter((m) => m !== 'plan');
         if (e.status === 'completed' && agent.mode === 'plan' && next.length > 0) {
           push(
             'info',
-            `  계획대로 진행하려면 Shift+Tab 또는 /mode ${next.join('·')} 로 바꾼 뒤 "진행해"라고 입력하세요`,
+            `계획대로 진행하려면 Shift+Tab 또는 /mode ${next.join('·')} 로 바꾼 뒤 "진행해"라고 입력하세요`,
           );
         }
       }),

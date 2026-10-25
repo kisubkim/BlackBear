@@ -183,10 +183,11 @@ export function lineRows(
         tone: 'error' as const,
       }));
     case 'info':
-      return wrap(line.text, columns).map((text, n) => ({
+      // Indented like message text, so notices line up under the prefix symbols.
+      return wrap(line.text, columns - GUTTER).map((text, n) => ({
         ...base,
         key: key(n),
-        gutter: '',
+        gutter: ' '.repeat(GUTTER),
         text,
         tone: 'info',
       }));
