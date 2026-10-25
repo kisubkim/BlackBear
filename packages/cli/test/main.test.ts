@@ -241,6 +241,48 @@ describe('main: mock conversation and show commands', () => {
     });
   });
 
+  it('policy check validates a file, shows each mode and gives older files in v3', async () => {
+    const v2 = writeJson('old-policy.json', {
+      schemaVersion: 2,
+      modelProfiles: { '*': { maxMode: 'code', maxApprovalMode: 'auto-edit' } },
+      tools: {
+        allowed: ['read_file', 'edit_file'],
+        approval: { write: 'allow' },
+        approvalModes: ['manual', 'auto-edit'],
+      },
+    });
+    const c = capture();
+    expect(await main(['policy', 'check', v2], c.io, noAdmin)).toBe(0);
+    expect(c.out()).toContain('유효함 (schemaVersion 2)');
+    expect(c.out()).toContain('허용  편집 자동 - 읽기 자동 · 파일 쓰기 자동');
+    expect(c.out()).toContain('거부  자동 - 관리자 정책이 허용하지 않음');
+    expect(c.out()).toContain('--json > 새파일.json');
+
+    const j = capture();
+    expect(await main(['policy', 'check', v2, '--json'], j.io, noAdmin)).toBe(0);
+    const converted = JSON.parse(j.out()) as Record<string, unknown>;
+    expect(converted).toMatchObject({
+      schemaVersion: 3,
+      modelProfiles: { '*': { maxMode: 'auto-edit' } },
+      tools: { allowed: ['read_file', 'edit_file'] },
+      modes: {
+        allowed: ['plan', 'manual', 'auto-edit'],
+        approval: { read: 'allow', write: 'allow', commit: 'ask', execute: 'ask' },
+      },
+    });
+    // The converted file reads back as v3 with the same meaning.
+    const again = capture();
+    const v3 = writeJson('new-policy.json', converted);
+    expect(await main(['policy', 'check', v3], again.io, noAdmin)).toBe(0);
+    expect(again.out()).toContain('유효함 (schemaVersion 3)');
+    expect(again.out()).not.toContain('새파일.json');
+
+    const bad = capture();
+    const invalid = writeJson('bad-policy.json', { schemaVersion: 3, agent: { modes: ['auto'] } });
+    expect(await main(['policy', 'check', invalid], bad.io, noAdmin)).toBe(1);
+    expect(bad.err()).toContain('유효하지 않습니다');
+  });
+
   it('config show never prints secret values', async () => {
     const config = writeJson('config.json', { provider: { apiKeyEnv: 'VLLM_API_KEY' } });
     const c = capture({ VLLM_API_KEY: 'super-secret-value' });

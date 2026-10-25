@@ -3,6 +3,7 @@
 
 export * from './modes.js';
 export * from './schema.js';
+export * from './policy-file.js';
 export * from './endpoint.js';
 export * from './policy.js';
 export * from './permissions.js';

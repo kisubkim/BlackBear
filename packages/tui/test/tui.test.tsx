@@ -85,6 +85,7 @@ function setup(
     servers?: ServerPort;
     exec?: ExecRunner;
     sandbox?: SandboxPort;
+    saveMode?: (mode: AgentMode) => void;
     execute?: 'allow' | 'ask';
   } = {},
 ) {
@@ -100,7 +101,7 @@ function setup(
     model: 'mock-echo',
     tools: new ToolRegistry(builtinTools()),
     policy: policyFrom({
-      schemaVersion: 2,
+      schemaVersion: 3,
       tools: {
         allowed: [
           'current_time',
@@ -108,12 +109,14 @@ function setup(
           ...(options.writes ? ['read_file', 'edit_file', 'create_file'] : []),
           ...(options.exec ? ['run_command'] : []),
         ],
+      },
+      modes: {
         approval: {
           ...(options.askRead ? { read: 'ask' } : {}),
           write: options.writes?.rule ?? 'ask',
         },
+        ...(options.writes?.modes ? { allowed: options.writes.modes } : {}),
       },
-      ...(options.writes?.modes ? { agent: { modes: options.writes.modes } } : {}),
       ...(options.exec
         ? { execution: { shell: 'enabled', isolation: ['wsl', 'linux', 'none'] } }
         : {}),
@@ -173,6 +176,7 @@ function setup(
       {...(options.workspace ? { workspace: options.workspace } : {})}
       {...(options.servers ? { servers: options.servers } : {})}
       {...(options.sandbox ? { sandbox: options.sandbox } : {})}
+      {...(options.saveMode ? { saveMode: options.saveMode } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -367,11 +371,36 @@ describe('TUI', () => {
     await waitFor(() => agent.mode === 'plan');
     keys.send(`${ESC}[Z`);
     await waitFor(() => agent.mode === 'manual');
-    await waitFor(() => screen().includes('모드: 수동 - 파일 변경·커밋·명령 실행마다 승인'));
+    await waitFor(() => screen().includes('모드: 수동 - 읽기 자동'));
     keys.send('/approval');
     keys.send(ENTER);
     await waitFor(() => screen().includes('/approval'));
     expect(agent.mode).toBe('manual');
+    app.unmount();
+  });
+
+  it('describes modes from the policy and saves the start mode with /mode default', async () => {
+    const saved: AgentMode[] = [];
+    const root = mkdtempSync(join(tmpdir(), 'blackbear-tui-mode-'));
+    const { app, keys, agent, screen } = setup({
+      writes: { root, rule: 'allow' },
+      saveMode: (m) => saved.push(m),
+    });
+    keys.send('/mode');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('Enter 선택'));
+    keys.send(ESC);
+    keys.send('\x15');
+    keys.send('/mode default auto-edit');
+    keys.send(ENTER);
+    await waitFor(() => saved.length === 1);
+    expect(saved).toEqual(['auto-edit']);
+    expect(agent.mode).toBe('auto-edit');
+    await waitFor(() => screen().includes('다음 실행부터 편집 자동 모드로 시작합니다'));
+    expect(screen()).toContain('모드: 편집 자동 - 읽기 자동 · 파일 쓰기 자동');
+    keys.send('/mode default');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('저장할 모드를 지정하세요'));
     app.unmount();
   });
 
@@ -479,7 +508,7 @@ describe('TUI', () => {
   it('offers modes and models as argument choices', async () => {
     const { app, keys } = setup();
     keys.send('/mode ');
-    await waitFor(() => frame(app).includes('Plan - 계획 수립'));
+    await waitFor(() => frame(app).includes('Plan - 읽기 자동 · 현재'));
     keys.send('\x15'); // Ctrl+U
     keys.send('/model ');
     await waitFor(() => frame(app).includes('현재 모델'));

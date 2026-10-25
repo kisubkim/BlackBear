@@ -135,7 +135,7 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 
 ### 모드 ([ADR 0007](docs/ADR/0007-unified-modes.md))
 
-모드 하나가 할 수 있는 일과 승인 여부를 함께 정합니다. Shift+Tab 또는 `/mode`(목록) · `/mode auto`(바로)로 바꾸고, 상태줄 맨 왼쪽에 표시됩니다.
+모드 하나가 할 수 있는 일과 승인 여부를 함께 정합니다. Shift+Tab 또는 `/mode`(목록) · `/mode auto`(바로)로 바꾸고, 상태줄 맨 왼쪽에 표시됩니다. `/mode default auto`처럼 쓰면 다음 실행부터 그 모드로 시작합니다(사용자 설정 `agent.mode`에 저장).
 
 | 모드                    | 할 수 있는 일                                    | 승인 없이 진행                   |
 | ----------------------- | ------------------------------------------------ | -------------------------------- |
@@ -145,8 +145,8 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 | 자동 (`auto`)           | 파일 변경, 커밋, 명령 실행                       | 읽기, 파일 변경, 커밋, 명령 실행 |
 
 - Plan에서는 코드·설정 파일을 바꾸거나 커밋·명령 실행을 할 수 없습니다(문서 안의 코드 블록은 괜찮음). 계획이 끝나면 다른 모드로 바꾸고 "진행해"라고 하면 대화에 남은 계획대로 진행합니다.
-- "승인 없이 진행"은 관리자 규칙(`tools.approval.*`)이 `allow`(기본)일 때입니다. 관리자가 `ask`로 두면 모드와 관계없이 묻습니다.
-- 관리자가 허용한 모드(`agent.modes`, 기본 전부)와 모델 보안 프로필(`maxMode`)보다 높은 모드는 고를 수 없습니다. 모드를 바꾸면 "이 세션 동안 허용" 승인은 초기화됩니다.
+- "승인 없이 진행"은 관리자 규칙(`modes.approval`)이 `allow`(기본)일 때입니다. 관리자가 `ask`로 두면 모드와 관계없이 묻습니다. `/mode` 목록에는 지금 정책에서 각 모드가 실제로 하는 일(예: "읽기 자동 · 파일 쓰기 자동 · 커밋 승인")이 나옵니다.
+- 관리자가 허용한 모드(`modes.allowed`, 기본 전부)와 모델 보안 프로필(`maxMode`)보다 높은 모드는 고를 수 없습니다. 모드를 바꾸면 "이 세션 동안 허용" 승인은 초기화됩니다.
 - 어느 모드든 민감 파일·`.git`·`node_modules`·작업 폴더 밖에는 쓰지 않고, 충돌 감지와 `/undo`도 그대로입니다.
 
 ## 도구
@@ -197,7 +197,7 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 | `none`                    | L0   | **격리 없음**: Windows에서 그대로(`cmd.exe`). 관리자가 `execution.isolation`에 넣어야만 고를 수 있고 상태줄에 빨간 "격리 없음" 표시                                                                                             |
 
 - 네트워크(격리 시): 기본 전부 차단. 관리자 `network.tools.mode: "allowlist"`면 `allow`의 호스트·포트만 Blackbear 중계기(HTTP 프록시, `HTTP(S)_PROXY` 자동 설정)로 통과하고, `hostPorts`의 이 PC 포트(예: DB)는 격리 안 127.0.0.1로 전달됩니다. 격리 없음에서는 걸러낼 수 없습니다.
-- 승인: 수동·편집 자동은 명령마다 승인(세션 승인 없음). 자동 모드 + 관리자 `tools.approval.execute: "allow"`(기본)면 승인 없이 실행합니다(격리 없음에서도).
+- 승인: 수동·편집 자동은 명령마다 승인(세션 승인 없음). 자동 모드 + 관리자 `modes.approval.execute: "allow"`(기본)면 승인 없이 실행합니다(격리 없음에서도).
 - `/sandbox`: 실행 위치, 쓰기 허용 폴더(`/sandbox write src test`), `.git` 쓰기, 홈 폴더, 네트워크를 보고 바꿉니다. 관리자 정책보다 넓힐 수 없고, 바꾼 값은 사용자 설정 `execution`에 저장됩니다. `/sandbox check`로 격리 동작을 확인합니다.
 - 준비: WSL·Linux에 `bubblewrap`(`sudo apt install bubblewrap`)이 있어야 하고, 허용 목록 네트워크에는 python3가 필요합니다. `blackbear doctor`가 격리 안에서 바깥 연결이 실제로 끊기는지 시험해 보여 줍니다. Windows에서 격리 실행 시 명령은 WSL 안의 도구(node, python 등)로 실행됩니다.
 - AppContainer 준비: 작업 폴더와 `readable` 폴더에 컨테이너 권한(ACL)을 한 번 부여하고 남겨 둡니다. `.git`과 민감 파일은 상속을 끊어 컨테이너 권한을 뺍니다(본인 권한은 그대로). `C:\Program Files` 아래 도구(예: Node)는 관리자 권한으로 한 번 `icacls "C:\Program Files\nodejs" /grant *S-1-15-2-1:(OI)(CI)RX`(모든 앱 패키지에 읽기·실행)를 실행해야 합니다. 권한을 되돌리려면 `icacls <폴더> /remove *<컨테이너 SID> /T`.
@@ -232,34 +232,22 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 | macOS   | `/Library/Application Support/Blackbear/policy.json` |
 | Linux   | `/etc/blackbear/policy.json`                         |
 
-예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 2)
+예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 3)
 
-```json
+```jsonc
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "network": {
     "model": {
       "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM" }],
       "deny": ["openai.com", "anthropic.com"],
-      "requireTls": false
+      "requireTls": false,
     },
-    "tools": { "mode": "deny-all" }
+    "tools": { "mode": "deny-all" },
   },
   "modelProfiles": {
-    "Qwen/Qwen2.5-Coder-32B-Instruct": {
-      "maxMode": "auto",
-      "tools": [
-        "current_time",
-        "read_file",
-        "list_dir",
-        "glob_files",
-        "search_text",
-        "git_status",
-        "git_diff",
-        "git_log"
-      ],
-      "maxIterations": 8
-    }
+    "Qwen/Qwen2.5-Coder-32B-Instruct": { "maxMode": "auto", "maxIterations": 8 },
+    "*": { "maxMode": "plan" },
   },
   "tools": {
     "allowed": [
@@ -270,28 +258,48 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
       "search_text",
       "git_status",
       "git_diff",
-      "git_log"
+      "git_log",
+      "edit_file",
+      "create_file",
+      "git_commit",
     ],
-    "shell": "disabled",
-    "untrusted": "disabled",
-    "approval": { "read": "allow", "write": "allow", "commit": "ask" }
   },
+  "modes": {
+    "allowed": ["plan", "manual", "auto-edit", "auto"],
+    "approval": { "read": "allow", "write": "allow", "commit": "ask", "execute": "allow" },
+  },
+  "execution": { "shell": "disabled" },
   "files": { "deny": ["**/*.sqlite"] },
   "session": { "persistence": true, "maxRetentionDays": 30 },
-  "agent": { "maxIterations": 8, "modes": ["plan", "manual", "auto-edit"] }
+  "agent": { "maxIterations": 8 },
 }
 ```
 
+모드와 승인은 `modes` 한 곳에서 정합니다([ADR 0007](docs/ADR/0007-unified-modes.md)).
+
+| 키               | 뜻                                                                                                                     | 기본    |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
+| `modes.allowed`  | 사용자가 고를 수 있는 모드(`plan`, `manual`, `auto-edit`, `auto`). `plan`은 항상 포함                                  | 전부    |
+| `modes.approval` | 범주별 규칙: `read`·`write`·`commit`·`execute`마다 `allow`(모드대로) · `ask`(모드와 관계없이 항상 승인) · `deny`(금지) | `allow` |
+| 프로필 `maxMode` | 그 모델이 쓸 수 있는 가장 높은 모드                                                                                    | `auto`  |
+
+"모드대로"는 다음 표와 같습니다. `blackbear policy check <파일>`이나 `blackbear policy show`가 정책을 반영한 표를 보여 줍니다.
+
+|           | 읽기 | 파일 쓰기    | 커밋 | 명령 실행 |
+| --------- | ---- | ------------ | ---- | --------- |
+| Plan      | 자동 | 승인(문서만) | 없음 | 없음      |
+| 수동      | 자동 | 승인         | 승인 | 승인      |
+| 편집 자동 | 자동 | 자동         | 승인 | 승인      |
+| 자동      | 자동 | 자동         | 자동 | 자동      |
+
+- 도구는 `tools.allowed`(와 모델 프로필 `tools`)에 있어야 제공되고, 명령 실행은 `execution.shell: "enabled"`도 있어야 합니다. 그래서 `modes.approval`의 기본이 `allow`여도 정책에 없는 일은 일어나지 않습니다.
 - `network.model`: Blackbear가 LLM 서버로 보내는 요청. scheme·host·port가 정확히 같고 경로가 같거나 그 하위일 때만 허용합니다. 와일드카드는 없습니다. `deny`는 해당 호스트와 모든 하위 도메인을 차단하며 허용보다 우선합니다.
-- `network.tools`: 자식 프로세스 트래픽. OS 격리(Phase 5) 전까지 `"deny-all"`만 허용됩니다.
-- `tools.approval.read`: 읽기 도구 실행 전 승인(`allow` 기본, `ask`, `deny`).
-- `tools.approval.write`: 파일 쓰기 승인의 상한(`allow` 기본 = 편집 자동·자동이면 묻지 않음, `ask` = 항상 묻기, `deny` = 쓰지 않음).
-- `tools.approval.commit`·`execute`: `git_commit`·`run_command` 승인의 상한(`allow` 기본 = **자동** 모드일 때만 묻지 않음, `ask`, `deny`).
-- `agent.modes`: 사용자가 고를 수 있는 모드(`plan`, `manual`, `auto-edit`, `auto`). 생략하면 전부이고, `plan`은 항상 포함됩니다. 모델 프로필의 `maxMode`로 모델별로 더 낮출 수 있습니다. 예전 키 `tools.approvalModes`·`maxApprovalMode`와 예전 모드 이름(`ask`, `code` 등)도 읽습니다([ADR 0007](docs/ADR/0007-unified-modes.md) §3).
+- `network.tools`: 명령(자식 프로세스)의 네트워크. 아래 "명령 실행" 참고.
 - `files.deny`: 민감 파일 패턴을 **추가**합니다(내장 목록은 항상 적용). `/`로 시작하면 작업 폴더 기준, 아니면 어느 깊이든 일치합니다.
 - `modelProfiles`: **모델 허용 목록 겸 모델별 보안 프로필**입니다. 프로필이 있는 모델만 쓸 수 있고, `"*"`는 그 밖의 모든 모델에 적용됩니다. 프로필은 최대 모드, 도구(전역 `tools.allowed`의 부분집합), 최대 반복을 더 좁힐 수 있습니다.
 - 알 수 없는 키가 있거나 형식이 틀린 정책은 **무효**로 처리되고, 그때는 기본 거부로 동작합니다(fail closed). 아직 집행하지 않는 항목은 스키마에 없습니다.
-- **schemaVersion 1**(Phase 1 형식)도 읽습니다. v2로 변환하며 모든 모델의 최대 모드는 `plan`이 되고 쓰기·커밋·명령 실행은 `deny`입니다. 변환 결과가 v1보다 넓어지지 않음을 속성 테스트로 검증합니다.
+- **예전 형식**(schemaVersion 1·2)도 같은 의미로 읽습니다. v2의 `tools.approval`·`tools.approvalModes`·`maxApprovalMode`와 역할 모드(`ask`, `code` 등)는 [ADR 0007](docs/ADR/0007-unified-modes.md) §3대로 바꿔 읽고, v2에서 적지 않은 값은 v2의 기본(쓰기·커밋·명령 승인, 수동만)을 따릅니다. v1은 읽기 전용(Plan, 쓰기·커밋·명령 `deny`)이 됩니다.
+- **정책 검사·변환**: `blackbear policy check <파일>`은 설치하지 않은 파일을 검사해 모드별 동작을 보여 주고, 예전 형식이면 `blackbear policy check <파일> --json > 새파일.json`으로 같은 의미의 v3 파일을 만듭니다.
 
 **개발·테스트용**: 시스템 정책 파일이 _없는_ PC에서만 환경 변수 `BLACKBEAR_ADMIN_POLICY=<경로>`로
 정책 파일을 지정할 수 있습니다. 시스템 정책이 있으면 이 변수는 무시되고 보안 감사 로그에 기록됩니다.
@@ -439,7 +447,7 @@ npx vitest run -t "max iteration"                 # 이름으로 하나
 # 시스템 정책이 없는 개발 PC에서
 export BLACKBEAR_HOME=/tmp/bb && mkdir -p $BLACKBEAR_HOME
 cat > $BLACKBEAR_HOME/policy.json <<'EOF'
-{ "schemaVersion": 2, "network": { "model": { "allow": [{ "url": "http://127.0.0.1:8000/v1" }] } }, "modelProfiles": { "*": {} } }
+{ "schemaVersion": 3, "network": { "model": { "allow": [{ "url": "http://127.0.0.1:8000/v1" }] } }, "modelProfiles": { "*": {} } }
 EOF
 export BLACKBEAR_ADMIN_POLICY=$BLACKBEAR_HOME/policy.json
 blackbear doctor --base-url http://127.0.0.1:8000/v1 -m <모델ID>

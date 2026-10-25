@@ -17,6 +17,7 @@ import {
   NON_INTERACTIVE_APPROVALS,
   SensitivePathMatcher,
   auditPathHash,
+  describeMode,
   effectiveMode,
   fallbackProfile,
   isDocumentPath,
@@ -29,6 +30,7 @@ import type {
   ApprovalPort,
   EffectivePolicy,
   ModelProfile,
+  ToolCategory,
   ToolContextScope,
 } from '@blackbear/policy';
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
@@ -209,6 +211,27 @@ export class Agent {
     const now = this.mode;
     if (now !== before) this.approvals.reset();
     return now;
+  }
+
+  /**
+   * Tool categories with at least one usable tool under the policy, the model
+   * profile and the server, whatever the mode.
+   */
+  get toolCategories(): Set<ToolCategory> {
+    const { tools, policy } = this.options;
+    if (!this.provider.supportsTools) return new Set();
+    const scope: ToolContextScope = { profile: this.profile, mode: 'auto' };
+    return new Set(
+      tools
+        .list()
+        .filter((tool) => this.usable(tool) && tools.check(tool, policy, scope).allowed)
+        .map((tool) => tool.category),
+    );
+  }
+
+  /** What `mode` does here, in one line ("읽기 자동 · 파일 쓰기 승인 · …"). */
+  describeMode(mode: AgentMode): string {
+    return describeMode(mode, this.options.policy.approval, this.toolCategories);
   }
 
   /** Where commands run, or null when command execution is off or unavailable. */

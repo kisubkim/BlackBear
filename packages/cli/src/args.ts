@@ -38,6 +38,7 @@ export type Command =
   | { name: 'model-list' }
   | { name: 'config-show' }
   | { name: 'policy-show' }
+  | { name: 'policy-check'; file: string }
   | { name: 'ask'; prompt: string }
   | { name: 'sessions-list' }
   | { name: 'sessions-delete'; id?: string }
@@ -160,9 +161,15 @@ export function parseCli(argv: readonly string[]): ParseResult {
       );
     case 'policy':
       if (sub === 'show') return noExtra(2, { name: 'policy-show' });
+      if (sub === 'check') {
+        const file = rest[0];
+        if (file === undefined)
+          return fail('검사할 정책 파일이 필요합니다: blackbear policy check <파일>');
+        return noExtra(3, { name: 'policy-check', file });
+      }
       return fail(
         sub === undefined
-          ? 'policy 하위 명령이 필요합니다: show'
+          ? 'policy 하위 명령이 필요합니다: show, check'
           : `알 수 없는 policy 하위 명령: ${sub}`,
       );
     case 'sessions':

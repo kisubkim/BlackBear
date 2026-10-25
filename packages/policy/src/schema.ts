@@ -3,7 +3,7 @@
 
 import { z } from 'zod';
 import { LOG_LEVELS } from '@blackbear/telemetry';
-import { AGENT_MODES, LEGACY_APPROVAL_MODES, legacyMode } from './modes.js';
+import { AGENT_MODES, legacyMode } from './modes.js';
 import { ISOLATIONS } from './execution.js';
 import { APPROVAL_RULES } from './approval.js';
 
@@ -18,54 +18,145 @@ export const DEFAULT_MAX_ITERATIONS = 8;
 export const HARD_MAX_RETENTION_DAYS = 3650;
 export const DEFAULT_RETENTION_DAYS = 30;
 
-const iterations = z.number().int().min(1).max(HARD_MAX_ITERATIONS);
+export const iterations = z.number().int().min(1).max(HARD_MAX_ITERATIONS);
 
-const filePatterns = z.array(z.string().min(1).max(256)).default([]);
+export const filePatterns = z.array(z.string().min(1).max(256)).default([]);
 
 const port = z.number().int().min(1).max(65535);
 
-const endpointRule = z
+export const endpointRule = z
   .object({
     url: z.string().min(1),
     description: z.string().max(200).optional(),
   })
   .strict();
 
-/**
- * Admin policy v1 (Phase 1). Still accepted; it is converted to v2 by
- * `convertV1`, which only ever produces an equal or narrower policy.
- */
-export const AdminPolicyV1Schema = z
+/** Traffic from Blackbear itself to LLM endpoints (enforced in-app, level L1). */
+export const modelNetworkSchema = z
   .object({
-    schemaVersion: z.literal(1),
+    allow: z.array(endpointRule).default([]),
+    deny: z.array(z.string().min(1)).default([]),
+    requireTls: z.boolean().default(false),
+  })
+  .strict();
+
+/**
+ * Traffic from child processes (ADR 0006). Enforced by an isolation (L2);
+ * commands run without isolation are not filtered.
+ */
+export const toolNetworkSchema = z
+  .object({
+    mode: z.enum(['deny-all', 'allowlist']).default('deny-all'),
+    /** Hosts reached through the allowlist proxy. */
+    allow: z
+      .array(
+        z
+          .object({
+            host: z.string().min(1).max(253),
+            ports: z.array(port).min(1).default([443]),
+          })
+          .strict(),
+      )
+      .default([]),
+    /** Ports of this machine's 127.0.0.1 passed into the isolation. */
+    hostPorts: z.array(port).default([]),
+  })
+  .strict();
+
+/** Sensitive files, added to the built-in list (which cannot be removed). */
+export const filesSchema = z.object({ deny: filePatterns }).strict();
+
+/** Command execution (ADR 0006); off by default. */
+export const executionSchema = z
+  .object({
+    shell: z.enum(['disabled', 'enabled']).default('disabled'),
+    /** Where commands may run; "none" (no isolation) only when listed here. */
+    isolation: z.array(z.enum(ISOLATIONS)).default(['wsl', 'linux']),
+    wslDistro: z.string().min(1).max(100).optional(),
+    /** Ceiling of what an isolated command may see and change; users may only narrow it. */
+    sandbox: z
+      .object({
+        writable: z.array(z.string().min(1).max(256)).default(['.']),
+        gitWritable: z.boolean().default(false),
+        showHome: z.boolean().default(false),
+        /** AppContainer: tool folders (Node, Python...) the container may read and run. */
+        readable: z.array(z.string().min(1).max(260)).default([]),
+      })
+      .strict()
+      .default({}),
+  })
+  .strict();
+
+export const sessionSchema = z
+  .object({
+    /** Whether conversations may be stored locally at all. */
+    persistence: z.boolean().default(true),
+    maxRetentionDays: z
+      .number()
+      .int()
+      .min(1)
+      .max(HARD_MAX_RETENTION_DAYS)
+      .default(DEFAULT_RETENTION_DAYS),
+  })
+  .strict();
+
+const modelProfile = z
+  .object({
+    /** Most permissive mode this model may run in. */
+    maxMode: z.enum(AGENT_MODES).default('auto'),
+    /** Subset of `tools.allowed`; omitted = all tools the policy allows. */
+    tools: z.array(z.string().min(1)).optional(),
+    maxIterations: iterations.optional(),
+  })
+  .strict();
+
+/**
+ * What each tool category may do, per mode (ADR 0007). "allow" lets the mode
+ * decide (auto-edit proceeds with writes, auto with everything), "ask" always
+ * asks, "deny" refuses in every mode.
+ */
+const approvalRules = z
+  .object({
+    read: z.enum(APPROVAL_RULES).default('allow'),
+    write: z.enum(APPROVAL_RULES).default('allow'),
+    commit: z.enum(APPROVAL_RULES).default('allow'),
+    execute: z.enum(APPROVAL_RULES).default('allow'),
+  })
+  .strict();
+
+/**
+ * Admin policy v3 (ADR 0007). It contains only settings Blackbear enforces
+ * today, so the file never promises a protection that does not exist. Older
+ * versions are read through `parseAdminPolicy` (policy-file.ts).
+ *
+ * - `modelProfiles` is also the model allowlist: a model is usable only if it
+ *   has its own profile or a `"*"` profile exists.
+ * - `modes` holds everything about modes: which ones users may pick and the
+ *   per-category approval rule that every mode is bounded by.
+ */
+export const AdminPolicySchema = z
+  .object({
+    schemaVersion: z.literal(3),
     network: z
-      .object({
-        allowedEndpoints: z.array(endpointRule).default([]),
-        deniedHosts: z.array(z.string().min(1)).default([]),
-        requireTls: z.boolean().default(false),
-      })
+      .object({ model: modelNetworkSchema.default({}), tools: toolNetworkSchema.default({}) })
       .strict()
       .default({}),
-    models: z
-      .object({
-        // Omitted = any model served by an allowlisted endpoint.
-        allowed: z.array(z.string().min(1)).optional(),
-      })
-      .strict()
-      .default({}),
+    modelProfiles: z.record(z.string().min(1), modelProfile).default({}),
     tools: z
+      .object({ allowed: z.array(z.string().min(1)).default([]) })
+      .strict()
+      .default({}),
+    modes: z
       .object({
-        allowed: z.array(z.string().min(1)).default([]),
+        /** Modes users may pick; Plan is always available. */
+        allowed: z.array(z.enum(AGENT_MODES)).default([...AGENT_MODES]),
+        approval: approvalRules.default({}),
       })
       .strict()
       .default({}),
-    execution: z
-      .object({
-        shell: z.literal('disabled').default('disabled'),
-        untrustedTools: z.literal('disabled').default('disabled'),
-      })
-      .strict()
-      .default({}),
+    files: filesSchema.default({}),
+    execution: executionSchema.default({}),
+    session: sessionSchema.default({}),
     agent: z
       .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
       .strict()
@@ -73,193 +164,12 @@ export const AdminPolicyV1Schema = z
   })
   .strict();
 
-export type AdminPolicyV1 = z.infer<typeof AdminPolicyV1Schema>;
+/** The admin policy used by the resolver (always the current version). */
+export type AdminPolicy = z.infer<typeof AdminPolicySchema>;
+export type ModelProfileInput = z.input<typeof modelProfile>;
 
-const modelProfile = z
-  .object({
-    /** Most permissive mode this model may run in; older names (ask, code...) are mapped (ADR 0007). */
-    maxMode: z.preprocess((v) => legacyMode(v), z.enum(AGENT_MODES).default('auto')),
-    /** Subset of `tools.allowed`; omitted = all tools the policy allows. */
-    tools: z.array(z.string().min(1)).optional(),
-    maxIterations: iterations.optional(),
-    /** Older files: approval-mode ceiling, folded into `maxMode` (the stricter wins). */
-    maxApprovalMode: z.enum(LEGACY_APPROVAL_MODES).optional(),
-  })
-  .strict();
-
-export type ModelProfileInput = z.infer<typeof modelProfile>;
-
-/**
- * Admin policy v2. It contains only settings Blackbear enforces today; fields
- * for later phases (telemetry export, MCP, tool network allowlists, approval
- * rules for execute) are added when their enforcement lands, so the file never
- * promises a protection that does not exist.
- *
- * `modelProfiles` is also the model allowlist: a model is usable only if it has
- * its own profile or a `"*"` profile exists.
- */
-export const AdminPolicyV2Schema = z
-  .object({
-    schemaVersion: z.literal(2),
-    network: z
-      .object({
-        /** Traffic from Blackbear itself to LLM endpoints (enforced in-app, level L1). */
-        model: z
-          .object({
-            allow: z.array(endpointRule).default([]),
-            deny: z.array(z.string().min(1)).default([]),
-            requireTls: z.boolean().default(false),
-          })
-          .strict()
-          .default({}),
-        /**
-         * Traffic from child processes (ADR 0006). Enforced by an isolation (L2);
-         * commands run without isolation are not filtered.
-         */
-        tools: z
-          .object({
-            mode: z.enum(['deny-all', 'allowlist']).default('deny-all'),
-            /** Hosts reached through the allowlist proxy. */
-            allow: z
-              .array(
-                z
-                  .object({
-                    host: z.string().min(1).max(253),
-                    ports: z.array(port).min(1).default([443]),
-                  })
-                  .strict(),
-              )
-              .default([]),
-            /** Ports of this machine's 127.0.0.1 passed into the isolation. */
-            hostPorts: z.array(port).default([]),
-          })
-          .strict()
-          .default({}),
-      })
-      .strict()
-      .default({}),
-    modelProfiles: z.record(z.string().min(1), modelProfile).default({}),
-    tools: z
-      .object({
-        allowed: z.array(z.string().min(1)).default([]),
-        shell: z.literal('disabled').default('disabled'),
-        untrusted: z.literal('disabled').default('disabled'),
-        /**
-         * Approval ceiling per tool category. "allow" lets the mode decide
-         * (auto-edit skips the question for writes, auto for everything);
-         * "ask" always asks; "deny" refuses. Tools still have to be listed in
-         * `allowed`, and commands need `execution.shell` (ADR 0007).
-         */
-        approval: z
-          .object({
-            read: z.enum(APPROVAL_RULES).default('allow'),
-            write: z.enum(APPROVAL_RULES).default('allow'),
-            /** git_commit; "allow" lets only the "auto" mode skip the question. */
-            commit: z.enum(APPROVAL_RULES).default('allow'),
-            /** run_command; "allow" lets only the "auto" mode skip the question. */
-            execute: z.enum(APPROVAL_RULES).default('allow'),
-          })
-          .strict()
-          .default({}),
-        /** Older files: approval modes users may pick; replaced by `agent.modes`. */
-        approvalModes: z.array(z.enum(LEGACY_APPROVAL_MODES)).optional(),
-      })
-      .strict()
-      .default({}),
-    /** Sensitive files, added to the built-in list (which cannot be removed). */
-    files: z.object({ deny: filePatterns }).strict().default({}),
-    /** Command execution (ADR 0006); off by default. */
-    execution: z
-      .object({
-        shell: z.enum(['disabled', 'enabled']).default('disabled'),
-        /** Where commands may run; "none" (no isolation) only when listed here. */
-        isolation: z.array(z.enum(ISOLATIONS)).default(['wsl', 'linux']),
-        wslDistro: z.string().min(1).max(100).optional(),
-        /** Ceiling of what an isolated command may see and change; users may only narrow it. */
-        sandbox: z
-          .object({
-            writable: z.array(z.string().min(1).max(256)).default(['.']),
-            gitWritable: z.boolean().default(false),
-            showHome: z.boolean().default(false),
-            /** AppContainer: tool folders (Node, Python...) the container may read and run. */
-            readable: z.array(z.string().min(1).max(260)).default([]),
-          })
-          .strict()
-          .default({}),
-      })
-      .strict()
-      .default({}),
-    session: z
-      .object({
-        /** Whether conversations may be stored locally at all. */
-        persistence: z.boolean().default(true),
-        maxRetentionDays: z
-          .number()
-          .int()
-          .min(1)
-          .max(HARD_MAX_RETENTION_DAYS)
-          .default(DEFAULT_RETENTION_DAYS),
-      })
-      .strict()
-      .default({}),
-    agent: z
-      .object({
-        maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
-        /** Modes users may pick (ADR 0007); Plan is always available. Omitted = all. */
-        modes: z.array(z.enum(AGENT_MODES)).optional(),
-      })
-      .strict()
-      .default({}),
-  })
-  .strict();
-
-/** The normalized admin policy used by the resolver (always v2). */
-export type AdminPolicy = z.infer<typeof AdminPolicyV2Schema>;
-
-/**
- * v1 → v2. Every model gets the most restrictive mode (Plan); everything
- * else maps one to one. The result never allows anything v1 did not.
- */
-export function convertV1(v1: AdminPolicyV1): AdminPolicy {
-  const profiles: Record<string, ModelProfileInput> = {};
-  for (const id of v1.models.allowed ?? ['*']) profiles[id] = { maxMode: 'plan' };
-  return AdminPolicyV2Schema.parse({
-    schemaVersion: 2,
-    network: {
-      model: {
-        allow: v1.network.allowedEndpoints,
-        deny: v1.network.deniedHosts,
-        requireTls: v1.network.requireTls,
-      },
-    },
-    modelProfiles: profiles,
-    // v1 knew only reading; Plan's document writes stay off as well.
-    tools: {
-      allowed: v1.tools.allowed,
-      approval: { write: 'deny', commit: 'deny', execute: 'deny' },
-    },
-    agent: { maxIterations: v1.agent.maxIterations },
-  });
-}
-
-export type AdminPolicyParse =
-  | { success: true; data: AdminPolicy; sourceVersion: 1 | 2 }
-  | { success: false; error: z.ZodError };
-
-/** Parses either schema version and returns a v2 policy. */
-export function parseAdminPolicy(raw: unknown): AdminPolicyParse {
-  const version = (raw as { schemaVersion?: unknown } | null)?.schemaVersion;
-  if (version === 1) {
-    const parsed = AdminPolicyV1Schema.safeParse(raw);
-    return parsed.success
-      ? { success: true, data: convertV1(parsed.data), sourceVersion: 1 }
-      : { success: false, error: parsed.error };
-  }
-  const parsed = AdminPolicyV2Schema.safeParse(raw);
-  return parsed.success
-    ? { success: true, data: parsed.data, sourceVersion: 2 }
-    : { success: false, error: parsed.error };
-}
+/** Current admin policy schema version. */
+export const ADMIN_SCHEMA_VERSION = 3;
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 

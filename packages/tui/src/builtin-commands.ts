@@ -2,14 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import type { Agent } from '@blackbear/core';
-import type { Isolation } from '@blackbear/policy';
-import {
-  AGENT_MODES,
-  MODE_DESCRIPTION,
-  MODE_LABEL,
-  isAgentMode,
-  modeRank,
-} from '@blackbear/policy';
+import type { AgentMode, Isolation } from '@blackbear/policy';
+import { AGENT_MODES, MODE_LABEL, isAgentMode, modeRank } from '@blackbear/policy';
 import { REASONING_EFFORTS } from '@blackbear/providers';
 import type { ChatMessage, ReasoningEffort } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
@@ -142,6 +136,8 @@ export interface SandboxPort {
 export interface AppContext {
   agent: Agent;
   sandbox: SandboxPort | null;
+  /** Saves the mode a session starts in (user settings); null where nothing is saved. */
+  saveMode: ((mode: AgentMode) => void) | null;
   sessions: SessionPort | null;
   models: ModelPort;
   servers: ServerPort | null;
@@ -268,45 +264,66 @@ const model: SlashCommand<AppContext> = {
   },
 };
 
+/** "/mode default auto" → start mode to save; otherwise null. */
+function defaultModeArg(args: string): string | null {
+  const match = /^default(?:\s+(\S+))?$/i.exec(args);
+  return match ? (match[1] ?? '').toLowerCase() : null;
+}
+
 const mode: SlashCommand<AppContext> = {
   name: 'mode',
-  args: '[모드]',
-  description: '모드 보기 / 바꾸기 (plan · manual · auto-edit · auto)',
-  complete: (prefix, ctx) =>
-    ctx.agent.modes
+  args: '[모드 | default <모드>]',
+  description: '모드 보기 / 바꾸기 (plan · manual · auto-edit · auto), default로 시작 모드 저장',
+  complete: (prefix, ctx) => [
+    ...ctx.agent.modes
       .filter((m) => m.startsWith(prefix))
       // "auto" typed in full must not pick "auto-edit".
       .sort((x, y) => Number(y === prefix) - Number(x === prefix))
       .map((m) => ({
         value: m,
         label: m,
-        description: `${MODE_LABEL[m]} - ${MODE_DESCRIPTION[m]}${m === ctx.agent.mode ? ' · 현재' : ''}`,
+        description: `${MODE_LABEL[m]} - ${ctx.agent.describeMode(m)}${m === ctx.agent.mode ? ' · 현재' : ''}`,
       })),
+    ...(ctx.saveMode && 'default'.startsWith(prefix) && prefix !== ''
+      ? [
+          {
+            value: 'default ',
+            label: 'default',
+            description: '시작 모드로 저장: /mode default <모드>',
+          },
+        ]
+      : []),
+  ],
   run: (args, ctx, io) => {
     const selectable = ctx.agent.modes;
     if (args === '') {
       const lines = AGENT_MODES.map((m) => {
         const mark = m === ctx.agent.mode ? '*' : ' ';
         const note = selectable.includes(m)
-          ? ''
+          ? ctx.agent.describeMode(m)
           : modeRank(m) > modeRank(ctx.agent.profile.maxMode)
-            ? '  (이 모델의 보안 프로필 상한 초과)'
-            : '  (관리자 정책이 허용하지 않음)';
-        return `  ${mark} ${m.padEnd(9)} ${MODE_LABEL[m]} - ${MODE_DESCRIPTION[m]}${note}`;
+            ? '이 모델의 보안 프로필 상한 초과'
+            : '관리자 정책이 허용하지 않음';
+        return `  ${mark} ${m.padEnd(9)} ${MODE_LABEL[m]} - ${note}`;
       });
       io.print(
         'info',
         [
-          '모드 (Shift+Tab으로도 전환)',
+          '모드 (Shift+Tab으로 전환, /mode default <모드> 로 시작 모드 저장)',
           ...lines,
-          '  민감 파일·.git·작업 폴더 밖 쓰기 금지, 충돌 감지, /undo 는 어느 모드에서나 그대로입니다.',
+          '  자동·승인은 관리자 정책(modes.approval)에 따름. 민감 파일·.git·작업 폴더 밖 쓰기 금지와 /undo 는 어느 모드에서나 그대로입니다.',
         ].join('\n'),
       );
       return;
     }
-    const requested = args.toLowerCase();
+    const saving = defaultModeArg(args);
+    const requested = saving ?? args.toLowerCase();
+    if (saving === '') {
+      io.print('error', `저장할 모드를 지정하세요: /mode default <${selectable.join('|')}>`);
+      return;
+    }
     if (!isAgentMode(requested)) {
-      io.print('error', `알 수 없는 모드입니다: ${args} (${AGENT_MODES.join(', ')})`);
+      io.print('error', `알 수 없는 모드입니다: ${requested} (${AGENT_MODES.join(', ')})`);
       return;
     }
     if (!selectable.includes(requested)) {
@@ -314,7 +331,24 @@ const mode: SlashCommand<AppContext> = {
       return;
     }
     const now = ctx.agent.setMode(requested);
-    io.print('info', `모드: ${MODE_LABEL[now]} - ${MODE_DESCRIPTION[now]}`);
+    io.print('info', `모드: ${MODE_LABEL[now]} - ${ctx.agent.describeMode(now)}`);
+    if (saving === null) return;
+    if (!ctx.saveMode) {
+      io.print('error', '이 실행에서는 시작 모드를 저장할 수 없습니다.');
+      return;
+    }
+    try {
+      ctx.saveMode(now);
+      io.print(
+        'info',
+        `다음 실행부터 ${MODE_LABEL[now]} 모드로 시작합니다(사용자 설정 agent.mode).`,
+      );
+    } catch (err) {
+      io.print(
+        'error',
+        `시작 모드를 저장하지 못했습니다: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   },
 };
 

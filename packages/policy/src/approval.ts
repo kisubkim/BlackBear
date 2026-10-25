@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { proceedsAutomatically } from './modes.js';
+import { MODE_TOOL_CATEGORIES, proceedsAutomatically } from './modes.js';
 import type { AgentMode, ToolCategory } from './modes.js';
 
 /**
@@ -12,6 +12,9 @@ import type { AgentMode, ToolCategory } from './modes.js';
  */
 
 export const APPROVAL_RULES = ['allow', 'ask', 'deny'] as const;
+
+/** Categories that have an approval rule (admin `modes.approval`, user `restrictions.approval`). */
+export const APPROVAL_CATEGORIES = ['read', 'write', 'commit', 'execute'] as const;
 export type ApprovalRule = (typeof APPROVAL_RULES)[number];
 
 /** Strictness order used to combine rules: a later layer can only move right. */
@@ -87,6 +90,56 @@ export const APPROVAL_DENY_TEXT: Record<
   user: '사용자가 승인하지 않았습니다',
   non_interactive: '승인이 필요하지만 비대화형 실행이라 거부했습니다',
 };
+
+/** What a call does in a mode: runs on its own, asks, is refused, or is not offered at all. */
+export type ModeOutcome = 'auto' | 'ask' | 'deny' | 'off';
+
+/**
+ * The combined effect of a mode and the rule for a category (ADR 0007): the
+ * mode decides what is offered and what proceeds on its own, the rule caps it.
+ */
+export function modeOutcome(
+  mode: AgentMode,
+  category: ToolCategory,
+  rule: ApprovalRule,
+): ModeOutcome {
+  if (!MODE_TOOL_CATEGORIES[mode].includes(category)) return 'off';
+  if (rule !== 'allow') return rule;
+  return proceedsAutomatically(mode, category) ? 'auto' : 'ask';
+}
+
+const CATEGORY_LABEL: Record<(typeof APPROVAL_CATEGORIES)[number], string> = {
+  read: '읽기',
+  write: '파일 쓰기',
+  commit: '커밋',
+  execute: '명령 실행',
+};
+
+export const MODE_OUTCOME_LABEL: Record<ModeOutcome, string> = {
+  auto: '자동',
+  ask: '승인',
+  deny: '금지',
+  off: '없음',
+};
+
+/**
+ * One line telling what a mode does under the effective rules, e.g.
+ * "읽기 자동 · 파일 쓰기 자동 · 커밋 승인". Only categories that have usable
+ * tools (`available`) are listed; Plan's writes read "문서 쓰기".
+ */
+export function describeMode(
+  mode: AgentMode,
+  rules: ApprovalRules,
+  available: ReadonlySet<ToolCategory>,
+): string {
+  const parts = APPROVAL_CATEGORIES.filter((c) => available.has(c)).map((c) => {
+    const outcome = modeOutcome(mode, c, rules[c] ?? 'ask');
+    const label =
+      mode === 'plan' && c === 'write' && outcome !== 'off' ? '문서 쓰기' : CATEGORY_LABEL[c];
+    return `${label} ${MODE_OUTCOME_LABEL[outcome]}`;
+  });
+  return parts.length > 0 ? parts.join(' · ') : '쓸 수 있는 도구 없음';
+}
 
 export class ApprovalEngine {
   /** Grants (tool names or files) approved for the rest of the session. */

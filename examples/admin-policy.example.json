@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "network": {
     "model": {
       "allow": [
@@ -49,9 +49,10 @@
       "edit_file",
       "create_file",
       "git_commit"
-    ],
-    "shell": "disabled",
-    "untrusted": "disabled",
+    ]
+  },
+  "modes": {
+    "allowed": ["plan", "manual", "auto-edit"],
     "approval": {
       "read": "allow",
       "write": "allow",
@@ -62,14 +63,6 @@
   "files": {
     "deny": ["**/*.sqlite"]
   },
-  "session": {
-    "persistence": true,
-    "maxRetentionDays": 30
-  },
-  "agent": {
-    "maxIterations": 8,
-    "modes": ["plan", "manual", "auto-edit"]
-  },
   "execution": {
     "shell": "disabled",
     "isolation": ["wsl", "linux"],
@@ -78,5 +71,12 @@
       "gitWritable": false,
       "showHome": false
     }
+  },
+  "session": {
+    "persistence": true,
+    "maxRetentionDays": 30
+  },
+  "agent": {
+    "maxIterations": 8
   }
 }

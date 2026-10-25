@@ -29,6 +29,7 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
   blackbear server use <이름>       기본 연결 바꾸기
   blackbear config show            적용 중인 사용자 설정 표시
   blackbear policy show            적용 중인 보안 정책(우선순위 반영 결과) 표시
+  blackbear policy check <파일>    관리자 정책 파일 검사(모드별 동작, 예전 형식은 새 형식으로)
   blackbear help <명령>            명령별 도움말
 
 ${GLOBAL}
@@ -52,8 +53,11 @@ API 키 환경 변수, LLM 서버 연결(/models)을 순서대로 점검합니�
 사용자 설정 파일 위치와 CLI 옵션까지 반영된 최종 설정을 표시합니다.
 API 키 값은 저장·표시하지 않으며, 키를 담은 환경 변수 이름과 설정 여부만 보여 줍니다.`,
   policy: `blackbear policy show [--json]
+blackbear policy check <파일> [--json]
 
-관리자 정책과 사용자 설정을 우선순위대로 합친 최종 정책을 표시합니다.
+show: 관리자 정책과 사용자 설정을 우선순위대로 합친 최종 정책을 표시합니다.
+check: 정책 파일을 설치하지 않고 검사해 모드별 동작(자동·승인·금지)을 보여 줍니다.
+       예전 형식(schemaVersion 1·2)이면 --json으로 같은 의미의 새 형식(3)을 출력합니다.
 우선순위: 내장 잠금 > 관리자 정책 > 모델 프로필 > 모드 > 사용자 설정(축소만 가능) > 기본 거부`,
   ask: `blackbear ask "<질문>" [--mock] [-m <모델>] [--resume <ID> | --continue] [--ephemeral] [--mode <모드>]
 

@@ -1,41 +1,68 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { resolve } from 'node:path';
 import {
+  ADMIN_SCHEMA_VERSION,
+  AGENT_MODES,
+  APPROVAL_CATEGORIES,
   ISOLATION_LABEL,
   ISOLATION_LEVEL,
-  AGENT_MODES,
-  MODE_DESCRIPTION,
   MODE_LABEL,
   TOOL_REASON_TEXT,
+  UserConfigSchema,
+  describeMode,
   formatEndpoint,
+  loadAdminPolicy,
+  resolvePolicy,
 } from '@blackbear/policy';
-import type { EffectivePolicy, ModelProfile } from '@blackbear/policy';
+import type { EffectivePolicy, ModelProfile, ToolCategory } from '@blackbear/policy';
 import { ExitCode } from '../io.js';
 import type { Runtime } from '../runtime.js';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
 
 const STATUS_TEXT = { loaded: '로드됨', absent: '없음', invalid: '유효하지 않음' } as const;
 
-const APPROVAL_RULE_TEXT = {
-  allow: '바로 실행',
-  ask: '매번 사용자 승인',
-  deny: '실행하지 않음',
-} as const;
+/** Meaning of an admin rule (`modes.approval`): "allow" leaves it to the mode. */
+const RULE_TEXT = { allow: '모드대로', ask: '항상 승인', deny: '금지' } as const;
 
-/** For writes, "allow" only lets an automatic mode skip the question. */
-const WRITE_RULE_TEXT = {
-  allow: '모드가 편집 자동·자동이면 바로 적용, Plan(문서만)·수동이면 승인',
-  ask: '매번 사용자 승인 (모드와 관계없이)',
-  deny: '쓰지 않음',
-} as const;
+const CATEGORY_TEXT: Record<(typeof APPROVAL_CATEGORIES)[number], string> = {
+  read: '읽기',
+  write: '파일 쓰기',
+  commit: '커밋',
+  execute: '명령 실행',
+};
 
-/** For commits, "allow" only lets the "auto" mode skip the question. */
-const COMMIT_RULE_TEXT = {
-  allow: '모드가 자동이면 바로 커밋, 그 밖에는 승인',
-  ask: '매번 사용자 승인 (모드와 관계없이)',
-  deny: '커밋하지 않음',
-} as const;
+/** Categories of the built-in tools the admin policy allows (any model, any mode). */
+function allowedCategories(policy: EffectivePolicy): Set<ToolCategory> {
+  const registry = new ToolRegistry(builtinTools());
+  return new Set(
+    registry
+      .list()
+      .filter((tool) => registry.check(tool, policy, adminOnlyScope(policy)).allowed)
+      .map((tool) => tool.category),
+  );
+}
+
+/**
+ * What every mode does under the policy (ADR 0007): the admin rules, then one
+ * line per mode with what runs on its own, what asks and what is refused.
+ */
+export function modeLines(policy: EffectivePolicy): string[] {
+  const available = allowedCategories(policy);
+  const rules = APPROVAL_CATEGORIES.map(
+    (c) => `${CATEGORY_TEXT[c]} ${RULE_TEXT[policy.approval[c] ?? 'ask']}`,
+  );
+  return [
+    `  범주별 규칙(modes.approval): ${rules.join(' · ')}`,
+    ...AGENT_MODES.map((m) =>
+      policy.modes.includes(m)
+        ? `  허용  ${MODE_LABEL[m]} - ${describeMode(m, policy.approval, available)}`
+        : `  거부  ${MODE_LABEL[m]} - 관리자 정책이 허용하지 않음(modes.allowed)`,
+    ),
+    '  ※ 모델 프로필의 최대 모드(maxMode)가 낮으면 그 모델에서는 더 좁아집니다. 비대화형 실행(ask 명령)은 "승인"을 거부로 처리합니다.',
+  ];
+}
 
 /** Command execution as resolved for this PC (admin ceiling, user choices). */
 export function executionLines(policy: EffectivePolicy): string[] {
@@ -56,7 +83,7 @@ export function executionLines(policy: EffectivePolicy): string[] {
     `  고를 수 있는 위치: ${e.isolations.map((i) => ISOLATION_LABEL[i]).join(', ') || '(없음)'}`,
     `  쓰기 허용: ${e.sandbox.writable.join(', ') || '(없음)'} · .git 쓰기 ${e.sandbox.gitWritable ? '허용' : '읽기 전용'} · 홈 폴더 ${e.sandbox.showHome ? '보임' : '숨김'}`,
     `  네트워크: ${net}`,
-    `  승인: ${APPROVAL_RULE_TEXT[policy.approval.execute ?? 'ask']} (allow면 자동 모드에서 승인 없이 실행)`,
+    `  승인 규칙: ${RULE_TEXT[policy.approval.execute ?? 'ask']} (모드대로 = 자동 모드에서만 승인 없이 실행)`,
   ];
 }
 
@@ -137,30 +164,20 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     `  차단 호스트: ${policy.network.deniedHosts.join(', ') || '(없음)'}`,
     `  https 강제: ${policy.network.requireTls ? '예' : '아니오'}`,
     '  ※ 애플리케이션 수준 검사입니다. OS·네트워크 수준 차단을 대신하지 않습니다.',
-    '  도구(자식 프로세스) 트래픽: 모두 거부 - 프로세스를 띄우는 도구가 없어 해당 없음(OS 격리는 Phase 5)',
     '',
     '[모델 보안 프로필]',
     ...(profiles.length === 0
       ? ['  (없음 - 모든 모델 사용 불가)']
       : profiles.map(([id, p]) => profileLine(id, p))),
     '',
-    '[모드 - 관리자가 허용한 것 (Plan은 항상), 모델 프로필 상한에 따라 더 좁아짐]',
-    ...AGENT_MODES.map(
-      (m) =>
-        `  ${policy.modes.includes(m) ? '허용' : '거부'}  ${MODE_LABEL[m]} - ${MODE_DESCRIPTION[m]}`,
-    ),
+    '[모드와 승인 - ADR 0007]',
+    ...modeLines(policy),
     '',
     '[도구 - 관리자 허용 목록 기준, 실제 사용은 모델 프로필·모드에 따라 더 좁아짐]',
     ...tools.map(
       (t) =>
         `  ${t.allowed ? '허용' : '거부'}  ${t.name} [${t.capabilities.join(', ')}]${t.reason ? ` - ${TOOL_REASON_TEXT[t.reason]}` : ''}`,
     ),
-    '',
-    '[승인 - 허용된 도구를 실행하기 전 (범주별 상한)]',
-    `  읽기 도구: ${APPROVAL_RULE_TEXT[policy.approval.read ?? 'ask']}`,
-    `  파일 쓰기: ${WRITE_RULE_TEXT[policy.approval.write ?? 'ask']}`,
-    `  Git 커밋: ${COMMIT_RULE_TEXT[policy.approval.commit ?? 'ask']}`,
-    '  ※ 비대화형 실행(ask 명령)에서는 승인이 필요한 호출을 거부합니다.',
     '',
     `[민감 파일 - 도구가 읽기·목록·검색·쓰기에서 제외 (애플리케이션 수준 L1)]`,
     `  내장 ${policy.files.builtinCount}개: ${policy.files.deny.slice(0, policy.files.builtinCount).join(' ')}`,
@@ -180,6 +197,58 @@ export function policyShow(runtime: Runtime, json: boolean): number {
   ];
   if (policy.notes.length > 0) {
     lines.push('', '[참고]', ...policy.notes.map((n) => `  - ${n.kind}: ${n.detail}`));
+  }
+  io.stdout.write(`${lines.join('\n')}\n`);
+  return ExitCode.Ok;
+}
+
+/**
+ * `blackbear policy check <file>`: validates an admin policy file of any
+ * version without installing it, shows what each mode would do, and gives
+ * older versions in the current format (`--json`: that JSON only, to save).
+ */
+export function policyCheck(runtime: Runtime, file: string, json: boolean): number {
+  const { io } = runtime;
+  const path = resolve(io.cwd, file);
+  const load = loadAdminPolicy({ systemPath: path, env: {} });
+  if (load.policy === null) {
+    const reason = load.source.status === 'absent' ? '파일이 없습니다' : '유효하지 않습니다';
+    io.stderr.write(
+      [`${path}: ${reason}`, ...load.issues.map((i) => `  ! ${i.path}: ${i.message}`), ''].join(
+        '\n',
+      ),
+    );
+    return ExitCode.Failure;
+  }
+  if (json) {
+    io.stdout.write(`${JSON.stringify(load.policy, null, 2)}\n`);
+    return ExitCode.Ok;
+  }
+  const version = load.source.schemaVersion ?? ADMIN_SCHEMA_VERSION;
+  const policy = resolvePolicy({
+    admin: { source: load.source, policy: load.policy },
+    user: {
+      source: { status: 'absent', path: '(사용자 설정 없이 검사)' },
+      config: UserConfigSchema.parse({}),
+    },
+  });
+  const lines = [
+    `${path}: 유효함 (schemaVersion ${version})`,
+    '',
+    '[모드와 승인]',
+    ...modeLines(policy),
+    '',
+    '[명령 실행]',
+    ...executionLines(policy),
+  ];
+  const notes = policy.notes.filter((n) => n.kind !== 'admin_converted');
+  if (notes.length > 0) lines.push('', '[참고]', ...notes.map((n) => `  - ${n.kind}: ${n.detail}`));
+  if (version < ADMIN_SCHEMA_VERSION) {
+    lines.push(
+      '',
+      `[schemaVersion ${ADMIN_SCHEMA_VERSION} 형식 - 같은 의미]`,
+      `  이 파일은 예전 형식이라 읽을 때 변환합니다. 새 형식으로 저장하려면: blackbear policy check ${file} --json > 새파일.json`,
+    );
   }
   io.stdout.write(`${lines.join('\n')}\n`);
   return ExitCode.Ok;

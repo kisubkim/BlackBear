@@ -3,7 +3,8 @@
 
 import { PassThrough } from 'node:stream';
 import { render } from 'ink';
-import { MODE_LABEL, formatEndpoint } from '@blackbear/policy';
+import { MODE_LABEL, formatEndpoint, updateUserConfigFile } from '@blackbear/policy';
+import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { ExitCode, cliVersion } from './io.js';
@@ -77,6 +78,17 @@ function statusLines(runtime: Runtime, session: Session): string[] {
 }
 
 /** `/server` backend: saved connections, checked against the policy by ConnectionManager. */
+/** `/mode default`: the mode later sessions start in (user setting `agent.mode`). */
+function saveStartMode(runtime: Runtime, mode: AgentMode): void {
+  updateUserConfigFile(runtime.user.source.path, (raw) => {
+    const agent = { ...((raw['agent'] ?? {}) as Record<string, unknown>) };
+    agent['mode'] = mode;
+    // Older files kept the approval mode apart; it is part of the mode now (ADR 0007).
+    delete agent['approvalMode'];
+    raw['agent'] = agent;
+  });
+}
+
 function serverPort(connections: ConnectionManager): ServerPort {
   return {
     list: () => connections.list(),
@@ -183,6 +195,7 @@ export async function runInteractive(
       models={createModelPort(runtime, session.agent, connections)}
       servers={serverPort(connections)}
       sandbox={createSandboxPort(runtime, session.agent)}
+      saveMode={(mode) => saveStartMode(runtime, mode)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
       alerts={alerts}

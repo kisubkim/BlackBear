@@ -6,7 +6,7 @@ import { isolationsFor, parseAdminPolicy } from '@blackbear/policy';
 import { policyFrom } from './helpers.js';
 
 const ADMIN = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   modelProfiles: { '*': { maxMode: 'auto' } },
   tools: { allowed: ['run_command'] },
 };

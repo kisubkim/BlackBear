@@ -40,18 +40,22 @@ export function popupRowCount(popup: SlashPopup | null): number {
 }
 
 function commandItems<Ctx>(registry: CommandRegistry<Ctx>, prefix: string): PopupItem[] {
-  return registry
-    .list()
-    .filter((c) => c.name.startsWith(prefix))
-    .map((c) => ({
-      key: c.name,
-      label: `/${c.name}${c.args ? ` ${c.args}` : ''}`,
-      description: c.description,
-      fill: `/${c.name} `,
-      // Commands with a required argument (`<…>`) or a list of choices open that list
-      // (via the fill text); the rest run right away.
-      run: c.args?.startsWith('<') || c.complete ? null : `/${c.name}`,
-    }));
+  return (
+    registry
+      .list()
+      .filter((c) => c.name.startsWith(prefix))
+      // A name typed in full comes first ("/mode" must not pick "/model").
+      .sort((x, y) => Number(y.name === prefix) - Number(x.name === prefix))
+      .map((c) => ({
+        key: c.name,
+        label: `/${c.name}${c.args ? ` ${c.args}` : ''}`,
+        description: c.description,
+        fill: `/${c.name} `,
+        // Commands with a required argument (`<…>`) or a list of choices open that list
+        // (via the fill text); the rest run right away.
+        run: c.args?.startsWith('<') || c.complete ? null : `/${c.name}`,
+      }))
+  );
 }
 
 function argumentItems<Ctx>(

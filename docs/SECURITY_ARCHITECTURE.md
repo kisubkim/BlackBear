@@ -74,18 +74,18 @@ Phase 3 종료 시점(2026-10-24) 기준입니다.
 
 원칙: **집행하는 항목만 스키마에 둡니다.** 정책 파일에 적었는데 실제로는 지켜지지 않는 항목이 있으면 관리자가 보호받는다고 오해하기 때문입니다. 알 수 없는 키는 오류(=기본 거부)이므로, 미래 항목을 미리 적은 정책은 거부됩니다.
 
-구현된 v2 (Phase 2, Phase 3에서 `tools.approval`·`files` 추가, `packages/policy/src/schema.ts`)
+구현된 v3 ([ADR 0007](ADR/0007-unified-modes.md), `packages/policy/src/schema.ts`. v1·v2는 `policy-file.ts`에서 같은 의미로 변환)
 
 ```jsonc
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "network": {
     "model": {
       "allow": [{ "url": "https://llm.corp.local/v1" }],
       "deny": ["openai.com"],
       "requireTls": true,
     },
-    "tools": { "mode": "deny-all" }, // 자식 프로세스: OS 어댑터 전까지 deny-all만
+    "tools": { "mode": "deny-all" }, // 자식 프로세스: deny-all | allowlist (ADR 0006)
   },
   "modelProfiles": {
     // 모델 허용 목록 겸 프로필
@@ -98,20 +98,24 @@ Phase 3 종료 시점(2026-10-24) 기준입니다.
   },
   "tools": {
     "allowed": ["current_time", "read_file", "list_dir", "glob_files", "search_text", "git_status"],
-    "shell": "disabled",
-    "untrusted": "disabled",
-    "approval": { "read": "ask" }, // Phase 3: allow(기본) | ask | deny
+  },
+  "modes": {
+    "allowed": ["plan", "manual", "auto-edit"], // 생략 = 전부, plan은 항상
+    "approval": { "read": "ask" }, // read·write·commit·execute: allow(기본, 모드대로) | ask | deny
   },
   "files": { "deny": ["**/*.sqlite", "/infra/secrets/**"] }, // Phase 3: 내장 목록에 추가
   "session": { "persistence": true, "maxRetentionDays": 30 },
-  "agent": { "maxIterations": 8, "modes": ["plan", "manual", "auto-edit"] }, // modes 생략 = 전부
+  "agent": { "maxIterations": 8 },
 }
 ```
 
 - 프로필의 `tools`는 전역 `tools.allowed`의 부분집합으로 잘리고, `maxIterations`는 전역 상한으로 잘립니다(벗어난 항목은 `notes`에 기록).
-- 고를 수 있는 모드 = 관리자 `agent.modes` ∩ 프로필 `maxMode` 이하, Plan은 항상. 예전 키(`tools.approvalModes`, `maxApprovalMode`, 모드 이름 `ask`·`code` 등)는 ADR 0007 §3대로 읽습니다.
+- 고를 수 있는 모드 = 관리자 `modes.allowed` ∩ 프로필 `maxMode` 이하, Plan은 항상.
+- 셸·비신뢰 도구 잠금은 내장 상수입니다. v2의 `tools.shell`·`tools.untrusted`(값이 `"disabled"`만 가능)는 정보가 없어 v3에서 없앴고, 명령 실행은 `execution.shell`이 정합니다.
 
-v1 호환: v1 파일은 v2로 변환합니다. 모델 목록이 없으면 `"*"` 프로필, 있으면 모델별 프로필을 만들고 모두 `maxMode: "plan"`으로 두며, 쓰기·커밋·명령 실행 규칙은 `deny`입니다. 변환 결과가 v1보다 넓어지지 않고, 엔드포인트·모델 허용은 v1과 같음을 시드 고정 속성 테스트(`packages/policy/test/v1-conversion.property.test.ts`)로 검증합니다. 이 테스트는 변환 코드에 결함을 일부러 넣었을 때 실패하는 것도 확인했습니다.
+v2 호환: v2 파일은 v2의 의미(적지 않은 쓰기·커밋·명령 규칙은 `ask`, 진행 방식은 수동만)를 그대로 v3로 옮깁니다(ADR 0007 §3). `blackbear policy check <파일> --json`으로 변환 결과를 저장할 수 있습니다.
+
+v1 호환: v1 파일은 v2를 거쳐 v3로 변환합니다. 모델 목록이 없으면 `"*"` 프로필, 있으면 모델별 프로필을 만들고 모두 `maxMode: "plan"`으로 두며, 쓰기·커밋·명령 실행 규칙은 `deny`입니다. 변환 결과가 v1보다 넓어지지 않고, 엔드포인트·모델 허용은 v1과 같음을 시드 고정 속성 테스트(`packages/policy/test/v1-conversion.property.test.ts`)로 검증합니다. 이 테스트는 변환 코드에 결함을 일부러 넣었을 때 실패하는 것도 확인했습니다.
 
 이후 단계에서 추가할 항목(추가 시 해당 단계의 집행·테스트와 함께)
 
@@ -123,7 +127,6 @@ v1 호환: v1 파일은 v2로 변환합니다. 모델 목록이 없으면 `"*"` 
   }, // Phase 6
   "modelProfiles": { "<id>": { "dataClasses": ["internal"], "allowSecretsInContext": false } }, // 미정
   "tools": {
-    "approval": { "write": "ask", "execute": "ask" }, // Phase 4·5 (도구와 함께)
     "mcp": { "servers": [] },
   }, // Phase 7
   "logging": { "maxRetentionDays": 90, "allowOtlpExport": false }, // Phase 6
@@ -155,8 +158,8 @@ v1 호환: v1 파일은 v2로 변환합니다. 모델 목록이 없으면 `"*"` 
 구현(Phase 3, `packages/policy/src/approval.ts`, 연결은 `core`의 `Agent`)
 
 - 순서: 내장 잠금·관리자 허용 목록·모델 프로필·모드 검사(`evaluateToolPermission`) → 승인 규칙(`ApprovalEngine`) → 실행 → 결과 비밀값 가리기.
-- 규칙은 범주별 `allow | ask | deny`. 범주는 `read`·`write`·`commit`·`execute`이고 모두 기본 `allow`(= 모드가 정함, ADR 0007). 관리자 `tools.approval.*`가 상한이고 사용자 `restrictions.approval.*`는 더 엄격하게만. 규칙이 없는 범주는 `ask`.
-- 모드([ADR 0007](ADR/0007-unified-modes.md)): `plan`/`manual`/`auto-edit`/`auto`. 규칙 `allow`는 "모드가 그 범주를 자동으로 진행할 때만 묻지 않음"(쓰기는 편집 자동·자동, 커밋·명령은 자동)이고 `ask`는 모드와 관계없이 묻습니다. 고를 수 있는 모드는 관리자 `agent.modes`(기본 전부)와 모델 프로필 `maxMode`로 제한. Plan은 문서가 아닌 쓰기를 승인 전에 거부합니다.
+- 규칙은 범주별 `allow | ask | deny`(관리자 `modes.approval`). 범주는 `read`·`write`·`commit`·`execute`이고 모두 기본 `allow`(= 모드가 정함, ADR 0007). 관리자 `modes.approval`이 상한이고 사용자 `restrictions.approval.*`는 더 엄격하게만. 규칙이 없는 범주는 `ask`.
+- 모드([ADR 0007](ADR/0007-unified-modes.md)): `plan`/`manual`/`auto-edit`/`auto`. 규칙 `allow`는 "모드가 그 범주를 자동으로 진행할 때만 묻지 않음"(쓰기는 편집 자동·자동, 커밋·명령은 자동)이고 `ask`는 모드와 관계없이 묻습니다. 고를 수 있는 모드는 관리자 `modes.allowed`(기본 전부)와 모델 프로필 `maxMode`로 제한. Plan은 문서가 아닌 쓰기를 승인 전에 거부합니다.
 - `ApprovalPort`: TUI(입력창 위 선택 목록, 1/2/3·클릭·Esc), 비대화형(`ask` 명령: 항상 거부), 테스트 대역.
 - 승인 범위: 이번 1회 / 이 세션 동안 같은 도구(쓰기는 같은 파일). `/new`와 모드 변경 시 초기화. 턴 취소 시 대기 중 승인은 거부로 끝남.
 - 쓰기는 먼저 준비(`prepare`: 검사·새 내용·diff·해시)해 승인 질문에 **실제로 쓸 diff**를 보여 주고, 승인 후 쓰기 직전에 해시를 다시 비교합니다. 화면에 그리는 diff의 제어 문자는 `�`로 바꿔 이스케이프 시퀀스로 diff를 숨길 수 없게 합니다.

@@ -1,16 +1,21 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { stricterRule } from './approval.js';
+import { APPROVAL_CATEGORIES, stricterRule } from './approval.js';
 import type { ApprovalRule, ApprovalRules } from './approval.js';
 import { BUILTIN_SENSITIVE_PATTERNS, filePatternIssue } from './files.js';
 import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
 import { EXECUTION_DISABLED, resolveExecution } from './execution.js';
 import type { ExecutionPolicy } from './execution.js';
-import { AGENT_MODES, modeRank } from './modes.js';
+import { AGENT_MODES } from './modes.js';
 import type { AgentMode } from './modes.js';
-import { DEFAULT_MAX_ITERATIONS, DEFAULT_RETENTION_DAYS, HARD_MAX_ITERATIONS } from './schema.js';
+import {
+  ADMIN_SCHEMA_VERSION,
+  DEFAULT_MAX_ITERATIONS,
+  DEFAULT_RETENTION_DAYS,
+  HARD_MAX_ITERATIONS,
+} from './schema.js';
 import type { AdminPolicy, UserConfig } from './schema.js';
 
 /**
@@ -39,14 +44,14 @@ export interface PolicySource {
   path: string;
   /** True when the admin path came from the developer override env var. */
   override?: boolean;
-  /** Schema version of the loaded file (1 is converted to 2). */
-  schemaVersion?: 1 | 2;
+  /** Schema version of the loaded file (older versions are converted to the current one). */
+  schemaVersion?: 1 | 2 | 3;
 }
 
 export type PolicyNoteKind =
   | 'admin_invalid_fail_closed'
   | 'admin_absent_default_deny'
-  | 'admin_v1_converted'
+  | 'admin_converted'
   | 'admin_entry_invalid'
   | 'admin_entry_denied_host'
   | 'profile_tool_not_allowed'
@@ -151,21 +156,23 @@ function approvalRule(
   return combined;
 }
 
-/** The stricter of a mode and an older approval-mode ceiling. */
-function stricterMode(mode: AgentMode, legacyCeiling: AgentMode | undefined): AgentMode {
-  if (legacyCeiling === undefined) return mode;
-  return modeRank(legacyCeiling) < modeRank(mode) ? legacyCeiling : mode;
+/** Admin rules per category, each made stricter by the user's (never looser). */
+function approvalRules(policy: AdminPolicy, user: UserConfig, notes: PolicyNote[]): ApprovalRules {
+  const rules: Partial<Record<(typeof APPROVAL_CATEGORIES)[number], ApprovalRule>> = {};
+  for (const category of APPROVAL_CATEGORIES) {
+    rules[category] = approvalRule(
+      category,
+      policy.modes.approval[category],
+      user.restrictions.approval[category],
+      notes,
+    );
+  }
+  return rules;
 }
 
-/**
- * Modes the admin lets users pick: `agent.modes`, or for older files Plan,
- * manual and the listed approval modes. Plan is always included.
- */
+/** Modes the admin lets users pick, in order; Plan is always included. */
 function adminModes(policy: AdminPolicy): AgentMode[] {
-  const listed: readonly AgentMode[] =
-    policy.agent.modes ??
-    (policy.tools.approvalModes ? ['manual', ...policy.tools.approvalModes] : AGENT_MODES);
-  return AGENT_MODES.filter((m) => m === 'plan' || listed.includes(m));
+  return AGENT_MODES.filter((m) => m === 'plan' || policy.modes.allowed.includes(m));
 }
 
 function sessionPolicy(user: UserConfig, persistence: boolean, maxRetentionDays: number) {
@@ -211,10 +218,11 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   }
 
   const policy = admin.policy;
-  if (admin.source.schemaVersion === 1) {
+  const version = admin.source.schemaVersion;
+  if (version !== undefined && version < ADMIN_SCHEMA_VERSION) {
     notes.push({
-      kind: 'admin_v1_converted',
-      detail: 'schemaVersion 1 정책을 v2로 변환했습니다(모든 모델 최대 모드: Plan)',
+      kind: 'admin_converted',
+      detail: `schemaVersion ${version} 정책을 v${ADMIN_SCHEMA_VERSION}로 읽었습니다(같은 의미로 변환, \`blackbear policy check <파일>\`로 새 형식 확인)`,
     });
   }
   const deniedHosts = sortedUnique(policy.network.model.deny.map((h) => h.toLowerCase()));
@@ -277,7 +285,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       }
     }
     profiles[id] = {
-      maxMode: stricterMode(input.maxMode, input.maxApprovalMode),
+      maxMode: input.maxMode,
       tools: sortedUnique(requested.filter((t) => tools.includes(t))),
       maxIterations: Math.min(input.maxIterations ?? maxIterations, maxIterations),
     };
@@ -319,32 +327,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       notes,
     ),
     files: filePolicy(policy.files.deny, user.config.restrictions.deniedFiles, notes),
-    approval: {
-      read: approvalRule(
-        'read',
-        policy.tools.approval.read,
-        user.config.restrictions.approval.read,
-        notes,
-      ),
-      write: approvalRule(
-        'write',
-        policy.tools.approval.write,
-        user.config.restrictions.approval.write,
-        notes,
-      ),
-      commit: approvalRule(
-        'commit',
-        policy.tools.approval.commit,
-        user.config.restrictions.approval.commit,
-        notes,
-      ),
-      execute: approvalRule(
-        'execute',
-        policy.tools.approval.execute,
-        user.config.restrictions.approval.execute,
-        notes,
-      ),
-    },
+    approval: approvalRules(policy, user.config, notes),
     modes: adminModes(policy),
     agent: { maxIterations },
     session: sessionPolicy(

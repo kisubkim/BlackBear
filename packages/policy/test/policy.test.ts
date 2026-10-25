@@ -24,7 +24,7 @@ import type { ModelProfile, ToolPermissionSubject } from '@blackbear/policy';
 import { policyFrom } from './helpers.js';
 
 const ADMIN = {
-  schemaVersion: 2,
+  schemaVersion: 3,
   network: {
     model: {
       allow: [{ url: 'http://10.0.0.5:8000/v1' }, { url: 'http://10.0.0.6:8000/v1' }],
@@ -181,9 +181,9 @@ describe('modes (ADR 0007)', () => {
     expect(legacyMode('auto')).toBe('auto');
   });
 
-  it('reads older model profiles: the stricter of maxMode and maxApprovalMode', () => {
+  it('reads v2 model profiles: the stricter of the role and maxApprovalMode', () => {
     const p = policyFrom({
-      ...ADMIN,
+      schemaVersion: 2,
       modelProfiles: {
         a: { maxMode: 'ask' },
         c: { maxMode: 'code' },
@@ -306,6 +306,8 @@ describe('schemas', () => {
       { schemaVersion: 2, tools: { untrusted: 'enabled' } },
       { schemaVersion: 2, execution: { shell: 'yes' } },
       { schemaVersion: 2, execution: { isolation: ['host'] } },
+      { schemaVersion: 3, tools: { shell: 'enabled' } },
+      { schemaVersion: 3, execution: { shell: 'yes' } },
     ]) {
       expect(parseAdminPolicy(raw).success).toBe(false);
     }
@@ -320,7 +322,13 @@ describe('schemas', () => {
     expect(
       parseAdminPolicy({ schemaVersion: 2, tools: { approval: { network: 'allow' } } }).success,
     ).toBe(false);
-    expect(parseAdminPolicy({ schemaVersion: 3 }).success).toBe(false);
+    // v3 keeps mode settings in one place: the v2 locations are unknown keys.
+    expect(parseAdminPolicy({ schemaVersion: 3, tools: { approval: {} } }).success).toBe(false);
+    expect(parseAdminPolicy({ schemaVersion: 3, agent: { modes: ['auto'] } }).success).toBe(false);
+    expect(
+      parseAdminPolicy({ schemaVersion: 3, modelProfiles: { m: { maxMode: 'code' } } }).success,
+    ).toBe(false);
+    expect(parseAdminPolicy({ schemaVersion: 4 }).success).toBe(false);
     expect(parseAdminPolicy({}).success).toBe(false);
     expect(UserConfigSchema.safeParse({ provider: { apiKey: 'sk-123' } }).success).toBe(false);
   });
@@ -354,7 +362,7 @@ describe('loaders', () => {
       status: 'loaded',
       path: system,
       override: false,
-      schemaVersion: 2,
+      schemaVersion: 3,
     });
     expect(load.overrideIgnored).toBe(true);
   });
@@ -406,7 +414,7 @@ describe('examples', () => {
     const root = new URL('../../../examples/', import.meta.url);
     const admin = JSON.parse(readFileSync(new URL('admin-policy.example.json', root), 'utf8'));
     const user = JSON.parse(readFileSync(new URL('config.example.json', root), 'utf8'));
-    expect(parseAdminPolicy(admin)).toMatchObject({ success: true, sourceVersion: 2 });
+    expect(parseAdminPolicy(admin)).toMatchObject({ success: true, sourceVersion: 3 });
     expect(UserConfigSchema.safeParse(user).success).toBe(true);
   });
 });

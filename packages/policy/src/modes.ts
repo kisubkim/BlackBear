@@ -94,9 +94,9 @@ export function effectiveMode(
 /** Mode names of earlier versions (ADR 0005, 0006). */
 const LEGACY_READ_ONLY = ['ask', 'plan', 'architect'];
 const LEGACY_WORKING = ['code', 'debug'];
-export const LEGACY_APPROVAL_MODES = ['manual', 'auto-edit', 'auto'] as const;
 
 /**
+ * User configuration files only (admin files are converted in policy-file.ts).
  * Maps an earlier agent mode (and approval mode, when known) to a mode:
  * the read-only roles become Plan, Code/Debug take the approval mode. Other
  * values pass through for the schema to judge.

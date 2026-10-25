@@ -3,13 +3,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useCursor, useStdout } from 'ink';
-import {
-  APPROVAL_DENY_TEXT,
-  MODE_DESCRIPTION,
-  MODE_LABEL,
-  TOOL_REASON_TEXT,
-} from '@blackbear/policy';
+import { APPROVAL_DENY_TEXT, MODE_LABEL, TOOL_REASON_TEXT } from '@blackbear/policy';
 import type { Agent, ContextUsage, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
+import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage } from '@blackbear/providers';
 import { AlertCenter } from './alerts.js';
 import type { FooterLine } from './footer.js';
@@ -83,6 +79,8 @@ export interface AppProps {
   servers?: ServerPort | null;
   /** Command execution settings (`/sandbox`). */
   sandbox?: SandboxPort | null;
+  /** Saves the start mode (`/mode default`). */
+  saveMode?: ((mode: AgentMode) => void) | null;
   /** Conversation restored with --resume/--continue, shown at start. */
   initialMessages?: readonly ChatMessage[];
   commands?: CommandRegistry<AppContext>;
@@ -948,6 +946,7 @@ export function App(props: AppProps) {
       models,
       servers: props.servers ?? null,
       sandbox: props.sandbox ?? null,
+      saveMode: props.saveMode ?? null,
       modelChoices,
       reloadModels,
       statusLines: props.statusLines,
@@ -971,6 +970,7 @@ export function App(props: AppProps) {
       models,
       props.servers,
       props.sandbox,
+      props.saveMode,
       modelChoices,
       reloadModels,
       props.statusLines,
@@ -1059,7 +1059,7 @@ export function App(props: AppProps) {
     }
     const next = modes[(modes.indexOf(agent.mode) + 1) % modes.length] ?? 'plan';
     const now = agent.setMode(next);
-    push('info', `모드: ${MODE_LABEL[now]} - ${MODE_DESCRIPTION[now]}`);
+    push('info', `모드: ${MODE_LABEL[now]} - ${agent.describeMode(now)}`);
     refresh();
   }, [agent, push, refresh]);
 

@@ -6,6 +6,15 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-26 · 관리자 정책 v3와 모드 설정 정리 (ADR 0007 §2·§3·§5)
+
+- 사람의 지시: 모드와 승인이 합쳐졌으니 정책과 설정 읽기를 정리·최적화해서 쉽게 설정할 수 있게.
+- 결정(AI 제안, ADR 기록): 관리자 정책 schemaVersion 3 - 모드 설정을 `modes { allowed, approval }` 한 곳에, 의미 없는 `tools.shell`·`tools.untrusted` 제거. 예전 파일(v1·v2) 변환은 `policy-file.ts`로 분리하고 **예전 의미 그대로** 옮김(어제 v2에 넣었던 새 기본값·`agent.modes` 임시 키는 배포 전이라 제거).
+- 쉬운 설정: 모드별 실제 동작(자동·승인·금지)을 한 함수(`describeMode`)로 계산해 `policy show`·`policy check`·`/mode` 목록·Shift+Tab에 표시. `blackbear policy check <파일> [--json]`(검사, 예전 파일을 v3로 변환), `/mode default <모드>`(시작 모드 저장).
+- 함께 고친 것: 명령 목록과 `/mode` 인자에서 이름을 끝까지 친 항목을 먼저 고름(`/mode`가 `/model`을, `auto`가 `auto-edit`을 고르던 문제).
+- 환경 변경: 이 PC의 개발용 관리자 정책을 v3로 바꿈. 예시 정책도 v3.
+- 의존성 변경: 없음.
+
 ## 2026-10-25 · 모드 통합 (ADR 0007)
 
 - 사람의 피드백: 직접 써 보니 Architect·Code 등 역할 모드와 진행 방식을 오가는 것이 어렵다. Plan · 자동 · 편집 자동 · 수동 네 개로 합치고 명령은 `/mode`로.

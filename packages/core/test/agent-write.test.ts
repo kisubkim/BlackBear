@@ -35,10 +35,13 @@ interface AdminOptions {
 
 function admin(o: AdminOptions = {}) {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     modelProfiles: { 'mock-echo': { maxMode: o.maxMode ?? 'auto' } },
-    tools: { allowed: TOOLS, approval: { read: 'allow', write: o.write ?? 'ask' } },
-    ...(o.modes ? { agent: { modes: o.modes } } : {}),
+    tools: { allowed: TOOLS },
+    modes: {
+      approval: { read: 'allow', write: o.write ?? 'ask' },
+      ...(o.modes ? { allowed: o.modes } : {}),
+    },
   };
 }
 
@@ -488,12 +491,10 @@ describe('git_commit approvals (Phase 4b)', () => {
     ],
   };
   const commitAdmin = (commitRule: 'allow' | 'ask') => ({
-    schemaVersion: 2,
+    schemaVersion: 3,
     modelProfiles: { 'mock-echo': { maxMode: 'auto' } },
-    tools: {
-      allowed: [...TOOLS, 'git_commit'],
-      approval: { read: 'allow', write: 'allow', commit: commitRule },
-    },
+    tools: { allowed: [...TOOLS, 'git_commit'] },
+    modes: { approval: { read: 'allow', write: 'allow', commit: commitRule } },
   });
   function run(commitRule: 'allow' | 'ask', mode: AgentMode) {
     const { port, asked } = answering({ approved: false });
@@ -601,12 +602,10 @@ describe('run_command (ADR 0006)', () => {
       tools: new ToolRegistry(builtinTools()),
       exec: options.exec,
       policy: policyFrom({
-        schemaVersion: 2,
+        schemaVersion: 3,
         modelProfiles: { 'mock-echo': { maxMode: 'auto' } },
-        tools: {
-          allowed: ['read_file', 'run_command'],
-          approval: { execute: options.execute ?? 'ask' },
-        },
+        tools: { allowed: ['read_file', 'run_command'] },
+        modes: { approval: { execute: options.execute ?? 'ask' } },
         execution: { shell: 'enabled', isolation: ['wsl', 'linux', 'none'] },
       }),
       approvals: port,
