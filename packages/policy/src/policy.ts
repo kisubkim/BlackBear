@@ -3,14 +3,12 @@
 
 import { stricterRule } from './approval.js';
 import type { ApprovalRule, ApprovalRules } from './approval.js';
-import { APPROVAL_MODES } from './approval-mode.js';
-import type { ApprovalMode } from './approval-mode.js';
 import { BUILTIN_SENSITIVE_PATTERNS, filePatternIssue } from './files.js';
 import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
 import { EXECUTION_DISABLED, resolveExecution } from './execution.js';
 import type { ExecutionPolicy } from './execution.js';
-import { AGENT_MODES, IMPLEMENTED_MODES, modeRank } from './modes.js';
+import { AGENT_MODES, modeRank } from './modes.js';
 import type { AgentMode } from './modes.js';
 import { DEFAULT_MAX_ITERATIONS, DEFAULT_RETENTION_DAYS, HARD_MAX_ITERATIONS } from './schema.js';
 import type { AdminPolicy, UserConfig } from './schema.js';
@@ -26,7 +24,8 @@ import type { AdminPolicy, UserConfig } from './schema.js';
  *                       the built-in baseline (fail closed).
  * 3. Model profile    - per-model ceiling inside the admin policy (mode, tools,
  *                       iterations). A model without a profile is not usable.
- * 4. Agent mode       - limits tool categories (see modes.ts).
+ * 4. Mode             - limits tool categories and what proceeds without a
+ *                       question (see modes.ts).
  * 5. User config      - may only narrow: allowlist entries must lie inside an
  *                       admin entry, tools can only be disabled, limits can only
  *                       be lowered. Anything broader is dropped with a note.
@@ -62,12 +61,11 @@ export interface PolicyNote {
 }
 
 export interface ModelProfile {
+  /** Most permissive mode this model may run in. */
   maxMode: AgentMode;
   /** Tools this model may use; always a subset of `tools.allowed`. */
   tools: readonly string[];
   maxIterations: number;
-  /** Most permissive approval mode this model may run in. */
-  maxApprovalMode: ApprovalMode;
 }
 
 export interface EffectivePolicy {
@@ -87,8 +85,8 @@ export interface EffectivePolicy {
   files: { deny: readonly string[]; builtinCount: number };
   /** Approval rule per tool category (see approval.ts). */
   approval: ApprovalRules;
-  /** Approval modes the admin lets users pick; always contains "manual". */
-  approvalModes: readonly ApprovalMode[];
+  /** Modes the admin lets users pick; always contains "plan". */
+  modes: readonly AgentMode[];
   agent: { maxIterations: number };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
   notes: readonly PolicyNote[];
@@ -153,6 +151,23 @@ function approvalRule(
   return combined;
 }
 
+/** The stricter of a mode and an older approval-mode ceiling. */
+function stricterMode(mode: AgentMode, legacyCeiling: AgentMode | undefined): AgentMode {
+  if (legacyCeiling === undefined) return mode;
+  return modeRank(legacyCeiling) < modeRank(mode) ? legacyCeiling : mode;
+}
+
+/**
+ * Modes the admin lets users pick: `agent.modes`, or for older files Plan,
+ * manual and the listed approval modes. Plan is always included.
+ */
+function adminModes(policy: AdminPolicy): AgentMode[] {
+  const listed: readonly AgentMode[] =
+    policy.agent.modes ??
+    (policy.tools.approvalModes ? ['manual', ...policy.tools.approvalModes] : AGENT_MODES);
+  return AGENT_MODES.filter((m) => m === 'plan' || listed.includes(m));
+}
+
 function sessionPolicy(user: UserConfig, persistence: boolean, maxRetentionDays: number) {
   return {
     persistence: persistence && user.session.enabled,
@@ -188,7 +203,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       execution: EXECUTION_DISABLED,
       files: filePolicy([], user.config.restrictions.deniedFiles, notes),
       approval: { read: 'deny', write: 'deny', commit: 'deny', execute: 'deny' },
-      approvalModes: ['manual'],
+      modes: ['plan'],
       agent: { maxIterations: Math.min(user.config.agent.maxIterations, DEFAULT_MAX_ITERATIONS) },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       notes,
@@ -199,7 +214,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   if (admin.source.schemaVersion === 1) {
     notes.push({
       kind: 'admin_v1_converted',
-      detail: 'schemaVersion 1 정책을 v2로 변환했습니다(모든 모델 최대 모드: ask)',
+      detail: 'schemaVersion 1 정책을 v2로 변환했습니다(모든 모델 최대 모드: Plan)',
     });
   }
   const deniedHosts = sortedUnique(policy.network.model.deny.map((h) => h.toLowerCase()));
@@ -262,10 +277,9 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       }
     }
     profiles[id] = {
-      maxMode: input.maxMode,
+      maxMode: stricterMode(input.maxMode, input.maxApprovalMode),
       tools: sortedUnique(requested.filter((t) => tools.includes(t))),
       maxIterations: Math.min(input.maxIterations ?? maxIterations, maxIterations),
-      maxApprovalMode: input.maxApprovalMode ?? 'auto',
     };
   }
   const explicit = Object.keys(profiles).filter((k) => k !== '*');
@@ -331,9 +345,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
         notes,
       ),
     },
-    approvalModes: APPROVAL_MODES.filter(
-      (m) => m === 'manual' || policy.tools.approvalModes.includes(m),
-    ),
+    modes: adminModes(policy),
     agent: { maxIterations },
     session: sessionPolicy(
       user.config,
@@ -353,29 +365,7 @@ export function isModelAllowed(model: string, policy: EffectivePolicy): boolean 
   return modelProfileFor(model, policy) !== null;
 }
 
-/** Profile used when no model profile applies (e.g. the offline mock provider): no tools, Ask only. */
+/** Profile used when no model profile applies (e.g. the offline mock provider): no tools, Plan only. */
 export function fallbackProfile(policy: EffectivePolicy): ModelProfile {
-  return {
-    maxMode: 'ask',
-    tools: [],
-    maxIterations: policy.agent.maxIterations,
-    maxApprovalMode: 'manual',
-  };
-}
-
-/**
- * Modes a model can use right now: up to the profile's `maxMode`, and only
- * modes implemented in this build.
- */
-export function availableModes(profile: ModelProfile): AgentMode[] {
-  return AGENT_MODES.filter(
-    (m) => modeRank(m) <= modeRank(profile.maxMode) && IMPLEMENTED_MODES.includes(m),
-  );
-}
-
-/** The requested mode if available, otherwise the most capable available one below it. */
-export function effectiveMode(requested: AgentMode, profile: ModelProfile): AgentMode {
-  const available = availableModes(profile);
-  const allowed = available.filter((m) => modeRank(m) <= modeRank(requested));
-  return allowed.at(-1) ?? 'ask';
+  return { maxMode: 'plan', tools: [], maxIterations: policy.agent.maxIterations };
 }

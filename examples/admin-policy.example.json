@@ -19,7 +19,7 @@
   },
   "modelProfiles": {
     "Qwen/Qwen2.5-Coder-32B-Instruct": {
-      "maxMode": "code",
+      "maxMode": "auto-edit",
       "tools": [
         "current_time",
         "read_file",
@@ -33,8 +33,7 @@
         "create_file",
         "git_commit"
       ],
-      "maxIterations": 8,
-      "maxApprovalMode": "auto-edit"
+      "maxIterations": 8
     }
   },
   "tools": {
@@ -58,8 +57,7 @@
       "write": "allow",
       "commit": "ask",
       "execute": "ask"
-    },
-    "approvalModes": ["manual", "auto-edit"]
+    }
   },
   "files": {
     "deny": ["**/*.sqlite"]
@@ -69,7 +67,8 @@
     "maxRetentionDays": 30
   },
   "agent": {
-    "maxIterations": 8
+    "maxIterations": 8,
+    "modes": ["plan", "manual", "auto-edit"]
   },
   "execution": {
     "shell": "disabled",

@@ -7,15 +7,16 @@ import {
   BUILTIN_SENSITIVE_PATTERNS,
   NON_INTERACTIVE_APPROVALS,
   SensitivePathMatcher,
-  effectiveApprovalMode,
-  selectableApprovalModes,
+  effectiveMode,
+  isDocumentPath,
+  selectableModes,
 } from '@blackbear/policy';
-import type { ApprovalMode, ApprovalPort, ApprovalRule } from '@blackbear/policy';
+import type { AgentMode, ApprovalPort, ApprovalRule } from '@blackbear/policy';
 import { policyFrom } from './helpers.js';
 
 const ADMIN = {
   schemaVersion: 2,
-  modelProfiles: { '*': { maxMode: 'ask' } },
+  modelProfiles: { '*': { maxMode: 'plan' } },
   tools: { allowed: ['read_file'] },
 };
 
@@ -151,44 +152,65 @@ describe('approval engine', () => {
   });
 });
 
-describe('write approval and approval modes (ADR 0005 §8)', () => {
-  it('defaults to asking for writes and to the manual mode only', () => {
+describe('write approval and modes (ADR 0007)', () => {
+  it('lets the mode decide by default and offers every mode', () => {
     const p = policyFrom(ADMIN);
-    expect(p.approval.write).toBe('ask');
-    expect(p.approvalModes).toEqual(['manual']);
-    // Without an admin policy nothing may be written at all.
+    expect(p.approval).toEqual({
+      read: 'allow',
+      write: 'allow',
+      commit: 'allow',
+      execute: 'allow',
+    });
+    expect(p.modes).toEqual(['plan', 'manual', 'auto-edit', 'auto']);
+    // Without an admin policy nothing may be written at all, and only Plan is offered.
     expect(policyFrom(null).approval.write).toBe('deny');
-    expect(policyFrom(null).approvalModes).toEqual(['manual']);
+    expect(policyFrom(null).modes).toEqual(['plan']);
   });
 
-  it('keeps manual available and drops nothing the admin listed', () => {
-    const p = policyFrom({ ...ADMIN, tools: { ...ADMIN.tools, approvalModes: ['auto'] } });
-    expect(p.approvalModes).toEqual(['manual', 'auto']);
+  it('keeps Plan available and drops nothing the admin listed', () => {
+    const p = policyFrom({ ...ADMIN, agent: { modes: ['auto'] } });
+    expect(p.modes).toEqual(['plan', 'auto']);
+  });
+
+  it('reads the approval modes of older files as manual plus the listed ones', () => {
+    const p = policyFrom({ ...ADMIN, tools: { ...ADMIN.tools, approvalModes: ['auto-edit'] } });
+    expect(p.modes).toEqual(['plan', 'manual', 'auto-edit']);
   });
 
   it('lets the user tighten but not loosen the write rule', () => {
-    const open = { ...ADMIN, tools: { ...ADMIN.tools, approval: { write: 'allow' } } };
-    expect(policyFrom(open, { restrictions: { approval: { write: 'ask' } } }).approval.write).toBe(
+    expect(policyFrom(ADMIN, { restrictions: { approval: { write: 'ask' } } }).approval.write).toBe(
       'ask',
     );
-    const loosened = policyFrom(ADMIN, { restrictions: { approval: { write: 'allow' } } });
+    const asking = { ...ADMIN, tools: { ...ADMIN.tools, approval: { write: 'ask' } } };
+    const loosened = policyFrom(asking, { restrictions: { approval: { write: 'allow' } } });
     expect(loosened.approval.write).toBe('ask');
     expect(loosened.notes.some((n) => n.detail.startsWith('approval.write'))).toBe(true);
   });
 
   it('selects modes within the admin list and the model ceiling', () => {
-    expect(selectableApprovalModes(['manual', 'auto-edit', 'auto'], 'auto')).toEqual([
-      'manual',
-      'auto-edit',
-      'auto',
-    ]);
-    expect(selectableApprovalModes(['manual', 'auto-edit', 'auto'], 'manual')).toEqual(['manual']);
-    expect(selectableApprovalModes(['manual', 'auto'], 'auto')).toEqual(['manual', 'auto']);
-    expect(effectiveApprovalMode('auto', ['manual', 'auto-edit'], 'auto')).toBe('auto-edit');
-    expect(effectiveApprovalMode('auto-edit', ['manual', 'auto'], 'auto')).toBe('manual');
+    const all = ['plan', 'manual', 'auto-edit', 'auto'] as const;
+    expect(selectableModes(all, 'auto')).toEqual(all);
+    expect(selectableModes(all, 'manual')).toEqual(['plan', 'manual']);
+    expect(selectableModes(['manual', 'auto'], 'auto')).toEqual(['plan', 'manual', 'auto']);
+    expect(selectableModes(['auto'], 'plan')).toEqual(['plan']);
+    expect(effectiveMode('auto', ['manual', 'auto-edit'], 'auto')).toBe('auto-edit');
+    expect(effectiveMode('auto-edit', ['manual', 'auto'], 'auto')).toBe('manual');
+    expect(effectiveMode('auto', all, 'plan')).toBe('plan');
   });
 
-  it.each<[ApprovalRule, ApprovalMode, ApprovalRule]>([
+  it('lets Plan write documents only (by extension)', () => {
+    expect(isDocumentPath('docs/PLAN.md')).toBe(true);
+    expect(isDocumentPath('notes\\todo.TXT')).toBe(true);
+    expect(isDocumentPath('README.rst')).toBe(true);
+    expect(isDocumentPath('src/index.ts')).toBe(false);
+    expect(isDocumentPath('package.json')).toBe(false);
+    expect(isDocumentPath('docs/page.mdx')).toBe(false);
+    expect(isDocumentPath('.md')).toBe(false);
+    expect(isDocumentPath('Makefile')).toBe(false);
+  });
+
+  it.each<[ApprovalRule, AgentMode, ApprovalRule]>([
+    ['allow', 'plan', 'ask'],
     ['allow', 'manual', 'ask'],
     ['allow', 'auto-edit', 'allow'],
     ['allow', 'auto', 'allow'],
@@ -200,8 +222,9 @@ describe('write approval and approval modes (ADR 0005 §8)', () => {
     ).toBe(expected);
   });
 
-  it('runs commands without asking only in auto mode with the admin rule "allow" (ADR 0006 C)', () => {
+  it('runs commands without asking only in auto mode with the admin rule "allow"', () => {
     const open = new ApprovalEngine({ execute: 'allow' }, NON_INTERACTIVE_APPROVALS);
+    expect(open.decide('execute', 'plan')).toBe('ask');
     expect(open.decide('execute', 'manual')).toBe('ask');
     expect(open.decide('execute', 'auto-edit')).toBe('ask');
     expect(open.decide('execute', 'auto')).toBe('allow');

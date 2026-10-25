@@ -4,8 +4,8 @@
 import {
   ISOLATION_LABEL,
   ISOLATION_LEVEL,
-  APPROVAL_MODE_LABEL,
-  IMPLEMENTED_MODES,
+  AGENT_MODES,
+  MODE_DESCRIPTION,
   MODE_LABEL,
   TOOL_REASON_TEXT,
   formatEndpoint,
@@ -23,17 +23,17 @@ const APPROVAL_RULE_TEXT = {
   deny: '실행하지 않음',
 } as const;
 
-/** For writes, "allow" only lets an automatic approval mode skip the question. */
+/** For writes, "allow" only lets an automatic mode skip the question. */
 const WRITE_RULE_TEXT = {
-  allow: '진행 방식이 편집 자동·자동이면 바로 적용, 수동이면 승인',
-  ask: '매번 사용자 승인 (진행 방식과 관계없이)',
+  allow: '모드가 편집 자동·자동이면 바로 적용, Plan(문서만)·수동이면 승인',
+  ask: '매번 사용자 승인 (모드와 관계없이)',
   deny: '쓰지 않음',
 } as const;
 
-/** For commits, "allow" only lets the "auto" approval mode skip the question. */
+/** For commits, "allow" only lets the "auto" mode skip the question. */
 const COMMIT_RULE_TEXT = {
-  allow: '진행 방식이 자동이면 바로 커밋, 그 밖에는 승인',
-  ask: '매번 사용자 승인 (진행 방식과 관계없이)',
+  allow: '모드가 자동이면 바로 커밋, 그 밖에는 승인',
+  ask: '매번 사용자 승인 (모드와 관계없이)',
   deny: '커밋하지 않음',
 } as const;
 
@@ -56,7 +56,7 @@ export function executionLines(policy: EffectivePolicy): string[] {
     `  고를 수 있는 위치: ${e.isolations.map((i) => ISOLATION_LABEL[i]).join(', ') || '(없음)'}`,
     `  쓰기 허용: ${e.sandbox.writable.join(', ') || '(없음)'} · .git 쓰기 ${e.sandbox.gitWritable ? '허용' : '읽기 전용'} · 홈 폴더 ${e.sandbox.showHome ? '보임' : '숨김'}`,
     `  네트워크: ${net}`,
-    `  승인: ${APPROVAL_RULE_TEXT[policy.approval.execute ?? 'ask']} (allow면 진행 방식 자동에서 승인 없이 실행)`,
+    `  승인: ${APPROVAL_RULE_TEXT[policy.approval.execute ?? 'ask']} (allow면 자동 모드에서 승인 없이 실행)`,
   ];
 }
 
@@ -84,19 +84,14 @@ export function configShow(runtime: Runtime, json: boolean): number {
 
 function profileLine(id: string, p: ModelProfile): string {
   const name = id === '*' ? '* (그 밖의 모든 모델)' : id;
-  return `  - ${name}: 최대 모드 ${p.maxMode}, 도구 [${p.tools.join(', ') || '없음'}], 최대 반복 ${p.maxIterations}, 진행 방식 상한 ${APPROVAL_MODE_LABEL[p.maxApprovalMode]}`;
+  return `  - ${name}: 최대 모드 ${MODE_LABEL[p.maxMode]}, 도구 [${p.tools.join(', ') || '없음'}], 최대 반복 ${p.maxIterations}`;
 }
 
 /** Scope that only exercises locks and the admin allowlist (no profile or mode limits). */
 function adminOnlyScope(policy: EffectivePolicy) {
   return {
-    profile: {
-      maxMode: 'code' as const,
-      tools: policy.tools.allowed,
-      maxIterations: 1,
-      maxApprovalMode: 'auto' as const,
-    },
-    mode: 'code' as const,
+    profile: { maxMode: 'auto' as const, tools: policy.tools.allowed, maxIterations: 1 },
+    mode: 'auto' as const,
   };
 }
 
@@ -130,7 +125,7 @@ export function policyShow(runtime: Runtime, json: boolean): number {
   const src = policy.sources;
   const profiles = Object.entries(policy.models.profiles);
   const lines = [
-    '우선순위: 내장 잠금 > 관리자 정책 > 모델 프로필 > 에이전트 모드 > 사용자 설정(축소만 가능) > 기본 거부',
+    '우선순위: 내장 잠금 > 관리자 정책 > 모델 프로필 > 모드 > 사용자 설정(축소만 가능) > 기본 거부',
     '',
     `관리자 정책: ${src.admin.path} (${STATUS_TEXT[src.admin.status]}${src.admin.schemaVersion ? `, schemaVersion ${src.admin.schemaVersion}` : ''}${src.admin.override ? ', 개발용 BLACKBEAR_ADMIN_POLICY 경로' : ''})`,
     ...admin.issues.map((i) => `  ! ${i.path}: ${i.message}`),
@@ -149,8 +144,11 @@ export function policyShow(runtime: Runtime, json: boolean): number {
       ? ['  (없음 - 모든 모델 사용 불가)']
       : profiles.map(([id, p]) => profileLine(id, p))),
     '',
-    '[에이전트 모드]',
-    `  이 빌드에서 사용 가능: ${IMPLEMENTED_MODES.map((m) => MODE_LABEL[m]).join(', ')}`,
+    '[모드 - 관리자가 허용한 것 (Plan은 항상), 모델 프로필 상한에 따라 더 좁아짐]',
+    ...AGENT_MODES.map(
+      (m) =>
+        `  ${policy.modes.includes(m) ? '허용' : '거부'}  ${MODE_LABEL[m]} - ${MODE_DESCRIPTION[m]}`,
+    ),
     '',
     '[도구 - 관리자 허용 목록 기준, 실제 사용은 모델 프로필·모드에 따라 더 좁아짐]',
     ...tools.map(
@@ -162,7 +160,6 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     `  읽기 도구: ${APPROVAL_RULE_TEXT[policy.approval.read ?? 'ask']}`,
     `  파일 쓰기: ${WRITE_RULE_TEXT[policy.approval.write ?? 'ask']}`,
     `  Git 커밋: ${COMMIT_RULE_TEXT[policy.approval.commit ?? 'ask']}`,
-    `  고를 수 있는 진행 방식: ${policy.approvalModes.map((m) => APPROVAL_MODE_LABEL[m]).join(', ')}`,
     '  ※ 비대화형 실행(ask 명령)에서는 승인이 필요한 호출을 거부합니다.',
     '',
     `[민감 파일 - 도구가 읽기·목록·검색·쓰기에서 제외 (애플리케이션 수준 L1)]`,

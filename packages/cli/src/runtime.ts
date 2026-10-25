@@ -55,7 +55,7 @@ function applyOverrides(config: UserConfig, options: GlobalOptions): UserConfig 
   const logging = { ...config.logging };
   if (options.logLevel !== undefined) logging.level = options.logLevel;
   const agent = { ...config.agent };
-  if (options.approval !== undefined) agent.approvalMode = options.approval;
+  if (options.mode !== undefined) agent.mode = options.mode;
   return { ...config, provider, logging, agent };
 }
 

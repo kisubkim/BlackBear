@@ -3,10 +3,9 @@
 
 import { z } from 'zod';
 import { LOG_LEVELS } from '@blackbear/telemetry';
-import { AGENT_MODES, legacyMode } from './modes.js';
+import { AGENT_MODES, LEGACY_APPROVAL_MODES, legacyMode } from './modes.js';
 import { ISOLATIONS } from './execution.js';
 import { APPROVAL_RULES } from './approval.js';
-import { APPROVAL_MODES } from './approval-mode.js';
 
 /** OpenAI-compatible servers with known setup (`provider.server`). */
 export const LLM_SERVERS = ['vllm', 'ollama', 'llama.cpp', 'openai-compatible'] as const;
@@ -78,13 +77,13 @@ export type AdminPolicyV1 = z.infer<typeof AdminPolicyV1Schema>;
 
 const modelProfile = z
   .object({
-    /** Most capable mode this model may run in ("debug" from older files means "code"). */
-    maxMode: z.preprocess(legacyMode, z.enum(AGENT_MODES).default('ask')),
+    /** Most permissive mode this model may run in; older names (ask, code...) are mapped (ADR 0007). */
+    maxMode: z.preprocess((v) => legacyMode(v), z.enum(AGENT_MODES).default('auto')),
     /** Subset of `tools.allowed`; omitted = all tools the policy allows. */
     tools: z.array(z.string().min(1)).optional(),
     maxIterations: iterations.optional(),
-    /** Most permissive approval mode for this model; omitted = only the admin list limits it. */
-    maxApprovalMode: z.enum(APPROVAL_MODES).optional(),
+    /** Older files: approval-mode ceiling, folded into `maxMode` (the stricter wins). */
+    maxApprovalMode: z.enum(LEGACY_APPROVAL_MODES).optional(),
   })
   .strict();
 
@@ -146,23 +145,24 @@ export const AdminPolicyV2Schema = z
         shell: z.literal('disabled').default('disabled'),
         untrusted: z.literal('disabled').default('disabled'),
         /**
-         * Approval ceiling per tool category. Only categories that have tools
-         * in this build are listed; execute arrives with its tools (Phase 5).
-         * "allow" lets the user's approval mode skip the question; "ask" always asks.
+         * Approval ceiling per tool category. "allow" lets the mode decide
+         * (auto-edit skips the question for writes, auto for everything);
+         * "ask" always asks; "deny" refuses. Tools still have to be listed in
+         * `allowed`, and commands need `execution.shell` (ADR 0007).
          */
         approval: z
           .object({
             read: z.enum(APPROVAL_RULES).default('allow'),
-            write: z.enum(APPROVAL_RULES).default('ask'),
-            /** git_commit; "allow" lets only the "auto" approval mode skip the question. */
-            commit: z.enum(APPROVAL_RULES).default('ask'),
-            /** run_command; "allow" lets only the "auto" approval mode skip the question. */
-            execute: z.enum(APPROVAL_RULES).default('ask'),
+            write: z.enum(APPROVAL_RULES).default('allow'),
+            /** git_commit; "allow" lets only the "auto" mode skip the question. */
+            commit: z.enum(APPROVAL_RULES).default('allow'),
+            /** run_command; "allow" lets only the "auto" mode skip the question. */
+            execute: z.enum(APPROVAL_RULES).default('allow'),
           })
           .strict()
           .default({}),
-        /** Approval modes users may pick (ADR 0005 §8); "manual" is always available. */
-        approvalModes: z.array(z.enum(APPROVAL_MODES)).default(['manual']),
+        /** Older files: approval modes users may pick; replaced by `agent.modes`. */
+        approvalModes: z.array(z.enum(LEGACY_APPROVAL_MODES)).optional(),
       })
       .strict()
       .default({}),
@@ -203,7 +203,11 @@ export const AdminPolicyV2Schema = z
       .strict()
       .default({}),
     agent: z
-      .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
+      .object({
+        maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
+        /** Modes users may pick (ADR 0007); Plan is always available. Omitted = all. */
+        modes: z.array(z.enum(AGENT_MODES)).optional(),
+      })
       .strict()
       .default({}),
   })
@@ -213,12 +217,12 @@ export const AdminPolicyV2Schema = z
 export type AdminPolicy = z.infer<typeof AdminPolicyV2Schema>;
 
 /**
- * v1 → v2. Every model gets the most restrictive mode ("ask"); everything
+ * v1 → v2. Every model gets the most restrictive mode (Plan); everything
  * else maps one to one. The result never allows anything v1 did not.
  */
 export function convertV1(v1: AdminPolicyV1): AdminPolicy {
   const profiles: Record<string, ModelProfileInput> = {};
-  for (const id of v1.models.allowed ?? ['*']) profiles[id] = { maxMode: 'ask' };
+  for (const id of v1.models.allowed ?? ['*']) profiles[id] = { maxMode: 'plan' };
   return AdminPolicyV2Schema.parse({
     schemaVersion: 2,
     network: {
@@ -229,7 +233,11 @@ export function convertV1(v1: AdminPolicyV1): AdminPolicy {
       },
     },
     modelProfiles: profiles,
-    tools: { allowed: v1.tools.allowed },
+    // v1 knew only reading; Plan's document writes stay off as well.
+    tools: {
+      allowed: v1.tools.allowed,
+      approval: { write: 'deny', commit: 'deny', execute: 'deny' },
+    },
     agent: { maxIterations: v1.agent.maxIterations },
   });
 }
@@ -254,6 +262,18 @@ export function parseAdminPolicy(raw: unknown): AdminPolicyParse {
 }
 
 const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+
+/**
+ * Older user files kept the role (`mode`) and `approvalMode` apart; they
+ * become one mode (ADR 0007). Code without an approval mode meant manual.
+ */
+function legacyAgentConfig(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const { approvalMode, ...rest } = value as Record<string, unknown>;
+  const mode = rest['mode'] ?? approvalMode;
+  if (mode !== undefined) rest['mode'] = legacyMode(mode, approvalMode ?? 'manual');
+  return rest;
+}
 
 /** User configuration (`~/.blackbear/config.json`). */
 /** Names of saved connections (`/server`): short, file- and command-friendly. */
@@ -311,18 +331,20 @@ export const UserConfigSchema = z
       })
       .strict()
       .default({}),
-    agent: z
-      .object({
-        mode: z.preprocess(legacyMode, z.enum(AGENT_MODES).default('ask')),
-        /** Approval mode a session starts in; lowered to what the policy allows. */
-        approvalMode: z.enum(APPROVAL_MODES).default('manual'),
-        maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
-        turnTimeoutMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
-        maxContextChars: z.number().int().min(1_000).default(120_000),
-        systemPrompt: z.string().max(20_000).optional(),
-      })
-      .strict()
-      .default({}),
+    agent: z.preprocess(
+      legacyAgentConfig,
+      z
+        .object({
+          /** Mode a session starts in; lowered to what the policy allows. */
+          mode: z.enum(AGENT_MODES).default('manual'),
+          maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
+          turnTimeoutMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
+          maxContextChars: z.number().int().min(1_000).default(120_000),
+          systemPrompt: z.string().max(20_000).optional(),
+        })
+        .strict()
+        .default({}),
+    ),
     session: z
       .object({
         enabled: z.boolean().default(true),

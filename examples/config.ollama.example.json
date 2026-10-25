@@ -10,7 +10,7 @@
     "contextTokens": 16384
   },
   "agent": {
-    "mode": "ask",
+    "mode": "manual",
     "maxIterations": 8,
     "turnTimeoutMs": 300000
   },

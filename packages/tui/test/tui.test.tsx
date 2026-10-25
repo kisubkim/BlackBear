@@ -23,7 +23,7 @@ import {
 } from '@blackbear/tui';
 import type { ActiveTurn, ModelPort, SandboxPort, ServerPort, SessionPort } from '@blackbear/tui';
 import type { ExecRunner } from '@blackbear/tools';
-import type { ApprovalMode } from '@blackbear/policy';
+import type { AgentMode } from '@blackbear/policy';
 import { policyFrom } from '../../policy/test/helpers.js';
 
 const ESC = '\x1b';
@@ -60,7 +60,7 @@ const SAVED: LoadedSession = {
     createdAt: new Date(0),
     updatedAt: new Date(0),
     model: 'mock-echo',
-    mode: 'ask',
+    mode: 'plan',
     messageCount: 2,
     cwdLabel: 'work',
     sameWorkspace: true,
@@ -81,7 +81,7 @@ function setup(
     askRead?: boolean;
     workspace?: string;
     /** Enable the write tools in this folder, with the given admin write rule and modes. */
-    writes?: { root: string; rule?: 'allow' | 'ask'; modes?: ApprovalMode[] };
+    writes?: { root: string; rule?: 'allow' | 'ask'; modes?: AgentMode[] };
     servers?: ServerPort;
     exec?: ExecRunner;
     sandbox?: SandboxPort;
@@ -110,16 +110,16 @@ function setup(
         ],
         approval: {
           ...(options.askRead ? { read: 'ask' } : {}),
-          ...(options.writes?.rule ? { write: options.writes.rule } : {}),
+          write: options.writes?.rule ?? 'ask',
         },
-        ...(options.writes?.modes ? { approvalModes: options.writes.modes } : {}),
       },
+      ...(options.writes?.modes ? { agent: { modes: options.writes.modes } } : {}),
       ...(options.exec
         ? { execution: { shell: 'enabled', isolation: ['wsl', 'linux', 'none'] } }
         : {}),
-      modelProfiles: { 'mock-echo': { maxMode: 'code' }, other: {} },
+      modelProfiles: { 'mock-echo': { maxMode: 'auto' }, other: {} },
     }),
-    ...(options.writes || options.exec ? { mode: 'code' as const } : {}),
+    ...(options.writes || options.exec ? { mode: 'manual' as const } : {}),
     ...(options.exec ? { exec: options.exec } : {}),
     approvals,
     events,
@@ -292,8 +292,8 @@ describe('TUI', () => {
     keys.send(`${ESC}[B`); // down → /mode
     await waitFor(() => frame(app).includes('› /mode'));
     keys.send(ENTER);
-    await waitFor(() => plainFrames(app.frames).join('\n').includes('에이전트 모드'));
-    // The command ran; nothing was sent to the model.
+    // /mode opens its list of modes; nothing was sent to the model.
+    await waitFor(() => frame(app).includes('› plan') && frame(app).includes('Enter 선택'));
     expect(agent.conversation.length).toBe(0);
     app.unmount();
   });
@@ -353,19 +353,33 @@ describe('TUI', () => {
     app.unmount();
   });
 
-  it('reports modes and approval modes that are not available', async () => {
+  it('switches modes with /mode and Shift+Tab; /approval is gone', async () => {
     const { app, keys, agent, screen } = setup();
-    keys.send('/mode debug');
-    keys.send(ENTER);
-    await waitFor(() => screen().includes('알 수 없는 모드입니다: debug'));
-    expect(agent.mode).toBe('ask');
     keys.send('/mode code');
     keys.send(ENTER);
-    await waitFor(() => agent.mode === 'code');
-    // Shift+Tab cycles approval modes; without an admin policy only manual exists.
+    await waitFor(() => screen().includes('알 수 없는 모드입니다: code'));
+    expect(agent.mode).toBe('plan');
+    keys.send('/mode auto');
+    keys.send(ENTER);
+    await waitFor(() => agent.mode === 'auto');
+    // Shift+Tab goes round: auto → plan → manual.
     keys.send(`${ESC}[Z`);
-    await waitFor(() => screen().includes('진행 방식: 수동 (관리자 정책이'));
-    expect(agent.approvalMode).toBe('manual');
+    await waitFor(() => agent.mode === 'plan');
+    keys.send(`${ESC}[Z`);
+    await waitFor(() => agent.mode === 'manual');
+    await waitFor(() => screen().includes('모드: 수동 - 파일 변경·커밋·명령 실행마다 승인'));
+    keys.send('/approval');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('/approval'));
+    expect(agent.mode).toBe('manual');
+    app.unmount();
+  });
+
+  it('suggests how to carry out a plan after a Plan turn', async () => {
+    const { app, keys, screen } = setup({ script: [{ text: '1단계: ...' }] });
+    keys.send('계획 세워줘');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('계획대로 진행하려면 Shift+Tab 또는 /mode'));
     app.unmount();
   });
 
@@ -465,7 +479,7 @@ describe('TUI', () => {
   it('offers modes and models as argument choices', async () => {
     const { app, keys } = setup();
     keys.send('/mode ');
-    await waitFor(() => frame(app).includes('Ask (질의응답'));
+    await waitFor(() => frame(app).includes('Plan - 계획 수립'));
     keys.send('\x15'); // Ctrl+U
     keys.send('/model ');
     await waitFor(() => frame(app).includes('현재 모델'));
@@ -541,7 +555,7 @@ describe('TUI', () => {
   it('shows mode and model in the status line, without session details', () => {
     const { app } = setup();
     const status = frame(app).split('\n').at(-2) ?? '';
-    expect(status).toMatch(/^수동 · Ask · mock-echo 기본 · 새 대화 +context 1%$/);
+    expect(status).toMatch(/^Plan · mock-echo 기본 · 새 대화 +context 2%$/);
     expect(status).not.toContain('세션');
     app.unmount();
   });
@@ -729,7 +743,7 @@ describe('TUI', () => {
     let status = frame(app).split('\n').at(-2) ?? '';
     // The context fill level sits at the right end of the line.
     expect(status).toMatch(
-      /^수동 · Ask · mock-echo 기본 · D:\\work\\demo-project · 새 대화 +context 1%$/,
+      /^Plan · mock-echo 기본 · D:\\work\\demo-project · 새 대화 +context 2%$/,
     );
     keys.send('첫 질문은 이것');
     keys.send(ENTER);
@@ -986,25 +1000,25 @@ describe('TUI: file changes (Phase 4)', () => {
     app.unmount();
   });
 
-  it('switches approval modes with Shift+Tab when the admin allows them', async () => {
+  it('switches modes with Shift+Tab when the admin allows them', async () => {
     const root = project();
     const { app, keys, agent, screen } = setup({
       writes: { root, rule: 'allow', modes: ['manual', 'auto-edit'] },
       script: [editPort, { text: '끝' }],
     });
-    expect(frame(app).split('\n').at(-2)).toContain('수동 · Code ·');
+    expect(frame(app).split('\n').at(-2)).toMatch(/^수동 · mock-echo/);
     keys.send(`${ESC}[Z`);
-    await waitFor(() => agent.approvalMode === 'auto-edit');
-    await waitFor(() => (frame(app).split('\n').at(-2) ?? '').includes('편집 자동 · Code ·'));
+    await waitFor(() => agent.mode === 'auto-edit');
+    await waitFor(() => /^편집 자동 · mock-echo/.test(frame(app).split('\n').at(-2) ?? ''));
     // auto-edit: applied without a question, and the transcript says so.
     keys.send('포트 바꿔');
     keys.send(ENTER);
     await waitFor(() => screen().includes('✎ app.ts 수정 (+1 -1) · 자동 적용'));
     expect(screen()).not.toContain('? 파일 수정 승인');
     expect(readFileSync(join(root, 'app.ts'), 'utf8')).toContain('9090');
-    // Back to manual (only two modes allowed).
+    // Round to Plan (only Plan, manual and auto-edit allowed).
     keys.send(`${ESC}[Z`);
-    await waitFor(() => agent.approvalMode === 'manual');
+    await waitFor(() => agent.mode === 'plan');
     app.unmount();
   });
 
@@ -1189,7 +1203,7 @@ describe('TUI: commands (ADR 0006)', () => {
 
   it('marks the status line when commands run without isolation', () => {
     const { app } = setup({ exec: runner('L0') });
-    expect(frame(app).split('\n').at(-2)).toMatch(/^수동 · Code · 격리 없음 · /);
+    expect(frame(app).split('\n').at(-2)).toMatch(/^수동 · 격리 없음 · /);
     app.unmount();
     const isolated = setup({ exec: runner('L2') });
     expect(frame(isolated.app)).not.toContain('격리 없음');

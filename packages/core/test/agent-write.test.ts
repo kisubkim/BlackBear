@@ -17,13 +17,7 @@ import { ErrorCode } from '@blackbear/shared';
 import { Logger, MemorySink } from '@blackbear/telemetry';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
 import type { AgentEvent } from '@blackbear/core';
-import type {
-  AgentMode,
-  ApprovalAnswer,
-  ApprovalMode,
-  ApprovalPort,
-  ApprovalRequest,
-} from '@blackbear/policy';
+import type { AgentMode, ApprovalAnswer, ApprovalPort, ApprovalRequest } from '@blackbear/policy';
 import { MockProvider } from '@blackbear/providers';
 import type { MockTurn } from '@blackbear/providers';
 import { ChangeJournal, ToolRegistry, builtinTools } from '@blackbear/tools';
@@ -35,25 +29,16 @@ const ORIGINAL = 'export const port = 8080;\n';
 
 interface AdminOptions {
   write?: 'allow' | 'ask' | 'deny';
-  approvalModes?: ApprovalMode[];
+  modes?: AgentMode[];
   maxMode?: AgentMode;
-  maxApprovalMode?: ApprovalMode;
 }
 
 function admin(o: AdminOptions = {}) {
   return {
     schemaVersion: 2,
-    modelProfiles: {
-      'mock-echo': {
-        maxMode: o.maxMode ?? 'code',
-        ...(o.maxApprovalMode ? { maxApprovalMode: o.maxApprovalMode } : {}),
-      },
-    },
-    tools: {
-      allowed: TOOLS,
-      approval: { read: 'allow', write: o.write ?? 'ask' },
-      ...(o.approvalModes ? { approvalModes: o.approvalModes } : {}),
-    },
+    modelProfiles: { 'mock-echo': { maxMode: o.maxMode ?? 'auto' } },
+    tools: { allowed: TOOLS, approval: { read: 'allow', write: o.write ?? 'ask' } },
+    ...(o.modes ? { agent: { modes: o.modes } } : {}),
   };
 }
 
@@ -86,7 +71,6 @@ function harness(options: {
   admin?: AdminOptions;
   approvals?: ApprovalPort;
   mode?: AgentMode;
-  approvalMode?: ApprovalMode;
 }) {
   const provider = new MockProvider({ script: options.script });
   const dispatcher = new EventDispatcher();
@@ -96,8 +80,7 @@ function harness(options: {
   const agent = new Agent(new Conversation('system'), {
     provider,
     model: 'mock-echo',
-    mode: options.mode ?? 'code',
-    ...(options.approvalMode ? { approvalMode: options.approvalMode } : {}),
+    mode: options.mode ?? 'manual',
     tools: new ToolRegistry(builtinTools()),
     changes: new ChangeJournal({ backupDir: backups }),
     policy: policyFrom(admin(options.admin)),
@@ -216,12 +199,37 @@ describe('no file changes without approval (manual)', () => {
   });
 });
 
-describe('approval modes', () => {
-  it('stays manual unless the admin lists other modes (default policy)', () => {
-    const { agent } = harness({ script: [done], approvalMode: 'auto-edit' });
-    expect(agent.approvalModes).toEqual(['manual']);
-    expect(agent.approvalMode).toBe('manual');
-    expect(agent.setApprovalMode('auto')).toBe('manual');
+describe('modes (ADR 0007)', () => {
+  it('offers only the modes the admin lists, and Plan always', () => {
+    const { agent } = harness({ script: [done], mode: 'auto-edit', admin: { modes: ['manual'] } });
+    expect(agent.modes).toEqual(['plan', 'manual']);
+    expect(agent.mode).toBe('manual');
+    expect(agent.setMode('auto')).toBe('manual');
+    expect(agent.setMode('plan')).toBe('plan');
+  });
+
+  it('forgets "for this session" approvals when the mode changes', async () => {
+    const { port, asked } = answering({ approved: true, scope: 'session' });
+    const edit = (from: string, to: string): MockTurn => ({
+      toolCalls: [
+        {
+          name: 'edit_file',
+          arguments: { path: 'src/config.ts', old_string: from, new_string: to },
+        },
+      ],
+    });
+    const { agent } = harness({
+      script: [edit('8080', '9090'), done, edit('9090', '7070'), done, edit('7070', '6060'), done],
+      approvals: port,
+    });
+    await agent.runTurn('포트 바꿔줘');
+    await agent.runTurn('또 바꿔줘');
+    expect(asked).toHaveLength(1); // the session grant covered the second change
+    agent.setMode('plan');
+    agent.setMode('manual');
+    await agent.runTurn('다시 바꿔줘');
+    expect(asked).toHaveLength(2);
+    expect(config()).toContain('6060');
   });
 
   it('applies writes without asking in auto-edit when the admin allows it', async () => {
@@ -229,10 +237,10 @@ describe('approval modes', () => {
     const { agent, events, logs } = harness({
       script: [editPort, done],
       approvals: port,
-      admin: { write: 'allow', approvalModes: ['manual', 'auto-edit'] },
-      approvalMode: 'auto-edit',
+      admin: { write: 'allow' },
+      mode: 'auto-edit',
     });
-    expect(agent.approvalMode).toBe('auto-edit');
+    expect(agent.mode).toBe('auto-edit');
     await agent.runTurn('포트 바꿔줘');
     expect(asked).toHaveLength(0);
     expect(config()).toContain('9090');
@@ -249,22 +257,22 @@ describe('approval modes', () => {
     const { agent } = harness({
       script: [editPort, done],
       approvals: port,
-      admin: { write: 'allow', approvalModes: ['manual', 'auto-edit'] },
+      admin: { write: 'allow' },
     });
     await agent.runTurn('포트 바꿔줘');
     expect(asked).toHaveLength(1);
     expect(config()).toBe(ORIGINAL);
   });
 
-  it('always asks when the admin rule is "ask", whatever the approval mode', async () => {
+  it('always asks when the admin rule is "ask", whatever the mode', async () => {
     const { port, asked } = answering({ approved: false });
     const { agent } = harness({
       script: [editPort, done],
       approvals: port,
-      admin: { write: 'ask', approvalModes: ['manual', 'auto-edit', 'auto'] },
-      approvalMode: 'auto',
+      admin: { write: 'ask' },
+      mode: 'auto',
     });
-    expect(agent.approvalMode).toBe('auto');
+    expect(agent.mode).toBe('auto');
     await agent.runTurn('포트 바꿔줘');
     expect(asked).toHaveLength(1);
     expect(config()).toBe(ORIGINAL);
@@ -275,8 +283,8 @@ describe('approval modes', () => {
     const { agent, events } = harness({
       script: [editPort, done],
       approvals: port,
-      admin: { write: 'deny', approvalModes: ['manual', 'auto'] },
-      approvalMode: 'auto',
+      admin: { write: 'deny' },
+      mode: 'auto',
     });
     await agent.runTurn('포트 바꿔줘');
     expect(asked).toHaveLength(0);
@@ -289,15 +297,11 @@ describe('approval modes', () => {
   it('lowers the mode to the model profile ceiling', () => {
     const { agent } = harness({
       script: [done],
-      admin: {
-        write: 'allow',
-        approvalModes: ['manual', 'auto-edit', 'auto'],
-        maxApprovalMode: 'auto-edit',
-      },
-      approvalMode: 'auto',
+      admin: { write: 'allow', maxMode: 'auto-edit' },
+      mode: 'auto',
     });
-    expect(agent.approvalModes).toEqual(['manual', 'auto-edit']);
-    expect(agent.approvalMode).toBe('auto-edit');
+    expect(agent.modes).toEqual(['plan', 'manual', 'auto-edit']);
+    expect(agent.mode).toBe('auto-edit');
   });
 
   it('never writes sensitive files, even in auto mode', async () => {
@@ -315,8 +319,8 @@ describe('approval modes', () => {
         },
         done,
       ],
-      admin: { write: 'allow', approvalModes: ['manual', 'auto-edit', 'auto'] },
-      approvalMode: 'auto',
+      admin: { write: 'allow' },
+      mode: 'auto',
     });
     await agent.runTurn('설정 바꿔줘');
     const results = events.filter((e) => e.type === 'tool_result');
@@ -330,42 +334,49 @@ describe('approval modes', () => {
   });
 });
 
-describe('modes limit tools', () => {
-  it.each<AgentMode>(['ask', 'plan'])(
-    'does not offer or run write tools in %s mode',
-    async (mode) => {
-      const { port, asked } = answering({ approved: true, scope: 'once' });
-      const { agent, events, provider } = harness({
-        script: [editPort, done],
-        approvals: port,
-        mode,
-      });
-      expect(agent.mode).toBe(mode);
-      await agent.runTurn('포트 바꿔줘');
-      const offered = provider.requests[0]?.tools?.map((t) => t.name) ?? [];
-      expect(offered).toContain('read_file');
-      expect(offered).not.toContain('edit_file');
-      expect(events.find((e) => e.type === 'tool_denied')).toMatchObject({
-        reason: 'mode_not_permitted',
-      });
-      expect(asked).toHaveLength(0);
-      expect(config()).toBe(ORIGINAL);
-    },
-  );
-
-  it('cannot go above the model profile ceiling', () => {
-    const { agent } = harness({ script: [done], admin: { maxMode: 'plan' } });
-    expect(agent.setMode('code')).toBe('plan');
+describe('Plan mode', () => {
+  it('refuses code changes before asking, even with the admin allowing writes', async () => {
+    const { port, asked } = answering({ approved: true, scope: 'once' });
+    const { agent, events, provider } = harness({
+      script: [editPort, done],
+      approvals: port,
+      admin: { write: 'allow' },
+      mode: 'plan',
+    });
+    expect(agent.mode).toBe('plan');
+    await agent.runTurn('포트 바꿔줘');
+    expect(provider.requests[0]?.messages[0]?.content).toContain('현재 모드: Plan');
+    expect(events.find((e) => e.type === 'tool_denied')).toMatchObject({
+      reason: 'mode_not_permitted',
+    });
+    expect(asked).toHaveLength(0);
+    expect(config()).toBe(ORIGINAL);
   });
 
-  it('offers write tools in architect mode as in code mode, with a different role', async () => {
-    const { agent, provider } = harness({ script: [done], mode: 'architect' });
-    await agent.runTurn('설계해줘');
-    const request = provider.requests[0];
-    expect(request?.tools?.map((t) => t.name)).toEqual(
-      expect.arrayContaining(['edit_file', 'create_file']),
-    );
-    expect(request?.messages[0]?.content).toContain('현재 모드: Architect');
+  it('writes documents, asking first', async () => {
+    const { port, asked } = answering({ approved: true, scope: 'once' });
+    const { agent } = harness({
+      script: [
+        {
+          toolCalls: [
+            { name: 'create_file', arguments: { path: 'docs/PLAN.md', content: '# 계획\n' } },
+          ],
+        },
+        done,
+      ],
+      approvals: port,
+      admin: { write: 'allow' },
+      mode: 'plan',
+    });
+    await agent.runTurn('계획을 문서로 남겨줘');
+    expect(asked).toHaveLength(1);
+    expect(readFileSync(join(workspace, 'docs', 'PLAN.md'), 'utf8')).toBe('# 계획\n');
+  });
+
+  it('is the ceiling of a model profile that allows nothing more', () => {
+    const { agent } = harness({ script: [done], admin: { maxMode: 'plan' } });
+    expect(agent.setMode('auto')).toBe('plan');
+    expect(agent.modes).toEqual(['plan']);
   });
 });
 
@@ -407,7 +418,7 @@ describe('context usage', () => {
       new Agent(new Conversation('system'), {
         provider: new MockProvider({ script: [done, done] }),
         model: 'mock-echo',
-        mode: 'code',
+        mode: 'manual',
         tools: new ToolRegistry(builtinTools()),
         policy: policyFrom(admin()),
         events: new EventDispatcher(),
@@ -478,14 +489,13 @@ describe('git_commit approvals (Phase 4b)', () => {
   };
   const commitAdmin = (commitRule: 'allow' | 'ask') => ({
     schemaVersion: 2,
-    modelProfiles: { 'mock-echo': { maxMode: 'code' } },
+    modelProfiles: { 'mock-echo': { maxMode: 'auto' } },
     tools: {
       allowed: [...TOOLS, 'git_commit'],
       approval: { read: 'allow', write: 'allow', commit: commitRule },
-      approvalModes: ['manual', 'auto-edit', 'auto'],
     },
   });
-  function run(commitRule: 'allow' | 'ask', approvalMode: ApprovalMode, mode: AgentMode = 'code') {
+  function run(commitRule: 'allow' | 'ask', mode: AgentMode) {
     const { port, asked } = answering({ approved: false });
     const sink = new MemorySink();
     const events: AgentEvent[] = [];
@@ -495,7 +505,6 @@ describe('git_commit approvals (Phase 4b)', () => {
       provider: new MockProvider({ script: [commit, done] }),
       model: 'mock-echo',
       mode,
-      approvalMode,
       tools: new ToolRegistry(builtinTools()),
       policy: policyFrom(commitAdmin(commitRule)),
       approvals: port,
@@ -533,15 +542,15 @@ describe('git_commit approvals (Phase 4b)', () => {
     expect(head?.commit.message).toBe('포트 변경\n');
   });
 
-  it('asks in auto mode when the admin rule is "ask" (the default)', async () => {
+  it('asks in auto mode when the admin rule is "ask"', async () => {
     await repo();
     const { agent, asked } = run('ask', 'auto');
     await agent.runTurn('커밋해줘');
     expect(asked).toHaveLength(1);
   });
 
-  it('is not offered in Ask or Plan mode', async () => {
-    const { agent, events } = run('allow', 'auto', 'plan');
+  it('is not offered in Plan mode', async () => {
+    const { agent, events } = run('allow', 'plan');
     await agent.runTurn('커밋해줘');
     expect(events.find((e) => e.type === 'tool_denied')).toMatchObject({
       reason: 'mode_not_permitted',
@@ -575,7 +584,6 @@ describe('run_command (ADR 0006)', () => {
   function setup(options: {
     exec: ExecRunner | null;
     execute?: 'allow' | 'ask';
-    approvalMode?: ApprovalMode;
     mode?: AgentMode;
     answer?: ApprovalAnswer;
   }) {
@@ -589,17 +597,15 @@ describe('run_command (ADR 0006)', () => {
     const agent = new Agent(new Conversation('system'), {
       provider,
       model: 'mock-echo',
-      mode: options.mode ?? 'code',
-      approvalMode: options.approvalMode ?? 'manual',
+      mode: options.mode ?? 'manual',
       tools: new ToolRegistry(builtinTools()),
       exec: options.exec,
       policy: policyFrom({
         schemaVersion: 2,
-        modelProfiles: { 'mock-echo': { maxMode: 'code' } },
+        modelProfiles: { 'mock-echo': { maxMode: 'auto' } },
         tools: {
           allowed: ['read_file', 'run_command'],
           approval: { execute: options.execute ?? 'ask' },
-          approvalModes: ['manual', 'auto-edit', 'auto'],
         },
         execution: { shell: 'enabled', isolation: ['wsl', 'linux', 'none'] },
       }),
@@ -633,11 +639,11 @@ describe('run_command (ADR 0006)', () => {
   });
 
   it('asks in auto-edit, and in auto when the admin rule is "ask"', async () => {
-    for (const [approvalMode, execute] of [
+    for (const [mode, execute] of [
       ['auto-edit', 'allow'],
       ['auto', 'ask'],
     ] as const) {
-      const { agent, asked } = setup({ exec: fakeRunner('L2'), approvalMode, execute });
+      const { agent, asked } = setup({ exec: fakeRunner('L2'), mode, execute });
       await agent.runTurn('테스트 돌려줘');
       expect(asked).toHaveLength(1);
     }
@@ -646,7 +652,7 @@ describe('run_command (ADR 0006)', () => {
   it('runs without asking in auto mode with "allow", also without isolation, and audits only a hash', async () => {
     const { agent, asked, logs } = setup({
       exec: fakeRunner('L0'),
-      approvalMode: 'auto',
+      mode: 'auto',
       execute: 'allow',
     });
     await agent.runTurn('테스트 돌려줘');
@@ -658,8 +664,8 @@ describe('run_command (ADR 0006)', () => {
     expect(logs()).not.toContain('tests passed');
   });
 
-  it('is not available in Architect mode', async () => {
-    const { agent, provider } = setup({ exec: fakeRunner('L2'), mode: 'architect' });
+  it('is not available in Plan mode', async () => {
+    const { agent, provider } = setup({ exec: fakeRunner('L2'), mode: 'plan' });
     await agent.runTurn('테스트 돌려줘');
     expect(provider.requests[0]?.tools?.map((t) => t.name)).not.toContain('run_command');
   });

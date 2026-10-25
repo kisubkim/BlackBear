@@ -9,8 +9,8 @@ import {
   ADMIN_POLICY_OVERRIDE_ENV,
   HARD_MAX_ITERATIONS,
   UserConfigSchema,
-  availableModes,
   effectiveMode,
+  legacyMode,
   evaluateToolPermission,
   formatEndpoint,
   isModelAllowed,
@@ -31,8 +31,8 @@ const ADMIN = {
     },
   },
   modelProfiles: {
-    'qwen-coder': { maxMode: 'code', tools: ['current_time', 'read_file'] },
-    llama: { maxMode: 'ask', tools: ['current_time'], maxIterations: 4 },
+    'qwen-coder': { maxMode: 'auto', tools: ['current_time', 'read_file'] },
+    llama: { maxMode: 'plan', tools: ['current_time'], maxIterations: 4 },
   },
   tools: { allowed: ['current_time', 'read_file'] },
   agent: { maxIterations: 10 },
@@ -129,7 +129,7 @@ describe('model security profiles', () => {
     expect(isModelAllowed('llama', policy)).toBe(true);
     expect(isModelAllowed('gpt-4o', policy)).toBe(false);
     expect(policy.models.allowed).toEqual(['llama', 'qwen-coder']);
-    const wildcard = policyFrom({ ...ADMIN, modelProfiles: { '*': { maxMode: 'ask' } } });
+    const wildcard = policyFrom({ ...ADMIN, modelProfiles: { '*': { maxMode: 'plan' } } });
     expect(isModelAllowed('anything', wildcard)).toBe(true);
     expect(wildcard.models.allowed).toBeNull();
   });
@@ -140,12 +140,11 @@ describe('model security profiles', () => {
       modelProfiles: { m: { tools: ['current_time', 'shell'], maxIterations: 50 } },
     });
     expect(p.models.profiles['m']).toEqual({
-      maxMode: 'ask',
+      // No ceiling of its own: only the admin's modes limit it.
+      maxMode: 'auto',
       tools: ['current_time'],
       // Global limit = min(admin 10, user default 8).
       maxIterations: 8,
-      // No ceiling of its own: only the admin's approvalModes limit it.
-      maxApprovalMode: 'auto',
     });
     expect(kinds(p)).toEqual(['profile_tool_not_allowed']);
   });
@@ -165,32 +164,47 @@ describe('model security profiles', () => {
   });
 });
 
-describe('agent modes', () => {
-  const base = { tools: [], maxIterations: 5, maxApprovalMode: 'auto' } as const;
-  const code: ModelProfile = { ...base, maxMode: 'code' };
-  const ask: ModelProfile = { ...base, maxMode: 'ask' };
-  const plan: ModelProfile = { ...base, maxMode: 'plan' };
+describe('modes (ADR 0007)', () => {
+  const all = ['plan', 'manual', 'auto-edit', 'auto'] as const;
 
-  it('offers only implemented modes up to the profile ceiling', () => {
-    // Debug was folded into Code (ADR 0006 D).
-    expect(availableModes(code)).toEqual(['ask', 'plan', 'architect', 'code']);
-    expect(availableModes(plan)).toEqual(['ask', 'plan']);
-    expect(availableModes(ask)).toEqual(['ask']);
+  it('lowers a requested mode to the profile ceiling', () => {
+    expect(effectiveMode('auto', all, 'auto')).toBe('auto');
+    expect(effectiveMode('auto', all, 'manual')).toBe('manual');
+    expect(effectiveMode('manual', all, 'plan')).toBe('plan');
   });
 
-  it('lowers a requested mode to an available one', () => {
-    expect(effectiveMode('code', code)).toBe('code');
-    expect(effectiveMode('code', plan)).toBe('plan');
-    expect(effectiveMode('architect', ask)).toBe('ask');
+  it('maps the agent and approval modes of older versions', () => {
+    expect(legacyMode('ask')).toBe('plan');
+    expect(legacyMode('architect')).toBe('plan');
+    expect(legacyMode('code')).toBe('auto');
+    expect(legacyMode('debug', 'auto-edit')).toBe('auto-edit');
+    expect(legacyMode('auto')).toBe('auto');
   });
 
-  it('reads "debug" in older files as "code"', () => {
-    const p = policyFrom(
-      { ...ADMIN, modelProfiles: { m: { maxMode: 'debug' } } },
-      { agent: { mode: 'debug' } },
-    );
-    expect(p.models.profiles['m']?.maxMode).toBe('code');
-    expect(UserConfigSchema.parse({ agent: { mode: 'debug' } }).agent.mode).toBe('code');
+  it('reads older model profiles: the stricter of maxMode and maxApprovalMode', () => {
+    const p = policyFrom({
+      ...ADMIN,
+      modelProfiles: {
+        a: { maxMode: 'ask' },
+        c: { maxMode: 'code' },
+        d: { maxMode: 'debug', maxApprovalMode: 'auto-edit' },
+        e: { maxMode: 'architect', maxApprovalMode: 'auto' },
+      },
+    });
+    const max = (id: string) => p.models.profiles[id]?.maxMode;
+    expect([max('a'), max('c'), max('d'), max('e')]).toEqual(['plan', 'auto', 'auto-edit', 'plan']);
+  });
+
+  it('reads older user files: role and approval mode become one mode', () => {
+    const mode = (agent: object) => UserConfigSchema.parse({ agent }).agent.mode;
+    expect(mode({})).toBe('manual');
+    expect(mode({ mode: 'ask', approvalMode: 'auto' })).toBe('plan');
+    expect(mode({ mode: 'code' })).toBe('manual');
+    expect(mode({ mode: 'code', approvalMode: 'auto' })).toBe('auto');
+    expect(mode({ mode: 'debug', approvalMode: 'auto-edit' })).toBe('auto-edit');
+    expect(mode({ approvalMode: 'auto' })).toBe('auto');
+    expect(mode({ mode: 'auto' })).toBe('auto');
+    expect(UserConfigSchema.safeParse({ agent: { mode: 'turbo' } }).success).toBe(false);
   });
 });
 
@@ -199,11 +213,11 @@ describe('tool permissions', () => {
     ...ADMIN,
     tools: { allowed: ['current_time', 'read_file', 'shell', 'plugin_x', 'write_file'] },
     modelProfiles: {
-      m: { maxMode: 'code', tools: ['current_time', 'shell', 'plugin_x', 'write_file'] },
+      m: { maxMode: 'auto', tools: ['current_time', 'shell', 'plugin_x', 'write_file'] },
     },
   });
   const profile = policy.models.profiles['m'] as ModelProfile;
-  const scope = { profile, mode: 'ask' as const };
+  const scope = { profile, mode: 'plan' as const };
   const tool = (over: Partial<ToolPermissionSubject>): ToolPermissionSubject => ({
     name: 'current_time',
     trust: 'builtin',
@@ -221,13 +235,13 @@ describe('tool permissions', () => {
     [tool({ name: 'plugin_x', trust: 'untrusted' }), 'untrusted_disabled'],
     [tool({ name: 'not_listed' }), 'not_allowlisted'],
     [tool({ name: 'read_file', capabilities: ['fs.read'] }), 'model_not_permitted'],
-    [tool({ name: 'write_file', category: 'write' }), 'mode_not_permitted'],
+    [tool({ name: 'write_file', category: 'commit' }), 'mode_not_permitted'],
   ])('denies %o with %s', (subject, reason) => {
     expect(evaluateToolPermission(subject, policy, scope)).toEqual({ allowed: false, reason });
   });
 
-  it('allows commands only when the admin turned execution on, in Code mode', () => {
-    const code = { profile: { ...profile, maxMode: 'code' as const }, mode: 'code' as const };
+  it('allows commands only when the admin turned execution on, outside Plan', () => {
+    const code = { profile: { ...profile, maxMode: 'auto' as const }, mode: 'manual' as const };
     const shell = tool({ name: 'shell', category: 'execute', capabilities: ['shell.exec'] });
     expect(evaluateToolPermission(shell, policy, code)).toEqual({
       allowed: false,
@@ -237,7 +251,7 @@ describe('tool permissions', () => {
       {
         ...ADMIN,
         tools: { allowed: ['shell'] },
-        modelProfiles: { m: { maxMode: 'code', tools: ['shell'] } },
+        modelProfiles: { m: { maxMode: 'auto', tools: ['shell'] } },
         execution: { shell: 'enabled', isolation: ['wsl', 'linux'] },
       },
       {},
@@ -245,8 +259,8 @@ describe('tool permissions', () => {
     );
     const onLinux = enabled;
     expect(evaluateToolPermission(shell, onLinux, code)).toEqual({ allowed: true });
-    const architect = { ...code, mode: 'architect' as const };
-    expect(evaluateToolPermission(shell, onLinux, architect)).toEqual({
+    const plan = { ...code, mode: 'plan' as const };
+    expect(evaluateToolPermission(shell, onLinux, plan)).toEqual({
       allowed: false,
       reason: 'mode_not_permitted',
     });
@@ -356,7 +370,7 @@ describe('loaders', () => {
     });
     expect(load.source).toMatchObject({ override: true, schemaVersion: 1 });
     expect(load.policy?.tools.allowed).toEqual(['current_time', 'read_file']);
-    expect(load.policy?.modelProfiles).toEqual({ '*': { maxMode: 'ask' } });
+    expect(load.policy?.modelProfiles).toEqual({ '*': { maxMode: 'plan' } });
   });
 
   it('reports invalid admin policy without throwing', () => {

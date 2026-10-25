@@ -7,7 +7,7 @@ import { policyFrom } from './helpers.js';
 
 const ADMIN = {
   schemaVersion: 2,
-  modelProfiles: { '*': { maxMode: 'code' } },
+  modelProfiles: { '*': { maxMode: 'auto' } },
   tools: { allowed: ['run_command'] },
 };
 const enabled = (execution: unknown = {}, network: unknown = {}) => ({
@@ -20,7 +20,8 @@ describe('command execution policy (ADR 0006)', () => {
   it('is off by default and without an admin policy', () => {
     expect(policyFrom(ADMIN).execution).toMatchObject({ shell: 'disabled', isolation: null });
     expect(policyFrom(null).execution).toMatchObject({ shell: 'disabled', isolation: null });
-    expect(policyFrom(ADMIN).approval.execute).toBe('ask');
+    // The rule lets the mode decide; commands still need execution.shell (ADR 0007).
+    expect(policyFrom(ADMIN).approval.execute).toBe('allow');
   });
 
   it('offers only isolations the admin lists and this platform can run', () => {

@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
-import { SensitivePathMatcher, isAgentMode, userHomeDir } from '@blackbear/policy';
+import { SensitivePathMatcher, userHomeDir } from '@blackbear/policy';
 import type { ApprovalPort } from '@blackbear/policy';
 import { SessionStore } from '@blackbear/session';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
@@ -115,11 +115,13 @@ export class SessionRecorder {
     }
   }
 
-  /** Loads a saved session into the agent; later saves append to it. */
+  /**
+   * Loads a saved session into the agent; later saves append to it. The mode
+   * stays as it is: an old session must not reopen in an automatic mode.
+   */
   resume(idOrPrefix: string): LoadedSession {
     const loaded = this.store.load(idOrPrefix);
     this.agent.conversation.replace(loaded.messages);
-    if (isAgentMode(loaded.summary.mode)) this.agent.setMode(loaded.summary.mode);
     this.id = loaded.summary.id;
     this.runtime.logger.info('session.resumed', {
       data: { messages: loaded.messages.length },
@@ -171,7 +173,6 @@ export async function createSession(
     provider: setup.provider,
     model,
     mode: config.agent.mode,
-    approvalMode: config.agent.approvalMode,
     tools: new ToolRegistry(builtinTools()),
     // Backups follow the session storage rules: on disk only when sessions are kept.
     changes: new ChangeJournal({

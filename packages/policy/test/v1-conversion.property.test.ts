@@ -5,13 +5,13 @@ import { describe, expect, it } from 'vitest';
 import {
   AdminPolicyV1Schema,
   UserConfigSchema,
-  availableModes,
   endpointMatches,
   evaluateEndpoint,
   evaluateToolPermission,
   hostIsDenied,
   isModelAllowed,
   modelProfileFor,
+  selectableModes,
   parseEndpoint,
   resolvePolicy,
   convertV1,
@@ -125,7 +125,7 @@ function toolUsable(policy: EffectivePolicy, model: string, tool: string): boole
     category: 'read' as const,
     capabilities: [],
   };
-  return availableModes(profile).some(
+  return selectableModes(policy.modes, profile.maxMode).some(
     (mode) => evaluateToolPermission(subject, policy, { profile, mode }).allowed,
   );
 }
@@ -153,7 +153,8 @@ describe('v1 → v2 conversion (property)', () => {
         const profile = modelProfileFor(model, v2);
         if (profile) {
           expect(profile.maxIterations).toBeLessThanOrEqual(v1.agent.maxIterations);
-          expect(profile.maxMode).toBe('ask');
+          expect(profile.maxMode).toBe('plan');
+          expect(v2.approval.write).toBe('deny');
         }
       }
     }

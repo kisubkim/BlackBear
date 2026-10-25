@@ -1,6 +1,7 @@
 # ADR 0005: Phase 4 쓰기 도구·diff 승인·역할 모드·진행 방식
 
 - 상태: 채택(Accepted)
+- 일부 대체: 역할 모드·진행 방식은 [ADR 0007](0007-unified-modes.md)의 모드 하나로 통합(2026-10-25)
 - 날짜: 2026-10-24
 - 결정자: 권리자(Kisub Kim) - 아래 "결정" 표
 - 관련: [ROADMAP](../ROADMAP.md) Phase 4, [SECURITY_ARCHITECTURE](../SECURITY_ARCHITECTURE.md) §4·§5, [ADR 0004](0004-git-read-without-subprocess.md)

@@ -5,14 +5,8 @@ import type { Agent } from '@blackbear/core';
 import type { Isolation } from '@blackbear/policy';
 import {
   AGENT_MODES,
-  APPROVAL_MODES,
-  APPROVAL_MODE_DESCRIPTION,
-  APPROVAL_MODE_LABEL,
-  approvalModeRank,
-  isApprovalMode,
-  MODE_AVAILABLE_FROM,
+  MODE_DESCRIPTION,
   MODE_LABEL,
-  availableModes,
   isAgentMode,
   modeRank,
 } from '@blackbear/policy';
@@ -177,7 +171,7 @@ export const KEY_HELP = [
   '  Ctrl+A/E, Home/End  줄 처음/끝   Ctrl+←/→  단어 이동',
   '  Ctrl+U/K         줄 앞/뒤 지우기   Ctrl+W  단어 지우기',
   '  /                명령 목록(↑↓ 선택, Enter 실행, Tab 완성, Esc 닫기)',
-  '  Shift+Tab        진행 방식 전환 (수동 → 편집 자동 → 자동, 관리자가 허용한 것만)   역할 모드는 /mode',
+  '  Shift+Tab        모드 전환 (Plan → 수동 → 편집 자동 → 자동, 관리자가 허용한 것만)   /mode 로도 전환',
   '  ?                (입력창이 비었을 때) 이 도움말',
   '  응답 중 Enter     입력을 대기열에 넣고 응답이 끝나면 차례로 처리 (Esc: 취소하고 대기열을 입력창으로)',
   '  Esc              응답 취소 / 입력 지우기   Ctrl+C  응답 취소 → 입력 지우기 → 종료',
@@ -277,88 +271,50 @@ const model: SlashCommand<AppContext> = {
 const mode: SlashCommand<AppContext> = {
   name: 'mode',
   args: '[모드]',
-  description: '에이전트 모드 보기 / 바꾸기',
+  description: '모드 보기 / 바꾸기 (plan · manual · auto-edit · auto)',
   complete: (prefix, ctx) =>
-    availableModes(ctx.agent.profile)
+    ctx.agent.modes
       .filter((m) => m.startsWith(prefix))
-      .map((m) => ({ value: m, label: m, description: MODE_LABEL[m] })),
-  run: (args, ctx, io) => {
-    const available = availableModes(ctx.agent.profile);
-    if (args === '') {
-      const ceiling = modeRank(ctx.agent.profile.maxMode);
-      const lines = AGENT_MODES.map((m) => {
-        const mark = m === ctx.agent.mode ? '*' : ' ';
-        const note = available.includes(m)
-          ? ''
-          : modeRank(m) > ceiling
-            ? '  (이 모델의 보안 프로필 상한 초과)'
-            : `  (${MODE_AVAILABLE_FROM[m]}부터)`;
-        return `  ${mark} ${MODE_LABEL[m]}${note}`;
-      });
-      io.print('info', `에이전트 모드\n${lines.join('\n')}`);
-      return;
-    }
-    const requested = args.toLowerCase();
-    if (!isAgentMode(requested)) {
-      io.print('error', `알 수 없는 모드입니다: ${args}`);
-      return;
-    }
-    if (!available.includes(requested)) {
-      io.print(
-        'error',
-        `${MODE_LABEL[requested]} 모드는 아직 사용할 수 없습니다 (${MODE_AVAILABLE_FROM[requested]} 예정 또는 모델 프로필 상한 ${ctx.agent.profile.maxMode}).`,
-      );
-      return;
-    }
-    io.print('info', `모드: ${MODE_LABEL[ctx.agent.setMode(requested)]}`);
-  },
-};
-
-const approval: SlashCommand<AppContext> = {
-  name: 'approval',
-  args: '[방식]',
-  description: '진행 방식 보기 / 바꾸기 (수동 · 편집 자동 · 자동)',
-  complete: (prefix, ctx) =>
-    ctx.agent.approvalModes
-      .filter((m) => m.startsWith(prefix))
+      // "auto" typed in full must not pick "auto-edit".
+      .sort((x, y) => Number(y === prefix) - Number(x === prefix))
       .map((m) => ({
         value: m,
         label: m,
-        description: `${APPROVAL_MODE_LABEL[m]} - ${APPROVAL_MODE_DESCRIPTION[m]}${m === ctx.agent.approvalMode ? ' · 현재' : ''}`,
+        description: `${MODE_LABEL[m]} - ${MODE_DESCRIPTION[m]}${m === ctx.agent.mode ? ' · 현재' : ''}`,
       })),
   run: (args, ctx, io) => {
-    const selectable = ctx.agent.approvalModes;
+    const selectable = ctx.agent.modes;
     if (args === '') {
-      const lines = APPROVAL_MODES.map((m) => {
-        const mark = m === ctx.agent.approvalMode ? '*' : ' ';
+      const lines = AGENT_MODES.map((m) => {
+        const mark = m === ctx.agent.mode ? '*' : ' ';
         const note = selectable.includes(m)
           ? ''
-          : approvalModeRank(m) > approvalModeRank(ctx.agent.profile.maxApprovalMode)
+          : modeRank(m) > modeRank(ctx.agent.profile.maxMode)
             ? '  (이 모델의 보안 프로필 상한 초과)'
             : '  (관리자 정책이 허용하지 않음)';
-        return `  ${mark} ${m.padEnd(9)} ${APPROVAL_MODE_LABEL[m]} - ${APPROVAL_MODE_DESCRIPTION[m]}${note}`;
+        return `  ${mark} ${m.padEnd(9)} ${MODE_LABEL[m]} - ${MODE_DESCRIPTION[m]}${note}`;
       });
       io.print(
         'info',
         [
-          '진행 방식 (Shift+Tab으로도 전환)',
+          '모드 (Shift+Tab으로도 전환)',
           ...lines,
-          '  민감 파일·.git·작업 폴더 밖 쓰기 금지, 충돌 감지, /undo 는 어느 방식에서나 그대로입니다.',
+          '  민감 파일·.git·작업 폴더 밖 쓰기 금지, 충돌 감지, /undo 는 어느 모드에서나 그대로입니다.',
         ].join('\n'),
       );
       return;
     }
     const requested = args.toLowerCase();
-    if (!isApprovalMode(requested)) {
-      io.print('error', `알 수 없는 진행 방식입니다: ${args} (${APPROVAL_MODES.join(', ')})`);
+    if (!isAgentMode(requested)) {
+      io.print('error', `알 수 없는 모드입니다: ${args} (${AGENT_MODES.join(', ')})`);
       return;
     }
     if (!selectable.includes(requested)) {
-      io.print('error', `${APPROVAL_MODE_LABEL[requested]} 방식은 정책상 쓸 수 없습니다.`);
+      io.print('error', `${MODE_LABEL[requested]} 모드는 정책상 쓸 수 없습니다.`);
       return;
     }
-    const now = ctx.agent.setApprovalMode(requested);
-    io.print('info', `진행 방식: ${APPROVAL_MODE_LABEL[now]} - ${APPROVAL_MODE_DESCRIPTION[now]}`);
+    const now = ctx.agent.setMode(requested);
+    io.print('info', `모드: ${MODE_LABEL[now]} - ${MODE_DESCRIPTION[now]}`);
   },
 };
 
@@ -773,7 +729,6 @@ const registry = new CommandRegistry<AppContext>([
   model,
   server,
   mode,
-  approval,
   sandbox,
   undo,
   changes,

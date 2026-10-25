@@ -5,8 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useCursor, useStdout } from 'ink';
 import {
   APPROVAL_DENY_TEXT,
-  APPROVAL_MODE_DESCRIPTION,
-  APPROVAL_MODE_LABEL,
+  MODE_DESCRIPTION,
   MODE_LABEL,
   TOOL_REASON_TEXT,
 } from '@blackbear/policy';
@@ -164,8 +163,8 @@ export function compactCount(n: number): string {
   return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
 }
 
-/** Status line color of each approval mode: green asks, yellow edits alone, red runs alone. */
-const APPROVAL_MODE_COLOR = { manual: 'green', 'auto-edit': 'yellow', auto: 'red' } as const;
+/** Status line color of each mode: blue plans, green asks, yellow edits alone, red runs alone. */
+const MODE_COLOR = { plan: 'blue', manual: 'green', 'auto-edit': 'yellow', auto: 'red' } as const;
 
 /** Context share above which the status line warns (yellow), and where it is nearly full (red). */
 const CONTEXT_WARN = 70;
@@ -881,12 +880,20 @@ export function App(props: AppProps) {
         if (e.status === 'completed' && e.usage && e.usage.completionTokens > 0) {
           push('info', `  ${e.iterations}회 반복 · 출력 ${e.usage.completionTokens} 토큰`);
         }
+        // After a plan, say how to carry it out (the plan stays in the conversation).
+        const next = agent.modes.filter((m) => m !== 'plan');
+        if (e.status === 'completed' && agent.mode === 'plan' && next.length > 0) {
+          push(
+            'info',
+            `  계획대로 진행하려면 Shift+Tab 또는 /mode ${next.join('·')} 로 바꾼 뒤 "진행해"라고 입력하세요`,
+          );
+        }
       }),
     ];
     return () => {
       for (const off of offs) off();
     };
-  }, [events, push, updateLine, alerts]);
+  }, [agent, events, push, updateLine, alerts]);
 
   // Throttle re-renders while streaming instead of rendering every delta.
   useEffect(() => {
@@ -1043,19 +1050,16 @@ export function App(props: AppProps) {
     active.controller?.abort();
   }, [active, edit, setQueued]);
 
-  /** Shift+Tab: the next approval mode the policy allows (roles change with /mode). */
-  const cycleApprovalMode = useCallback(() => {
-    const modes = agent.approvalModes;
+  /** Shift+Tab: the next mode the policy allows. */
+  const cycleMode = useCallback(() => {
+    const modes = agent.modes;
     if (modes.length <= 1) {
-      push(
-        'info',
-        `진행 방식: ${APPROVAL_MODE_LABEL[agent.approvalMode]} (관리자 정책이 다른 방식을 허용하지 않습니다 · 역할 모드는 /mode)`,
-      );
+      push('info', `모드: ${MODE_LABEL[agent.mode]} (관리자 정책이 다른 모드를 허용하지 않습니다)`);
       return;
     }
-    const next = modes[(modes.indexOf(agent.approvalMode) + 1) % modes.length] ?? 'manual';
-    const now = agent.setApprovalMode(next);
-    push('info', `진행 방식: ${APPROVAL_MODE_LABEL[now]} - ${APPROVAL_MODE_DESCRIPTION[now]}`);
+    const next = modes[(modes.indexOf(agent.mode) + 1) % modes.length] ?? 'plan';
+    const now = agent.setMode(next);
+    push('info', `모드: ${MODE_LABEL[now]} - ${MODE_DESCRIPTION[now]}`);
     refresh();
   }, [agent, push, refresh]);
 
@@ -1280,7 +1284,7 @@ export function App(props: AppProps) {
         case 'tab':
           return;
         case 'shift-tab':
-          cycleApprovalMode();
+          cycleMode();
           return;
         case 'escape':
           if (busyRef.current) cancel();
@@ -1353,7 +1357,7 @@ export function App(props: AppProps) {
     [
       cancel,
       currentPopup,
-      cycleApprovalMode,
+      cycleMode,
       edit,
       exit,
       handleApprovalKey,
@@ -1473,10 +1477,8 @@ export function App(props: AppProps) {
   const inputTop = popupTop + popupRows + queued.length + 1 + 1;
   const statusRow = inputTop + inputRows + 1; // below the input and its lower separator
 
-  // ---- Status line: approval mode · mode · model level · context · folder · title, alerts right ----
-  const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
-  const approvalMode = agent.approvalMode;
-  const approvalName = APPROVAL_MODE_LABEL[approvalMode];
+  // ---- Status line: mode · model level · folder · title, alerts and context right ----
+  const mode = agent.mode;
   const modelText = truncateToWidth(agent.model, Math.max(8, Math.floor(columns / 3)));
   const levelText = agent.reasoningEffort ?? '기본';
   const contextShown = contextStatus(contextUsage);
@@ -1492,7 +1494,7 @@ export function App(props: AppProps) {
   // Commands run without isolation: say so next to the mode, always.
   const unisolated = agent.exec?.level === 'L0' ? '격리 없음' : '';
   const leftFixed = textWidth(
-    `${approvalName}${sep}${modeName}${unisolated ? `${sep}${unisolated}` : ''}${sep}${modelText} ${levelText}`,
+    `${MODE_LABEL[mode]}${unisolated ? `${sep}${unisolated}` : ''}${sep}${modelText} ${levelText}`,
   );
   // Right end: alerts (when any), then the context fill level at the very end.
   const alertGap = '  ';
@@ -1608,13 +1610,9 @@ export function App(props: AppProps) {
       <EditorView state={editor} placeholder="" dimmed={false} />
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <Text wrap="truncate">
-        {/* Approval mode first, colored by how much runs without a question. */}
-        <Text color={APPROVAL_MODE_COLOR[approvalMode]} bold>
-          {approvalName}
-        </Text>
-        <Text dimColor>{sep}</Text>
-        <Text color="magenta" bold>
-          {modeName}
+        {/* Mode first, colored by how much runs without a question. */}
+        <Text color={MODE_COLOR[mode]} bold>
+          {MODE_LABEL[mode]}
         </Text>
         {unisolated ? <Text dimColor>{sep}</Text> : null}
         {unisolated ? (

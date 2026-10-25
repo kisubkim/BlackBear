@@ -72,5 +72,5 @@ export const TOOL_REASON_TEXT: Record<ToolDenyReason, string> = {
   untrusted_disabled: '신뢰되지 않은 도구 실행은 비활성화되어 있습니다',
   not_allowlisted: '관리자 정책이 허용하지 않은 도구입니다',
   model_not_permitted: '이 모델의 보안 프로필이 허용하지 않은 도구입니다',
-  mode_not_permitted: '현재 에이전트 모드에서 허용되지 않는 도구입니다',
+  mode_not_permitted: '현재 모드에서 허용되지 않는 도구입니다',
 };

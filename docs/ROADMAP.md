@@ -98,6 +98,7 @@
 - 파일 생성·편집(`create_file`, 찾아 바꾸기 `edit_file`), diff 미리보기 승인, 백업과 `/undo`·`/changes`
 - 역할 모드 Plan / Architect / Code(Architect도 모든 경로 쓰기 가능, 역할 지시만 다름)
 - 진행 방식 축: 수동 / 편집 자동 / 자동. 관리자 `tools.approvalModes`·`tools.approval.write`, 프로필 `maxApprovalMode`가 상한
+- (2026-10-25, [ADR 0007](ADR/0007-unified-modes.md)) 위 두 축을 모드 하나(Plan · 수동 · 편집 자동 · 자동)로 통합. `/approval` 제거, 관리자 `agent.modes`(기본 전부), 승인 규칙 기본 `allow`
 - Phase 4b: `git_commit`(isomorphic-git, 훅 실행 없음, 승인 필요). push는 제공하지 않음
 
 완료 기준: 승인 없이 파일 변경 0건 테스트, 동시 편집 충돌 감지(파일 해시 비교), 모드별 도구 상한 테스트.

@@ -1,9 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { proceedsAutomatically } from './approval-mode.js';
-import type { ApprovalMode } from './approval-mode.js';
-import type { ToolCategory } from './modes.js';
+import { proceedsAutomatically } from './modes.js';
+import type { AgentMode, ToolCategory } from './modes.js';
 
 /**
  * Approval engine: after a tool call passed the permission check
@@ -73,7 +72,7 @@ export const NON_INTERACTIVE_APPROVALS: ApprovalPort = {
 
 /**
  * Who let the call run: `policy` = the category runs without asking in every
- * approval mode (read), `auto` = the approval mode made it automatic,
+ * mode (read), `auto` = the mode made it automatic,
  * `session` = an earlier "for this session" answer, `user` = asked just now.
  */
 export type ApprovalOutcome =
@@ -105,10 +104,10 @@ export class ApprovalEngine {
 
   /**
    * What happens to a call of `category` in `mode`: the rule is the ceiling,
-   * and "allow" only skips the question when the approval mode proceeds
+   * and "allow" only skips the question when the mode proceeds
    * automatically for that category. "ask" always asks.
    */
-  decide(category: ToolCategory, mode: ApprovalMode): ApprovalRule {
+  decide(category: ToolCategory, mode: AgentMode): ApprovalRule {
     const rule = this.rule(category);
     if (rule !== 'allow') return rule;
     return proceedsAutomatically(mode, category) ? 'allow' : 'ask';
@@ -117,14 +116,14 @@ export class ApprovalEngine {
   async authorize(
     request: ApprovalRequest,
     signal: AbortSignal,
-    mode: ApprovalMode = 'manual',
+    mode: AgentMode = 'plan',
   ): Promise<ApprovalOutcome> {
     const decision = this.decide(request.category, mode);
     if (decision === 'deny') return { allowed: false, by: 'policy' };
     if (decision === 'allow') {
       return {
         allowed: true,
-        by: proceedsAutomatically('manual', request.category) ? 'policy' : 'auto',
+        by: proceedsAutomatically('plan', request.category) ? 'policy' : 'auto',
       };
     }
     const key = request.grantKey ?? request.tool;

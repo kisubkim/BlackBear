@@ -17,16 +17,15 @@ import {
   NON_INTERACTIVE_APPROVALS,
   SensitivePathMatcher,
   auditPathHash,
-  effectiveApprovalMode,
   effectiveMode,
   fallbackProfile,
+  isDocumentPath,
   modelProfileFor,
   recordAudit,
-  selectableApprovalModes,
+  selectableModes,
 } from '@blackbear/policy';
 import type {
   AgentMode,
-  ApprovalMode,
   ApprovalPort,
   EffectivePolicy,
   ModelProfile,
@@ -51,10 +50,8 @@ import { MODE_INSTRUCTIONS } from './modes.js';
 export interface AgentOptions {
   provider: LlmProvider;
   model: string;
-  /** Requested mode; lowered to what the model profile and build allow. */
+  /** Requested mode; lowered to what the admin policy and model profile allow. */
   mode?: AgentMode;
-  /** Requested approval mode; lowered to what the admin policy and model profile allow. */
-  approvalMode?: ApprovalMode;
   tools: ToolRegistry;
   /** File changes of the session (backups, undo); defaults to one kept in memory. */
   changes?: ChangeJournal;
@@ -121,7 +118,6 @@ export class Agent {
   private contextTokens: number | undefined;
   private currentModel: string;
   private requestedMode: AgentMode;
-  private requestedApprovalMode: ApprovalMode;
   private readonly journal: ChangeJournal;
   private execRunner: ExecRunner | null;
   private effort: ReasoningEffort | undefined;
@@ -136,8 +132,7 @@ export class Agent {
     this.provider = options.provider;
     this.contextTokens = options.contextTokens;
     this.currentModel = options.model;
-    this.requestedMode = options.mode ?? 'ask';
-    this.requestedApprovalMode = options.approvalMode ?? 'manual';
+    this.requestedMode = options.mode ?? 'plan';
     this.journal = options.changes ?? new ChangeJournal();
     this.execRunner = options.exec ?? null;
     this.effort = options.reasoningEffort;
@@ -193,35 +188,27 @@ export class Agent {
     return modelProfileFor(this.currentModel, policy) ?? fallbackProfile(policy);
   }
 
+  /** Modes the user may pick under the admin policy and the model profile. */
+  get modes(): AgentMode[] {
+    return selectableModes(this.options.policy.modes, this.profile.maxMode);
+  }
+
   /** Mode actually in effect (the requested mode, lowered if necessary). */
   get mode(): AgentMode {
-    return effectiveMode(this.requestedMode, this.profile);
+    return effectiveMode(this.requestedMode, this.options.policy.modes, this.profile.maxMode);
   }
 
-  /** Requests a mode and returns the mode that is actually in effect. */
+  /**
+   * Requests a mode and returns the mode that is actually in effect. A change
+   * of mode forgets "for this session" approvals, so nothing granted under one
+   * mode carries over to another.
+   */
   setMode(mode: AgentMode): AgentMode {
+    const before = this.mode;
     this.requestedMode = mode;
-    return this.mode;
-  }
-
-  /** Approval modes the user may pick under the admin policy and the model profile. */
-  get approvalModes(): ApprovalMode[] {
-    return selectableApprovalModes(this.options.policy.approvalModes, this.profile.maxApprovalMode);
-  }
-
-  /** Approval mode actually in effect (the requested one, lowered if necessary). */
-  get approvalMode(): ApprovalMode {
-    return effectiveApprovalMode(
-      this.requestedApprovalMode,
-      this.options.policy.approvalModes,
-      this.profile.maxApprovalMode,
-    );
-  }
-
-  /** Requests an approval mode and returns the mode that is actually in effect. */
-  setApprovalMode(mode: ApprovalMode): ApprovalMode {
-    this.requestedApprovalMode = mode;
-    return this.approvalMode;
+    const now = this.mode;
+    if (now !== before) this.approvals.reset();
+    return now;
   }
 
   /** Where commands run, or null when command execution is off or unavailable. */
@@ -345,7 +332,6 @@ export class Agent {
         provider: provider.id,
         model,
         mode: scope.mode,
-        approvalMode: this.approvalMode,
         toolCount: toolSpecs.length,
       },
     });
@@ -615,9 +601,26 @@ export class Agent {
       );
     }
 
-    // Approval: the admin rule is the ceiling, the approval mode decides whether "allow" asks.
-    const approvalMode = this.approvalMode;
-    const asks = this.approvals.decide(tool.category, approvalMode) === 'ask';
+    // Plan writes documents only; code, configuration and the like wait for another mode.
+    if (
+      scope.mode === 'plan' &&
+      tool.category === 'write' &&
+      !(change && isDocumentPath(change.path))
+    ) {
+      recordAudit(
+        this.logger,
+        { type: 'tool.denied', tool: call.name, callId: call.id, reason: 'mode_not_permitted' },
+        opId,
+      );
+      return deny(
+        'mode_not_permitted',
+        `오류 [${ErrorCode.PolicyToolDenied}]: Plan 모드에서는 문서(.md, .txt 등)만 쓸 수 있습니다. 코드 변경은 계획에 적고, 사용자가 다른 모드로 바꾼 뒤 진행하세요.`,
+      );
+    }
+
+    // Approval: the admin rule is the ceiling, the mode decides whether "allow" asks.
+    const mode = scope.mode;
+    const asks = this.approvals.decide(tool.category, mode) === 'ask';
     if (asks) {
       recordAudit(
         this.logger,
@@ -636,7 +639,7 @@ export class Agent {
         ...(prepared?.details ? { details: prepared.details } : {}),
       },
       signal,
-      approvalMode,
+      mode,
     );
     if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
     if (asks || !outcome.allowed) {
