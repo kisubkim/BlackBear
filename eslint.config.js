@@ -111,7 +111,19 @@ export default tseslint.config(
       'no-console': 'error',
       'no-eval': 'error',
       'no-new-func': 'error',
+      // Processes are started only by the command runner (ADR 0006), nowhere else.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'ImportDeclaration[source.value=/^(node:)?child_process$/]',
+          message: '프로세스 실행은 packages/tools/src/exec/에서만 합니다 (ADR 0006).',
+        },
+      ],
     },
+  },
+  {
+    files: ['packages/tools/src/exec/**', '**/test/**', 'tools/**'],
+    rules: { 'no-restricted-syntax': 'off' },
   },
   ...boundaryConfigs,
   {

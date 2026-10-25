@@ -26,6 +26,7 @@ export interface ToolContextScope {
 
 export type ToolDenyReason =
   | 'shell_disabled'
+  | 'isolation_unavailable'
   | 'untrusted_disabled'
   | 'not_allowlisted'
   | 'model_not_permitted'
@@ -44,8 +45,14 @@ export function evaluateToolPermission(
   policy: EffectivePolicy,
   scope: ToolContextScope,
 ): ToolDecision {
-  // `execution` is typed as the literal 'disabled', so these locks are unconditional.
-  if (tool.capabilities.includes('shell.exec')) return { allowed: false, reason: 'shell_disabled' };
+  // Commands run only when the admin turned execution on and an isolation (or
+  // "none", if the admin allows it) is available here (ADR 0006).
+  if (tool.capabilities.includes('shell.exec')) {
+    if (policy.execution.shell !== 'enabled') return { allowed: false, reason: 'shell_disabled' };
+    if (policy.execution.isolation === null) {
+      return { allowed: false, reason: 'isolation_unavailable' };
+    }
+  }
   if (tool.trust !== 'builtin') return { allowed: false, reason: 'untrusted_disabled' };
   if (!policy.tools.allowed.includes(tool.name)) {
     return { allowed: false, reason: 'not_allowlisted' };
@@ -60,7 +67,8 @@ export function evaluateToolPermission(
 }
 
 export const TOOL_REASON_TEXT: Record<ToolDenyReason, string> = {
-  shell_disabled: '셸 실행은 OS 수준 격리가 구현될 때까지 비활성화되어 있습니다',
+  shell_disabled: '관리자 정책이 명령 실행을 허용하지 않습니다(execution.shell)',
+  isolation_unavailable: '이 PC에서 쓸 수 있는 실행 위치(격리)가 없습니다',
   untrusted_disabled: '신뢰되지 않은 도구 실행은 비활성화되어 있습니다',
   not_allowlisted: '관리자 정책이 허용하지 않은 도구입니다',
   model_not_permitted: '이 모델의 보안 프로필이 허용하지 않은 도구입니다',

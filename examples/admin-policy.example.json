@@ -2,11 +2,20 @@
   "schemaVersion": 2,
   "network": {
     "model": {
-      "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM (예시 주소)" }],
+      "allow": [
+        {
+          "url": "http://10.0.0.5:8000/v1",
+          "description": "사내 vLLM (예시 주소)"
+        }
+      ],
       "deny": ["openai.com", "anthropic.com", "googleapis.com"],
       "requireTls": false
     },
-    "tools": { "mode": "deny-all" }
+    "tools": {
+      "mode": "deny-all",
+      "allow": [],
+      "hostPorts": []
+    }
   },
   "modelProfiles": {
     "Qwen/Qwen2.5-Coder-32B-Instruct": {
@@ -44,7 +53,12 @@
     ],
     "shell": "disabled",
     "untrusted": "disabled",
-    "approval": { "read": "allow", "write": "allow", "commit": "ask" },
+    "approval": {
+      "read": "allow",
+      "write": "allow",
+      "commit": "ask",
+      "execute": "ask"
+    },
     "approvalModes": ["manual", "auto-edit"]
   },
   "files": {
@@ -56,5 +70,14 @@
   },
   "agent": {
     "maxIterations": 8
+  },
+  "execution": {
+    "shell": "disabled",
+    "isolation": ["wsl", "linux"],
+    "sandbox": {
+      "writable": ["."],
+      "gitWritable": false,
+      "showHome": false
+    }
   }
 }

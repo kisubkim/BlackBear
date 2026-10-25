@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import type { Agent } from '@blackbear/core';
+import type { Isolation } from '@blackbear/policy';
 import {
   AGENT_MODES,
   APPROVAL_MODES,
@@ -114,8 +115,39 @@ export interface ServerPort {
   remove(name: string): void;
 }
 
+/** Where and how commands run (`/sandbox`, ADR 0006). */
+export interface SandboxView {
+  enabled: boolean;
+  isolation: Isolation | null;
+  /** Isolations the admin allows that can run here. */
+  choices: readonly { id: Isolation; label: string; level: 'L0' | 'L2' }[];
+  label: string;
+  level: 'L0' | 'L2' | null;
+  writable: readonly string[];
+  gitWritable: boolean;
+  showHome: boolean;
+  network: 'deny-all' | 'allowlist';
+}
+
+export interface SandboxChange {
+  isolation?: Isolation;
+  writable?: string[];
+  gitWritable?: boolean;
+  showHome?: boolean;
+  network?: 'deny-all' | 'allowlist';
+}
+
+/** Saves sandbox choices within the admin policy; `set` returns notes on what was not applied. */
+export interface SandboxPort {
+  view(): SandboxView;
+  set(change: SandboxChange): string[];
+  /** Runs the isolation check (network cut off) and says what it found. */
+  check(): Promise<string>;
+}
+
 export interface AppContext {
   agent: Agent;
+  sandbox: SandboxPort | null;
   sessions: SessionPort | null;
   models: ModelPort;
   servers: ServerPort | null;
@@ -475,6 +507,133 @@ const server: SlashCommand<AppContext> = {
   },
 };
 
+function onOff(value: string): boolean | null {
+  if (['on', '켜기', 'true', 'yes'].includes(value)) return true;
+  if (['off', '끄기', 'false', 'no'].includes(value)) return false;
+  return null;
+}
+
+function sandboxLines(v: SandboxView): string[] {
+  if (!v.enabled) return ['명령 실행: 꺼짐 (관리자 정책 execution.shell)'];
+  return [
+    `명령 실행: ${v.label}${v.level ? ` (${v.level})` : ''}`,
+    `  실행 위치 고르기: ${v.choices.map((c) => `${c.id}=${c.label}${c.id === v.isolation ? '*' : ''}`).join(', ') || '(없음)'}`,
+    `  쓰기 허용 폴더: ${v.writable.join(', ') || '(없음)'}`,
+    `  .git 쓰기: ${v.gitWritable ? '허용' : '읽기 전용'} · 홈 폴더: ${v.showHome ? '보임' : '숨김'} · 네트워크: ${v.network === 'deny-all' ? '차단' : '허용 목록'}`,
+    ...(v.level === 'L0'
+      ? ['  ⚠ 격리 없음: 명령이 이 PC의 사용자 권한으로 실행되고 파일·네트워크 제한이 없습니다.']
+      : []),
+  ];
+}
+
+const SANDBOX_USAGE = [
+  '  /sandbox use <위치>        실행 위치 (wsl, linux, none - 관리자가 허용한 것만)',
+  '  /sandbox write <폴더...>   쓰기 허용 폴더 (. = 작업 폴더 전체)',
+  '  /sandbox git on|off        .git 쓰기 허용',
+  '  /sandbox home on|off       홈 폴더 보이기',
+  '  /sandbox net on|off        허용 목록 네트워크 (off = 모두 차단)',
+  '  /sandbox check             격리 동작 확인',
+  '  관리자 정책보다 넓힐 수는 없습니다. 바꾼 값은 사용자 설정에 저장됩니다.',
+];
+
+const sandbox: SlashCommand<AppContext> = {
+  name: 'sandbox',
+  args: '[use|write|git|home|net|check] [값]',
+  description: '명령 실행 위치·격리 범위 보기 / 바꾸기',
+  complete: (prefix, ctx) => {
+    const v = ctx.sandbox?.view();
+    if (!v?.enabled) return [];
+    const items = [
+      ...v.choices.map((c) => ({
+        value: `use ${c.id}`,
+        label: `use ${c.id}`,
+        description: `${c.label} (${c.level})${c.id === v.isolation ? ' · 현재' : ''}`,
+      })),
+      {
+        value: `git ${v.gitWritable ? 'off' : 'on'}`,
+        label: `git ${v.gitWritable ? 'off' : 'on'}`,
+        description: '.git 쓰기 허용 바꾸기',
+      },
+      {
+        value: `home ${v.showHome ? 'off' : 'on'}`,
+        label: `home ${v.showHome ? 'off' : 'on'}`,
+        description: '홈 폴더 보이기 바꾸기',
+      },
+      {
+        value: `net ${v.network === 'deny-all' ? 'on' : 'off'}`,
+        label: `net ${v.network === 'deny-all' ? 'on' : 'off'}`,
+        description: '허용 목록 네트워크 바꾸기',
+      },
+      { value: 'check', label: 'check', description: '격리 동작 확인' },
+      { value: 'status', label: 'status', description: '현재 설정과 사용법' },
+    ];
+    return items.filter((i) => i.value.startsWith(prefix));
+  },
+  run: async (args, ctx, io) => {
+    const port = ctx.sandbox;
+    if (!port) {
+      io.print('info', '이 실행에서는 명령 실행 설정을 쓸 수 없습니다.');
+      return;
+    }
+    const [sub = 'status', ...rest] = args.split(/\s+/).filter((t) => t !== '');
+    const show = (notes: string[] = []): void =>
+      io.print('info', [...sandboxLines(port.view()), ...notes].join('\n'));
+    try {
+      switch (sub) {
+        case 'status':
+          io.print('info', [...sandboxLines(port.view()), '', ...SANDBOX_USAGE].join('\n'));
+          return;
+        case 'check':
+          io.print('info', `격리 확인 중…`);
+          io.print('info', await port.check());
+          return;
+        case 'use': {
+          const id = rest[0] as Isolation | undefined;
+          if (!id) {
+            io.print('error', '실행 위치가 필요합니다. 예: /sandbox use wsl');
+            return;
+          }
+          show(port.set({ isolation: id }));
+          return;
+        }
+        case 'write':
+          if (rest.length === 0) {
+            io.print(
+              'error',
+              '폴더가 필요합니다. 예: /sandbox write src test  (. = 작업 폴더 전체)',
+            );
+            return;
+          }
+          show(port.set({ writable: rest }));
+          return;
+        case 'git':
+        case 'home':
+        case 'net': {
+          const value = onOff(rest[0] ?? '');
+          if (value === null) {
+            io.print('error', `on 또는 off를 적으세요. 예: /sandbox ${sub} on`);
+            return;
+          }
+          show(
+            port.set(
+              sub === 'git'
+                ? { gitWritable: value }
+                : sub === 'home'
+                  ? { showHome: value }
+                  : { network: value ? 'allowlist' : 'deny-all' },
+            ),
+          );
+          return;
+        }
+        default:
+          io.print('error', `알 수 없는 하위 명령입니다: ${sub}\n${SANDBOX_USAGE.join('\n')}`);
+      }
+    } catch (err) {
+      io.print('error', err instanceof Error ? err.message : String(err));
+    }
+  },
+};
+
 const sessions: SlashCommand<AppContext> = {
   name: 'sessions',
   args: '[all]',
@@ -615,6 +774,7 @@ const registry = new CommandRegistry<AppContext>([
   server,
   mode,
   approval,
+  sandbox,
   undo,
   changes,
   level,

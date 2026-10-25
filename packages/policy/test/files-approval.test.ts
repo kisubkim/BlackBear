@@ -200,11 +200,13 @@ describe('write approval and approval modes (ADR 0005 §8)', () => {
     ).toBe(expected);
   });
 
-  it('never runs commands without asking, in any mode', () => {
-    const engine = new ApprovalEngine({ execute: 'allow' }, NON_INTERACTIVE_APPROVALS);
-    for (const mode of ['manual', 'auto-edit', 'auto'] as const) {
-      expect(engine.decide('execute', mode)).toBe('ask');
-    }
+  it('runs commands without asking only in auto mode with the admin rule "allow" (ADR 0006 C)', () => {
+    const open = new ApprovalEngine({ execute: 'allow' }, NON_INTERACTIVE_APPROVALS);
+    expect(open.decide('execute', 'manual')).toBe('ask');
+    expect(open.decide('execute', 'auto-edit')).toBe('ask');
+    expect(open.decide('execute', 'auto')).toBe('allow');
+    const asking = new ApprovalEngine({ execute: 'ask' }, NON_INTERACTIVE_APPROVALS);
+    expect(asking.decide('execute', 'auto')).toBe('ask');
   });
 
   it('marks automatic approvals and keeps session grants per file', async () => {

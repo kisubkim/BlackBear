@@ -14,6 +14,7 @@ import { createSession } from './session.js';
 import type { Session, SessionOptions } from './session.js';
 import { createModelPort } from './model-port.js';
 import { ConnectionManager } from './connections.js';
+import { createSandboxPort } from './sandbox-port.js';
 import {
   AlertCenter,
   App,
@@ -181,6 +182,7 @@ export async function runInteractive(
       sessions={session.recorder}
       models={createModelPort(runtime, session.agent, connections)}
       servers={serverPort(connections)}
+      sandbox={createSandboxPort(runtime, session.agent)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
       alerts={alerts}

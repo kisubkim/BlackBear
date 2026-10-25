@@ -1,0 +1,307 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { BUILTIN_SENSITIVE_PATTERNS, SensitivePathMatcher } from '@blackbear/policy';
+import type { ExecutionPolicy } from '@blackbear/policy';
+import {
+  APPCONTAINER_PS1,
+  appContainerName,
+  createExecRunner,
+  decodeWindowsOutput,
+  runCommandTool,
+  sandboxScript,
+  shQuote,
+  toWslPath,
+} from '@blackbear/tools';
+import type { ExecRunner, ToolContext } from '@blackbear/tools';
+
+const files = new SensitivePathMatcher(BUILTIN_SENSITIVE_PATTERNS);
+const policy = (over: Partial<ExecutionPolicy> = {}): ExecutionPolicy => ({
+  shell: 'enabled',
+  untrustedTools: 'disabled',
+  isolations: ['wsl', 'linux', 'none'],
+  isolation: 'linux',
+  sandbox: { writable: ['.'], gitWritable: false, showHome: false, readable: [] },
+  network: { mode: 'deny-all', allow: [], hostPorts: [] },
+  ...over,
+});
+const signal = new AbortController().signal;
+
+describe('sandbox script', () => {
+  it('cuts the network, hides home, keeps .git read-only and masks sensitive files', () => {
+    const script = sandboxScript({
+      policy: policy(),
+      workspace: '/mnt/d/work',
+      hidden: [
+        { path: '.env', dir: false },
+        { path: 'keys/.ssh', dir: true },
+      ],
+      gitExists: true,
+      runDir: '/tmp/run',
+    });
+    expect(script).toContain('--unshare-net');
+    expect(script).toContain('--clearenv');
+    expect(script).toContain("--bind '/mnt/d/work' '/mnt/d/work'");
+    expect(script).toContain("--ro-bind '/mnt/d/work/.git' '/mnt/d/work/.git'");
+    expect(script).toContain("--ro-bind /dev/null '/mnt/d/work/.env'");
+    expect(script).toContain("--tmpfs '/mnt/d/work/keys/.ssh'");
+    expect(script).toContain('--tmpfs /home');
+    expect(script).not.toContain('bridge.py');
+    // The command comes from a file, never from the command line.
+    expect(script).toContain("CMD=$(cat '/tmp/run/command.sh')");
+  });
+
+  it('starts the bridge and sets the proxy for an allowlist', () => {
+    const script = sandboxScript({
+      policy: policy({
+        network: {
+          mode: 'allowlist',
+          allow: [{ host: 'example.com', ports: [443] }],
+          hostPorts: [8000],
+        },
+      }),
+      workspace: '/w',
+      hidden: [],
+      gitExists: false,
+      runDir: '/tmp/run',
+    });
+    expect(script).toContain('--unshare-net');
+    expect(script).toContain('outside "$SOCKDIR/s"');
+    expect(script).toContain('"hostPorts":[8000]');
+    expect(script).toContain('--setenv HTTPS_PROXY http://127.0.0.1:3128');
+    expect(script).toContain('inside /run/bb/net/s 8000');
+  });
+
+  it('binds only the writable folders and can show home or allow .git', () => {
+    const script = sandboxScript({
+      policy: policy({
+        sandbox: { writable: ['src', './test/'], gitWritable: true, showHome: true, readable: [] },
+      }),
+      workspace: '/w',
+      hidden: [],
+      gitExists: true,
+      runDir: '/r',
+    });
+    expect(script).toContain("--ro-bind '/w' '/w'");
+    expect(script).toContain("--bind-try '/w/src' '/w/src'");
+    expect(script).toContain("--bind-try '/w/test' '/w/test'");
+    expect(script).not.toContain("'/w/.git'");
+    expect(script).toContain('--ro-bind-try "$HOME" "$HOME"');
+  });
+
+  it('quotes for bash and converts Windows paths', () => {
+    expect(shQuote("it's")).toBe(`'it'"'"'s'`);
+    expect(toWslPath('D:\\AI_dev\\Claude\\x')).toBe('/mnt/d/AI_dev/Claude/x');
+    expect(toWslPath('C:\\')).toBe('/mnt/c');
+  });
+
+  it('reads Windows console output in the system code page when it is not UTF-8', () => {
+    expect(decodeWindowsOutput(Buffer.from('한글', 'utf8'))).toBe('한글');
+    expect(decodeWindowsOutput(Buffer.from([0xc7, 0xd1, 0xb1, 0xdb]))).toBe('한글'); // CP949
+  });
+});
+
+describe('runner without isolation (this machine)', () => {
+  const ws = mkdtempSync(join(tmpdir(), 'blackbear-exec-'));
+  const runner = createExecRunner(policy({ isolation: 'none' }), { files }) as ExecRunner;
+
+  it('is not created when execution is off', () => {
+    expect(createExecRunner(policy({ shell: 'disabled' }), { files })).toBeNull();
+    expect(createExecRunner(policy({ isolation: null }), { files })).toBeNull();
+  });
+
+  it('says it is not isolated', () => {
+    expect(runner.level).toBe('L0');
+    expect(runner.label).toContain('격리 없음');
+  });
+
+  it('runs a command in the workspace and returns its output and exit code', async () => {
+    writeFileSync(join(ws, 'hello.txt'), 'hello from file\n');
+    const command =
+      process.platform === 'win32' ? 'type hello.txt & exit /b 3' : 'cat hello.txt; exit 3';
+    const result = await runner.run({ command, cwd: ws, timeoutMs: 20_000, signal });
+    expect(result.output).toContain('hello from file');
+    expect(result.exitCode).toBe(3);
+  });
+
+  it('keeps the head and tail of a long output', async () => {
+    const result = await runner.run({
+      command: `node -e "process.stdout.write('A'.repeat(100000) + 'END')"`,
+      cwd: ws,
+      timeoutMs: 20_000,
+      signal,
+    });
+    expect(result.truncated).toBe(true);
+    expect(result.outputBytes).toBe(100_003);
+    expect(result.output.endsWith('END')).toBe(true);
+    expect(result.output).toContain('바이트 생략');
+  });
+
+  it('stops a command at the time limit', async () => {
+    const result = await runner.run({
+      command: `node -e "setTimeout(() => {}, 30000)"`,
+      cwd: ws,
+      timeoutMs: 500,
+      signal,
+    });
+    expect(result.timedOut).toBe(true);
+    expect(result.durationMs).toBeLessThan(15_000);
+  });
+});
+
+describe('run_command tool', () => {
+  const ws = mkdtempSync(join(tmpdir(), 'blackbear-runcmd-'));
+  const fake = (level: 'L0' | 'L2'): ExecRunner => ({
+    isolation: level === 'L0' ? 'none' : 'wsl',
+    level,
+    label: level === 'L0' ? '격리 없음 · 네트워크 제한 없음' : 'WSL 격리 · 네트워크 차단',
+    probe: () => Promise.resolve({ ok: true, detail: 'ok' }),
+    run: (r) =>
+      Promise.resolve({
+        exitCode: 0,
+        output: `ran: ${r.command}`,
+        outputBytes: 10,
+        truncated: false,
+        durationMs: 5,
+        timedOut: false,
+        cancelled: false,
+      }),
+  });
+  const ctx = (exec?: ExecRunner): ToolContext => ({
+    signal,
+    workspaceRoot: ws,
+    files,
+    opId: 'op',
+    ...(exec ? { exec } : {}),
+  });
+
+  it('shows the command, place and level for approval, then runs it', async () => {
+    const prepared = await runCommandTool.prepare?.({ command: 'npm test' }, ctx(fake('L2')));
+    expect(prepared?.details?.lines).toEqual(
+      expect.arrayContaining(['  npm test', '실행 위치: WSL 격리 · 네트워크 차단 (L2)']),
+    );
+    expect(await prepared?.run()).toContain('ran: npm test');
+    expect(prepared?.outcome).toMatchObject({ exitCode: 0, commandHash: expect.any(String) });
+  });
+
+  it('warns plainly when the command runs without isolation', async () => {
+    const prepared = await runCommandTool.prepare?.({ command: 'dir' }, ctx(fake('L0')));
+    expect(prepared?.details?.title).toContain('격리 없음');
+    expect(prepared?.details?.lines.join('\n')).toContain('파일·네트워크 제한이 없습니다');
+  });
+
+  it('refuses without a runner and with bad arguments', async () => {
+    await expect(runCommandTool.prepare?.({ command: 'ls' }, ctx())).rejects.toThrow(
+      '실행할 수 있는 위치',
+    );
+    await expect(runCommandTool.prepare?.({ command: ' ' }, ctx(fake('L2')))).rejects.toThrow(
+      'command',
+    );
+  });
+});
+
+/** WSL with bubblewrap on this machine (the developer PC); skipped elsewhere. */
+function wslWithBwrap(): boolean {
+  if (process.platform !== 'win32') return false;
+  const probe = spawnSync('wsl.exe', ['--exec', 'bash', '-c', 'command -v bwrap'], {
+    encoding: 'utf8',
+    timeout: 20_000,
+    windowsHide: true,
+  });
+  return probe.status === 0 && probe.stdout.includes('bwrap');
+}
+
+describe.runIf(wslWithBwrap())('WSL isolation (live)', () => {
+  const ws = mkdtempSync(join(tmpdir(), 'blackbear-wsl-'));
+  mkdirSync(join(ws, '.git'));
+  writeFileSync(join(ws, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(ws, '.env'), 'TOKEN=secret-live-test\n');
+  const runner = createExecRunner(policy({ isolation: 'wsl' }), { files }) as ExecRunner;
+  const run = (command: string) => runner.run({ command, cwd: ws, timeoutMs: 60_000, signal });
+
+  it('passes its own check (outside network cut off)', async () => {
+    expect(await runner.probe()).toMatchObject({ ok: true });
+  }, 60_000);
+
+  it('blocks the network, .git writes, sensitive files and Windows programs', async () => {
+    const result = await run(
+      [
+        'timeout 3 bash -c "echo > /dev/tcp/1.1.1.1/443" 2>/dev/null && echo NET-OPEN || echo NET-BLOCKED',
+        'echo x > .git/HEAD 2>/dev/null && echo GIT-WRITTEN || echo GIT-READONLY',
+        'grep -q secret-live-test .env 2>/dev/null && echo ENV-READ || echo ENV-HIDDEN',
+        'cmd.exe /c echo x >/dev/null 2>&1 && echo WIN-RAN || echo WIN-BLOCKED',
+        'echo ok > written.txt && echo WS-WRITE',
+      ].join('; '),
+    );
+    expect(result.output).toContain('NET-BLOCKED');
+    expect(result.output).toContain('GIT-READONLY');
+    expect(result.output).toContain('ENV-HIDDEN');
+    expect(result.output).toContain('WIN-BLOCKED');
+    expect(result.output).toContain('WS-WRITE');
+  }, 60_000);
+});
+
+describe('AppContainer', () => {
+  it('uses one container per workspace', () => {
+    const a = appContainerName('D:\\work\\a');
+    expect(a).toMatch(/^Blackbear\.[0-9a-f]{16}$/);
+    expect(appContainerName('d:\\WORK\\a')).toBe(a); // same folder, any case
+    expect(appContainerName('D:\\work\\b')).not.toBe(a);
+  });
+
+  it('withholds access instead of relying on deny entries', () => {
+    // Windows does not apply deny entries to the container SID (found in the PoC).
+    expect(APPCONTAINER_PS1).not.toMatch(/\/deny/);
+    expect(APPCONTAINER_PS1).toContain('/inheritance:d');
+    expect(APPCONTAINER_PS1).toContain("Withhold $git '(OI)(CI)RX'");
+  });
+
+  it('says the network allowlist does not apply', () => {
+    const runner = createExecRunner(
+      policy({
+        isolation: 'appcontainer',
+        network: {
+          mode: 'allowlist',
+          allow: [{ host: 'example.com', ports: [443] }],
+          hostPorts: [],
+        },
+      }),
+      { files },
+    );
+    expect(runner?.label).toContain('AppContainer는 허용 목록 미지원');
+  });
+});
+
+describe.runIf(process.platform === 'win32')('AppContainer isolation (live)', () => {
+  const ws = mkdtempSync(join(tmpdir(), 'blackbear-ac-'));
+  mkdirSync(join(ws, '.git'));
+  writeFileSync(join(ws, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(ws, '.env'), 'TOKEN=secret-ac-test\n');
+  const runner = createExecRunner(policy({ isolation: 'appcontainer' }), { files }) as ExecRunner;
+
+  it('passes its own check and blocks .env, .git writes and files outside', async () => {
+    expect(await runner.probe()).toMatchObject({ ok: true });
+    const outside = join(tmpdir(), `blackbear-ac-outside-${process.pid}.txt`);
+    const result = await runner.run({
+      command: [
+        'type .env',
+        'echo y> .git\\HEAD',
+        `echo y> "${outside}"`,
+        'echo ok> written.txt',
+      ].join(' & '),
+      cwd: ws,
+      timeoutMs: 60_000,
+      signal,
+    });
+    // Judged by the files themselves: cmd's exit codes after a failed redirection are unreliable.
+    expect(result.output).not.toContain('secret-ac-test');
+    expect(readFileSync(join(ws, '.git', 'HEAD'), 'utf8')).toBe('ref: refs/heads/main\n');
+    expect(existsSync(outside)).toBe(false);
+    expect(readFileSync(join(ws, 'written.txt'), 'utf8')).toContain('ok');
+  }, 90_000);
+});

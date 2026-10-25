@@ -8,7 +8,9 @@ import type { Io } from '../io.js';
 import { createProvider, loadRuntime } from '../runtime.js';
 import type { Runtime, RuntimeDeps } from '../runtime.js';
 import type { GlobalOptions } from '../args.js';
+import { SensitivePathMatcher } from '@blackbear/policy';
 import type { LlmServer } from '@blackbear/policy';
+import { createExecRunner } from '@blackbear/tools';
 
 type Status = 'OK' | 'WARN' | 'FAIL' | 'SKIP';
 
@@ -129,7 +131,21 @@ async function runtimeChecks(
   for (const note of policy.notes) {
     if (note.kind.startsWith('user_')) add('WARN', '정책 참고', `${note.kind}: ${note.detail}`);
   }
-  add('OK', '실행 잠금', '셸 실행·비신뢰 도구 비활성화 (Phase 1 고정)');
+  add('OK', '비신뢰 도구', '비활성화 (고정)');
+  const execution = runtime.policy.execution;
+  const runner = createExecRunner(execution, {
+    files: new SensitivePathMatcher(runtime.policy.files.deny),
+  });
+  if (execution.shell !== 'enabled') add('OK', '명령 실행', '꺼짐 (관리자 정책 execution.shell)');
+  else if (!runner)
+    add('WARN', '명령 실행', '켜져 있지만 이 PC에서 쓸 수 있는 실행 위치가 없습니다');
+  else {
+    const probe = await runner.probe();
+    if (!probe.ok) add('FAIL', '명령 실행', `${runner.label}: ${probe.reason}`);
+    else if (runner.level === 'L0')
+      add('WARN', '명령 실행', `${runner.label} - 격리 없이 실행됩니다`);
+    else add('OK', '명령 실행', `${runner.label} - ${probe.detail}`);
+  }
 
   if (config.provider.type === 'mock') {
     add('OK', '프로바이더', 'mock (네트워크 없음)');

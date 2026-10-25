@@ -11,7 +11,12 @@ export function adminFrom(admin: unknown): { policy: AdminPolicy; version: 1 | 2
   return { policy: parsed.data, version: parsed.sourceVersion };
 }
 
-export function policyFrom(admin: unknown, user: unknown = {}): EffectivePolicy {
+/** `platform` decides which isolations can run (ADR 0006); defaults to this machine's. */
+export function policyFrom(
+  admin: unknown,
+  user: unknown = {},
+  platform?: NodeJS.Platform,
+): EffectivePolicy {
   const parsed = admin === null ? null : adminFrom(admin);
   return resolvePolicy({
     admin: {
@@ -21,5 +26,6 @@ export function policyFrom(admin: unknown, user: unknown = {}): EffectivePolicy 
       policy: parsed?.policy ?? null,
     },
     user: { source: { status: 'loaded', path: 'user.json' }, config: UserConfigSchema.parse(user) },
+    ...(platform === undefined ? {} : { platform }),
   });
 }
