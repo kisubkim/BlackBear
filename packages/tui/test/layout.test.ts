@@ -28,6 +28,21 @@ describe('transcript rows', () => {
     expect(user[1]).toMatchObject({ gutter: '› ', text: '질문', userStart: true, line: 3 });
   });
 
+  it('indents notices like message text, keeping their own indentation', () => {
+    const rows = lineRows(
+      { id: 4, kind: 'info', text: '상태\n  모델 x\naaaa bbbb ccc' },
+      0,
+      12,
+      [],
+    );
+    expect(rows.map((r) => [r.gutter, r.text])).toEqual([
+      ['  ', '상태'],
+      ['  ', '  모델 x'],
+      ['  ', 'aaaa bbbb '],
+      ['  ', 'ccc'],
+    ]);
+  });
+
   it('reuses rows of unchanged lines and rebuilds them on a width change', () => {
     const t = new TranscriptRows();
     const lines: Line[] = [{ id: 1, kind: 'info', text: 'x'.repeat(30) }];

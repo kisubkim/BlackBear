@@ -1,6 +1,7 @@
 # ADR 0006: Phase 5 명령 실행 도구와 OS 집행 어댑터
 
 - 상태: 채택(Accepted)
+- 일부 대체: 역할 모드·진행 방식은 [ADR 0007](0007-unified-modes.md)의 모드 하나로 통합(2026-10-25)
 - 날짜: 2026-10-25
 - 결정자: 권리자(Kisub Kim)
 - 관련: [ROADMAP](../ROADMAP.md) Phase 5, [SECURITY_ARCHITECTURE](../SECURITY_ARCHITECTURE.md) §3(집행 수준)·§6(네트워크), AGENTS.md(셸 도구 조건), [ADR 0005](0005-phase4-write-tools.md) §8(진행 방식)

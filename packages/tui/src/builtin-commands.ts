@@ -1,27 +1,19 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { initPrompt, savePrompt, sessionRecordPath } from '@blackbear/core';
 import type { Agent } from '@blackbear/core';
-import type { Isolation } from '@blackbear/policy';
-import {
-  AGENT_MODES,
-  APPROVAL_MODES,
-  APPROVAL_MODE_DESCRIPTION,
-  APPROVAL_MODE_LABEL,
-  approvalModeRank,
-  isApprovalMode,
-  MODE_AVAILABLE_FROM,
-  MODE_LABEL,
-  availableModes,
-  isAgentMode,
-  modeRank,
-} from '@blackbear/policy';
+import { PROJECT_INSTRUCTIONS_FILE, PROJECT_STATUS_FILE } from '@blackbear/tools';
+import type { ProjectFiles } from '@blackbear/tools';
+import type { AgentMode, Isolation } from '@blackbear/policy';
+import { AGENT_MODES, MODE_LABEL, isAgentMode, modeRank } from '@blackbear/policy';
 import { REASONING_EFFORTS } from '@blackbear/providers';
 import type { ChatMessage, ReasoningEffort } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { CommandRegistry } from './commands.js';
 import { padToWidth } from './width.js';
 import type { SlashCommand } from './commands.js';
+import type { TableRow } from './transcript.js';
 
 /** Session operations the TUI needs; implemented by the CLI's SessionRecorder. */
 export interface SessionPort {
@@ -148,6 +140,8 @@ export interface SandboxPort {
 export interface AppContext {
   agent: Agent;
   sandbox: SandboxPort | null;
+  /** Saves the mode a session starts in (user settings); null where nothing is saved. */
+  saveMode: ((mode: AgentMode) => void) | null;
   sessions: SessionPort | null;
   models: ModelPort;
   servers: ServerPort | null;
@@ -162,8 +156,8 @@ export interface AppContext {
   resetScreen(messages: readonly ChatMessage[], note?: string): void;
   /** Models from the server (fetched once at start), for /model choices. */
   modelChoices: readonly ModelChoice[];
-  /** Details shown by /status (server, limits, policy). */
-  statusLines(): string[];
+  /** Rows shown by /status (server, limits, policy, project files). */
+  statusRows(): readonly TableRow[];
   /** Switches answers between Markdown rendering and raw text; returns the new state. */
   toggleMarkdown(): boolean;
   /** Opens the alert list above the input. */
@@ -177,7 +171,7 @@ export const KEY_HELP = [
   '  Ctrl+A/E, Home/End  줄 처음/끝   Ctrl+←/→  단어 이동',
   '  Ctrl+U/K         줄 앞/뒤 지우기   Ctrl+W  단어 지우기',
   '  /                명령 목록(↑↓ 선택, Enter 실행, Tab 완성, Esc 닫기)',
-  '  Shift+Tab        진행 방식 전환 (수동 → 편집 자동 → 자동, 관리자가 허용한 것만)   역할 모드는 /mode',
+  '  Shift+Tab        모드 전환 (Plan → 수동 → 편집 자동 → 자동, 관리자가 허용한 것만)   /mode 로도 전환',
   '  ?                (입력창이 비었을 때) 이 도움말',
   '  응답 중 Enter     입력을 대기열에 넣고 응답이 끝나면 차례로 처리 (Esc: 취소하고 대기열을 입력창으로)',
   '  Esc              응답 취소 / 입력 지우기   Ctrl+C  응답 취소 → 입력 지우기 → 종료',
@@ -274,91 +268,91 @@ const model: SlashCommand<AppContext> = {
   },
 };
 
+/** "/mode default auto" → start mode to save; otherwise null. */
+function defaultModeArg(args: string): string | null {
+  const match = /^default(?:\s+(\S+))?$/i.exec(args);
+  return match ? (match[1] ?? '').toLowerCase() : null;
+}
+
 const mode: SlashCommand<AppContext> = {
   name: 'mode',
-  args: '[모드]',
-  description: '에이전트 모드 보기 / 바꾸기',
-  complete: (prefix, ctx) =>
-    availableModes(ctx.agent.profile)
+  args: '[모드 | default <모드>]',
+  description: '모드 보기 / 바꾸기 (plan · manual · auto-edit · auto), default로 시작 모드 저장',
+  complete: (prefix, ctx) => [
+    ...ctx.agent.modes
       .filter((m) => m.startsWith(prefix))
-      .map((m) => ({ value: m, label: m, description: MODE_LABEL[m] })),
-  run: (args, ctx, io) => {
-    const available = availableModes(ctx.agent.profile);
-    if (args === '') {
-      const ceiling = modeRank(ctx.agent.profile.maxMode);
-      const lines = AGENT_MODES.map((m) => {
-        const mark = m === ctx.agent.mode ? '*' : ' ';
-        const note = available.includes(m)
-          ? ''
-          : modeRank(m) > ceiling
-            ? '  (이 모델의 보안 프로필 상한 초과)'
-            : `  (${MODE_AVAILABLE_FROM[m]}부터)`;
-        return `  ${mark} ${MODE_LABEL[m]}${note}`;
-      });
-      io.print('info', `에이전트 모드\n${lines.join('\n')}`);
-      return;
-    }
-    const requested = args.toLowerCase();
-    if (!isAgentMode(requested)) {
-      io.print('error', `알 수 없는 모드입니다: ${args}`);
-      return;
-    }
-    if (!available.includes(requested)) {
-      io.print(
-        'error',
-        `${MODE_LABEL[requested]} 모드는 아직 사용할 수 없습니다 (${MODE_AVAILABLE_FROM[requested]} 예정 또는 모델 프로필 상한 ${ctx.agent.profile.maxMode}).`,
-      );
-      return;
-    }
-    io.print('info', `모드: ${MODE_LABEL[ctx.agent.setMode(requested)]}`);
-  },
-};
-
-const approval: SlashCommand<AppContext> = {
-  name: 'approval',
-  args: '[방식]',
-  description: '진행 방식 보기 / 바꾸기 (수동 · 편집 자동 · 자동)',
-  complete: (prefix, ctx) =>
-    ctx.agent.approvalModes
-      .filter((m) => m.startsWith(prefix))
+      // "auto" typed in full must not pick "auto-edit".
+      .sort((x, y) => Number(y === prefix) - Number(x === prefix))
       .map((m) => ({
         value: m,
         label: m,
-        description: `${APPROVAL_MODE_LABEL[m]} - ${APPROVAL_MODE_DESCRIPTION[m]}${m === ctx.agent.approvalMode ? ' · 현재' : ''}`,
+        description: `${MODE_LABEL[m]} - ${ctx.agent.describeMode(m)}${m === ctx.agent.mode ? ' · 현재' : ''}`,
       })),
+    ...(ctx.saveMode && 'default'.startsWith(prefix) && prefix !== ''
+      ? [
+          {
+            value: 'default ',
+            label: 'default',
+            description: '시작 모드로 저장: /mode default <모드>',
+          },
+        ]
+      : []),
+  ],
   run: (args, ctx, io) => {
-    const selectable = ctx.agent.approvalModes;
+    const selectable = ctx.agent.modes;
     if (args === '') {
-      const lines = APPROVAL_MODES.map((m) => {
-        const mark = m === ctx.agent.approvalMode ? '*' : ' ';
-        const note = selectable.includes(m)
-          ? ''
-          : approvalModeRank(m) > approvalModeRank(ctx.agent.profile.maxApprovalMode)
-            ? '  (이 모델의 보안 프로필 상한 초과)'
-            : '  (관리자 정책이 허용하지 않음)';
-        return `  ${mark} ${m.padEnd(9)} ${APPROVAL_MODE_LABEL[m]} - ${APPROVAL_MODE_DESCRIPTION[m]}${note}`;
-      });
+      io.table(
+        '모드 (Shift+Tab으로 전환, /mode default <모드> 로 시작 모드 저장)',
+        AGENT_MODES.map((m) => ({
+          label: `${m === ctx.agent.mode ? '● ' : '  '}${MODE_LABEL[m]}`,
+          value: `${m} · ${
+            selectable.includes(m)
+              ? ctx.agent.describeMode(m)
+              : modeRank(m) > modeRank(ctx.agent.profile.maxMode)
+                ? '이 모델의 보안 프로필 상한 초과'
+                : '관리자 정책이 허용하지 않음'
+          }`,
+        })),
+      );
       io.print(
         'info',
-        [
-          '진행 방식 (Shift+Tab으로도 전환)',
-          ...lines,
-          '  민감 파일·.git·작업 폴더 밖 쓰기 금지, 충돌 감지, /undo 는 어느 방식에서나 그대로입니다.',
-        ].join('\n'),
+        '자동·승인은 관리자 정책(modes.approval)에 따릅니다. 민감 파일·.git·작업 폴더 밖 쓰기 금지와 /undo 는 어느 모드에서나 그대로입니다.',
       );
       return;
     }
-    const requested = args.toLowerCase();
-    if (!isApprovalMode(requested)) {
-      io.print('error', `알 수 없는 진행 방식입니다: ${args} (${APPROVAL_MODES.join(', ')})`);
+    const saving = defaultModeArg(args);
+    const requested = saving ?? args.toLowerCase();
+    if (saving === '') {
+      io.print('error', `저장할 모드를 지정하세요: /mode default <${selectable.join('|')}>`);
+      return;
+    }
+    if (!isAgentMode(requested)) {
+      io.print('error', `알 수 없는 모드입니다: ${requested} (${AGENT_MODES.join(', ')})`);
       return;
     }
     if (!selectable.includes(requested)) {
-      io.print('error', `${APPROVAL_MODE_LABEL[requested]} 방식은 정책상 쓸 수 없습니다.`);
+      io.print('error', `${MODE_LABEL[requested]} 모드는 정책상 쓸 수 없습니다.`);
       return;
     }
-    const now = ctx.agent.setApprovalMode(requested);
-    io.print('info', `진행 방식: ${APPROVAL_MODE_LABEL[now]} - ${APPROVAL_MODE_DESCRIPTION[now]}`);
+    const now = ctx.agent.setMode(requested);
+    io.print('info', `모드: ${MODE_LABEL[now]} - ${ctx.agent.describeMode(now)}`);
+    if (saving === null) return;
+    if (!ctx.saveMode) {
+      io.print('error', '이 실행에서는 시작 모드를 저장할 수 없습니다.');
+      return;
+    }
+    try {
+      ctx.saveMode(now);
+      io.print(
+        'info',
+        `다음 실행부터 ${MODE_LABEL[now]} 모드로 시작합니다(사용자 설정 agent.mode).`,
+      );
+    } catch (err) {
+      io.print(
+        'error',
+        `시작 모드를 저장하지 못했습니다: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
   },
 };
 
@@ -674,7 +668,7 @@ const resume: SlashCommand<AppContext> = {
         description: `${formatTime(s.updatedAt)} · 메시지 ${s.messageCount}개`,
         ...(s.preview && s.preview !== s.title ? { detail: `마지막 질문: ${s.preview}` } : {}),
       })),
-  run: (args, ctx, io) => {
+  run: async (args, ctx, io) => {
     if (!ctx.sessions) {
       io.print('info', '세션 저장이 꺼져 있어 이어갈 수 없습니다.');
       return;
@@ -683,12 +677,94 @@ const resume: SlashCommand<AppContext> = {
       io.print('error', '/resume 뒤에 공백을 넣으면 고를 수 있는 세션 목록이 나옵니다.');
       return;
     }
+    let title: string;
+    let messages: readonly ChatMessage[];
     try {
       const loaded = ctx.sessions.resume(args);
-      ctx.resetScreen(loaded.messages, `이전 대화를 이어갑니다: ${loaded.summary.title}`);
+      title = loaded.summary.title;
+      messages = loaded.messages;
     } catch (err) {
       io.print('error', err instanceof Error ? err.message : String(err));
+      return;
     }
+    // The chat comes from the session; the rest of the context from the project files.
+    const files = await ctx.agent.refreshProject();
+    ctx.resetScreen(messages, `이전 대화를 이어갑니다: ${title}\n${projectNote(files)}`);
+  },
+};
+
+/** One line on the project files that go with every request (shown on /resume). */
+export function projectNote(files: ProjectFiles): string {
+  const parts = [
+    ...(files.instructions ? [PROJECT_INSTRUCTIONS_FILE] : []),
+    ...(files.status
+      ? [`${PROJECT_STATUS_FILE}(${formatTime(files.status.modifiedAt)} 갱신)`]
+      : []),
+    ...(files.sessionCount > 0 ? [`세션 기록 ${files.sessionCount}개`] : []),
+  ];
+  return parts.length > 0
+    ? `프로젝트 파일도 함께 읽습니다: ${parts.join(', ')}`
+    : `프로젝트 파일이 없습니다. /init 으로 ${PROJECT_INSTRUCTIONS_FILE}, /save 로 작업 상태를 남길 수 있습니다.`;
+}
+
+/** Writing project files needs tools that read and write. */
+function canWriteFiles(agent: Agent): boolean {
+  const categories = agent.toolCategories;
+  return categories.has('read') && categories.has('write');
+}
+
+const NEEDS_TOOLS =
+  '파일을 읽고 쓰는 도구가 필요합니다. 도구 호출을 지원하는 모델·서버(/server, toolCalling)와 관리자 정책의 read_file·create_file·edit_file 허용을 확인하세요.';
+
+const init: SlashCommand<AppContext> = {
+  name: 'init',
+  description: `프로젝트를 살펴보고 ${PROJECT_INSTRUCTIONS_FILE}(프로젝트 지침) 만들기·고치기`,
+  run: async (_args, ctx, io) => {
+    if (!canWriteFiles(ctx.agent)) {
+      io.print('error', NEEDS_TOOLS);
+      return;
+    }
+    const files = await ctx.agent.refreshProject();
+    await io.ask(initPrompt(files.instructions !== null), '/init');
+  },
+};
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+const save: SlashCommand<AppContext> = {
+  name: 'save',
+  args: '[메모]',
+  description: `작업 상태(${PROJECT_STATUS_FILE})와 이번 세션 기록(.blackbear/sessions) 남기기`,
+  run: async (args, ctx, io) => {
+    if (!canWriteFiles(ctx.agent)) {
+      io.print('error', NEEDS_TOOLS);
+      return;
+    }
+    if (ctx.agent.conversation.length === 0) {
+      io.print('error', '정리할 대화가 없습니다. 작업을 한 뒤에 /save 하세요.');
+      return;
+    }
+    const now = new Date();
+    const date = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    const sessionId =
+      ctx.sessions?.currentId?.slice(0, 8) ??
+      `t${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+    const facts = {
+      date,
+      time,
+      sessionId,
+      model: ctx.agent.model,
+      mode: MODE_LABEL[ctx.agent.mode],
+      changes: ctx.agent.changes
+        .list()
+        .map((r) => `${r.relative} (${r.created ? '생성' : '수정'} +${r.added} -${r.removed})`),
+      ...(args.trim() === '' ? {} : { note: args.trim() }),
+    };
+    io.print('info', `기록할 파일: ${PROJECT_STATUS_FILE}, ${sessionRecordPath(facts)}`);
+    await io.ask(savePrompt(facts), args.trim() === '' ? '/save' : `/save ${args.trim()}`);
   },
 };
 
@@ -756,7 +832,7 @@ const alerts: SlashCommand<AppContext> = {
 const status: SlashCommand<AppContext> = {
   name: 'status',
   description: '모델·서버·정책·세션 상태',
-  run: (_args, ctx, io) => io.print('info', ctx.statusLines().join('\n')),
+  run: (_args, ctx, io) => io.table('상태', ctx.statusRows()),
 };
 
 const exit: SlashCommand<AppContext> = {
@@ -773,7 +849,8 @@ const registry = new CommandRegistry<AppContext>([
   model,
   server,
   mode,
-  approval,
+  init,
+  save,
   sandbox,
   undo,
   changes,

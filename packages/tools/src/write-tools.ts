@@ -222,7 +222,7 @@ export const editFileTool: Tool = {
     if (after.length > WRITE_MAX_FILE_BYTES) {
       throw new BlackbearError(ErrorCode.ToolFailed, '수정 결과가 파일 크기 상한을 넘습니다.');
     }
-    return prepared(ctx, {
+    const call = prepared(ctx, {
       tool: 'edit_file',
       absolute: target.absolute,
       relative: target.relative,
@@ -231,6 +231,10 @@ export const editFileTool: Tool = {
       after,
       preview: diffPreview(target.relative, false, text, result),
     });
+    // Nothing of the old text is left: treat it as an overwrite (ADR 0008).
+    const oldLines = text.split('\n').filter((l) => l.trim() !== '').length;
+    const removed = call.preview?.removed ?? 0;
+    return oldLines > 0 && removed >= oldLines ? { ...call, replacesAll: true } : call;
   },
   async execute(args, ctx) {
     return (await editFileTool.prepare?.(args, ctx))?.run() ?? '';

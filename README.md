@@ -12,7 +12,7 @@
 - 읽기 도구: 파일 읽기·목록·glob·문자열 검색, Git status/diff/log(프로세스 실행 없음). 민감 파일 제외, 결과 비밀값 가리기
 - 세션 저장·목록·복원(로컬 SQLite), 보존 기간 자동 삭제
 - OpenAI 호환 Chat Completions 프로바이더(스트리밍·비스트리밍, tool calling 선택), 토큰 예산 기반 컨텍스트 관리
-- **기본 거부(default deny)** 보안 정책: 관리자 정책 > 모델 보안 프로필 > 에이전트 모드 > 사용자 설정
+- **기본 거부(default deny)** 보안 정책: 관리자 정책 > 모델 보안 프로필 > 모드 > 사용자 설정
 - 셸 실행과 비신뢰 도구 실행은 OS 수준 격리가 구현될 때까지 **비활성화 고정**
 - 프롬프트·소스 코드·비밀값을 남기지 않는 로컬 구조화 로그와 보안 감사 이벤트
 
@@ -98,11 +98,11 @@ Mock 프로바이더는 네트워크를 쓰지 않고 입력을 되돌려 줍니
 ────────────────────────────────
 ›                                                      ← 입력창(위아래 구분선)
 ────────────────────────────────
-수동 · Ask · gemma4:12b 기본 · D:\work\project · README 요약      ⚠ 새 알림 1  context 4% (1.3K/32.8K)
+수동 · gemma4:12b 기본 · D:\work\project · README 요약             ⚠ 새 알림 1  context 4% (1.3K/32.8K)
 Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 휠/PgUp 스크롤
 ```
 
-- 상태줄: 진행 방식(수동 초록 · 편집 자동 노랑 · 자동 빨강) · 역할 모드 · 모델 · 추론 수준(`/level`, `기본`은 서버 기본값) · 작업 폴더 · 대화 제목(첫 질문), 오른쪽에 알림과 **맨 오른쪽에 context 사용량**. 그 아래 줄은 상황에 맞는 안내입니다.
+- 상태줄: 모드(Plan 파랑 · 수동 초록 · 편집 자동 노랑 · 자동 빨강) · 모델 · 추론 수준(`/level`, `기본`은 서버 기본값) · 작업 폴더 · 대화 제목(첫 질문), 오른쪽에 알림과 **맨 오른쪽에 context 사용량**. 그 아래 줄은 상황에 맞는 안내입니다.
 - context 사용량 `context 21% (3.4K/16.4K)`: 다음 요청에 들어갈 시스템 지시·대화·도구 설명의 추정 토큰 수 / `contextTokens`. 서버가 알려 주는 실제 사용량으로 계속 보정합니다. 70% 이상 노랑, 90% 이상 빨강이며 `/status`에 자세히 나옵니다.
 - 작업 상태 줄은 항상 입력창 바로 위에 있습니다. 일하는 동안에는 "연어 낚는 중…" 같은 문구 위로 밝은 빛이 왼쪽에서 오른쪽으로 지나갑니다. 시간은 이번 실행에서 Blackbear가 일한 시간의 **누적**이며 메시지마다 0으로 돌아가지 않습니다. 쉬는 동안에는 마지막 작업이 끝난 시각도 함께 보입니다(`✧ 대기 중 · 누적 작업 1분 05초 · 마지막 작업 완료 14:32:05`).
 - 입력창에는 안내 문구를 두지 않습니다. 터미널은 조합 중인 한글을 프로그램에 보내지 않고 커서 위치에 직접 그리기 때문에, 안내 문구가 있으면 조합 중 글자와 겹쳐 보입니다. 안내는 상태줄 아래 줄에 있습니다.
@@ -110,6 +110,9 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 - **Ctrl+O**: 도구가 돌려준 결과(파일 내용, 목록, 검색 결과, diff)를 도구 줄 아래에 최대 40줄 펼치거나 접습니다. 모델이 무엇을 보고 답했는지 확인할 때 씁니다.
 - 알림: 정책 경고(무시된 사용자 설정 등), 세션 저장 실패, 서버 오류, 민감 파일 거부, 비밀값 가림, 컨텍스트 축소. **F2**, 상태줄 오른쪽 알림 클릭, `/alerts`로 목록을 열고 Esc(또는 F2)로 닫습니다.
 - `?`(입력창이 비었을 때)는 단축키 도움말을 보여 줍니다.
+- `/status`·`/mode`는 표로 보여 줍니다: 항목 이름은 밝은 색, 항목 사이에 구분선.
+- 대화와 작업 상태 줄 사이에는 빈 줄이 하나 있습니다. `/`로 명령 목록을 열면 목록이 작업 상태 줄 자리까지 차지하고, 고르거나 닫으면 다시 보입니다.
+- 질문이 위로 밀려 맨 위에 고정되어 보일 때, 그 고정된 질문을 클릭하면 대화가 그 질문 위치로 올라갑니다.
 - 터미널 탭 제목: 쉴 때 `✧ Blackbear`, 일하는 동안 `⠋ Blackbear`처럼 회전 표시가 돌고, 승인을 기다릴 때 `⏸ Blackbear · 승인 대기`. 다른 탭에 있어도 상태를 알 수 있습니다. `ui.terminalTitle: false`로 끕니다. 종료하면 원래 제목으로 돌아갑니다.
 
 | 키                                   | 동작                                                         |
@@ -120,7 +123,7 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 | 마우스 휠, PgUp / PgDn               | 대화 스크롤                                                  |
 | Home/End, Ctrl+A/E, Ctrl+←/→         | 줄 처음/끝, 단어 이동                                        |
 | Ctrl+U / Ctrl+K / Ctrl+W             | 줄 앞·뒤·단어 지우기                                         |
-| Tab / Shift+Tab                      | 명령 자동 완성 / 진행 방식 전환(수동 → 편집 자동 → 자동)     |
+| Tab / Shift+Tab                      | 명령 자동 완성 / 모드 전환(Plan → 수동 → 편집 자동 → 자동)   |
 | Esc                                  | 응답 취소(대기 중 입력은 입력창으로), 목록 닫기, 입력 지우기 |
 | Ctrl+C                               | 응답 취소 → 입력 지우기 → 종료                               |
 | Ctrl+O                               | 도구 결과(파일 내용·검색 결과 등) 펼치기/접기                |
@@ -133,29 +136,25 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 - 도구 실행에 승인이 필요하면 입력창 위에 질문이 열립니다: `1` 이번만 허용, `2` 이 세션 동안 허용(읽기 도구는 그 도구, 파일 쓰기는 **같은 파일**만), `3`/Esc 거부(↑↓·Enter, 클릭도 가능). 질문이 열린 동안 다른 키는 입력창으로 가지 않습니다.
 - 파일 쓰기 승인에는 실제로 쓸 내용의 **diff**(추가 초록, 삭제 빨강)가 함께 나옵니다. 길면 휠·PgUp/PgDn으로 스크롤합니다. 적용된 변경은 대화 영역에 diff로 남고(Ctrl+O로 전체), `/undo`로 되돌리고 `/changes`로 목록을 봅니다.
 
-### 역할 모드와 진행 방식
+### 모드 ([ADR 0007](docs/ADR/0007-unified-modes.md))
 
-두 가지를 따로 고릅니다. 상태줄 왼쪽에 `수동 · Code · …`처럼 함께 표시됩니다.
+모드 하나가 할 수 있는 일과 승인 여부를 함께 정합니다. Shift+Tab 또는 `/mode`(목록) · `/mode auto`(바로)로 바꾸고, 상태줄 맨 왼쪽에 표시됩니다. `/mode default auto`처럼 쓰면 다음 실행부터 그 모드로 시작합니다(사용자 설정 `agent.mode`에 저장).
 
-| 역할 모드(`/mode`) | 도구        | 하는 일                        |
-| ------------------ | ----------- | ------------------------------ |
-| Ask                | 읽기        | 질문에 답함                    |
-| Plan               | 읽기        | 코드를 읽고 단계별 계획만 작성 |
-| Architect          | 읽기 + 쓰기 | 설계 문서와 코드 골격 작성     |
-| Code               | 읽기 + 쓰기 | 코드 수정                      |
+| 모드                    | 할 수 있는 일                                    | 승인 없이 진행                   |
+| ----------------------- | ------------------------------------------------ | -------------------------------- |
+| Plan (`plan`)           | 읽기, 계획 세우기, **문서**(.md, .txt 등)만 쓰기 | 읽기                             |
+| 수동 (`manual`, 기본)   | 파일 변경, 커밋, 명령 실행                       | 읽기                             |
+| 편집 자동 (`auto-edit`) | 파일 변경, 커밋, 명령 실행                       | 읽기, 파일 변경                  |
+| 자동 (`auto`)           | 파일 변경, 커밋, 명령 실행                       | 읽기, 파일 변경, 커밋, 명령 실행 |
 
-| 진행 방식(Shift+Tab, `/approval`) | 파일 쓰기                                                  |
-| --------------------------------- | ---------------------------------------------------------- |
-| 수동 (`manual`, 기본)             | 매번 diff를 보고 승인                                      |
-| 편집 자동 (`auto-edit`)           | 승인 없이 적용(대화 영역에 diff)                           |
-| 자동 (`auto`)                     | 승인 없이 적용(이후 단계의 커밋 등은 관리자가 허용할 때만) |
-
-- 모델의 보안 프로필(`maxMode`)보다 높은 역할 모드는 고를 수 없습니다. 명령 실행(`run_command`)은 Code 모드에서만 제공됩니다(예전 Debug 모드는 Code에 합침).
-- 편집 자동·자동은 **관리자 정책이 허용할 때만** 고를 수 있습니다(기본은 수동만). 어느 방식이든 민감 파일·`.git`·`node_modules`·작업 폴더 밖에는 쓰지 않고, 충돌 감지와 `/undo`도 그대로입니다.
+- Plan에서는 코드·설정 파일을 바꾸거나 커밋·명령 실행을 할 수 없습니다(문서 안의 코드 블록은 괜찮음). 계획이 끝나면 다른 모드로 바꾸고 "진행해"라고 하면 대화에 남은 계획대로 진행합니다.
+- "승인 없이 진행"은 관리자 규칙(`modes.approval`)이 `allow`(기본)일 때입니다. 관리자가 `ask`로 두면 모드와 관계없이 묻습니다. `/mode` 목록에는 지금 정책에서 각 모드가 실제로 하는 일(예: "읽기 자동 · 파일 쓰기 자동 · 커밋 승인")이 나옵니다.
+- 관리자가 허용한 모드(`modes.allowed`, 기본 전부)와 모델 보안 프로필(`maxMode`)보다 높은 모드는 고를 수 없습니다. 모드를 바꾸면 "이 세션 동안 허용" 승인은 초기화됩니다.
+- 어느 모드든 민감 파일·`.git`·`node_modules`·작업 폴더 밖에는 쓰지 않고, 충돌 감지와 `/undo`도 그대로입니다.
 
 ## 도구
 
-어떤 도구도 프로세스를 실행하지 않습니다. 관리자 정책 `tools.allowed`와 모델 프로필에 있어야 모델에 제공되고, 쓰기 도구는 역할 모드가 Architect·Code일 때만 제공됩니다.
+어떤 도구도 프로세스를 실행하지 않습니다. 관리자 정책 `tools.allowed`와 모델 프로필에 있어야 모델에 제공되고, 쓰기 도구는 Plan에서는 문서만 쓸 수 있습니다.
 
 | 도구                                | 하는 일                                                                                                          |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
@@ -168,12 +167,12 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 | `edit_file`                         | 기존 파일에서 정확히 한 번 나오는 문자열 바꾸기(여러 곳 가능), 승인 후 적용                                      |
 | `create_file`                       | 새 파일 만들기(있는 파일은 덮어쓰지 않음), 승인 후 적용                                                          |
 | `git_commit`                        | 지정한 파일·폴더의 변경을 로컬 저장소에 커밋(push 없음, Git 훅 실행 안 함), 승인 후 커밋                         |
-| `run_command`                       | 셸 명령 실행(테스트·빌드 확인). 관리자 정책이 열 때만, Code 모드에서만, 아래 "명령 실행" 참고                    |
+| `run_command`                       | 셸 명령 실행(테스트·빌드 확인). 관리자 정책이 열 때만, Plan이 아닌 모드에서, 아래 "명령 실행" 참고               |
 
 - 작업 디렉터리 밖은 읽지 않습니다. 심볼릭 링크는 실제 경로로 다시 검사하고, 목록·검색은 링크를 따라가지 않습니다.
 - **민감 파일**(`.env`, `.env.*`, `*.pem`, `*.key`, `id_rsa*`, `.ssh/`, `.aws/`, `.npmrc`, `.git/` 등 내장 목록 + 관리자·사용자 추가)은 읽기·목록·검색·Git diff 모두에서 제외합니다. 대소문자를 바꾸거나 링크를 거쳐도 마찬가지입니다. Blackbear 앱 안의 검사(L1)이므로 하드 링크·복사본까지는 막지 못합니다.
 - 도구 결과에서 비밀값처럼 보이는 값(개인 키, 토큰 형식, `PASSWORD=...` 등)은 모델에 보내기 전에 `[REDACTED]`로 바꾸고 화면에 개수를 표시합니다. 패턴 검사라 완전하지 않습니다.
-- 승인: 범주별 규칙(`allow` / `ask` / `deny`). 읽기 도구의 기본은 `allow`(바로 실행), 파일 쓰기의 기본은 `ask`(매번 승인)입니다. 쓰기의 `allow`는 "진행 방식이 편집 자동·자동이면 묻지 않아도 됨"이라는 뜻이고, 수동 방식에서는 여전히 묻습니다. `blackbear ask`처럼 비대화형으로 실행하면 승인이 필요한 호출은 거부됩니다.
+- 승인: 범주별 규칙(`allow` / `ask` / `deny`). 모든 범주의 기본은 `allow`이고, 이는 "모드가 정함"이라는 뜻입니다(쓰기는 편집 자동·자동에서, 커밋·명령은 자동에서 묻지 않음, 수동·Plan에서는 묻기). `ask`면 모드와 관계없이 묻습니다. `blackbear ask`처럼 비대화형으로 실행하면 승인이 필요한 호출은 거부됩니다.
 - 파일 쓰기 안전장치([ADR 0005](docs/ADR/0005-phase4-write-tools.md)):
   - UTF-8 텍스트만, 파일 1MB·한 번에 바꾸는 내용 64KB까지. 줄바꿈(CRLF/LF)과 BOM은 그대로 둡니다.
   - 승인 화면을 만든 뒤 파일이 바뀌면 쓰지 않습니다(SHA-256 비교). 모델이 마지막으로 읽은 뒤 파일이 바뀌었으면 `edit_file`을 거부하고 다시 읽게 합니다.
@@ -191,7 +190,7 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 
 ## 명령 실행 (`run_command`, ADR 0006)
 
-기본은 꺼져 있고, 관리자 정책 `execution.shell: "enabled"`일 때만 Code 모드에서 제공됩니다.
+기본은 꺼져 있고, 관리자 정책 `execution.shell: "enabled"`일 때만 Plan이 아닌 모드에서 제공됩니다.
 
 | 실행 위치(`/sandbox use`) | 수준 | 내용                                                                                                                                                                                                                            |
 | ------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -201,7 +200,7 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 | `none`                    | L0   | **격리 없음**: Windows에서 그대로(`cmd.exe`). 관리자가 `execution.isolation`에 넣어야만 고를 수 있고 상태줄에 빨간 "격리 없음" 표시                                                                                             |
 
 - 네트워크(격리 시): 기본 전부 차단. 관리자 `network.tools.mode: "allowlist"`면 `allow`의 호스트·포트만 Blackbear 중계기(HTTP 프록시, `HTTP(S)_PROXY` 자동 설정)로 통과하고, `hostPorts`의 이 PC 포트(예: DB)는 격리 안 127.0.0.1로 전달됩니다. 격리 없음에서는 걸러낼 수 없습니다.
-- 승인: 수동·편집 자동은 명령마다 승인(세션 승인 없음). 진행 방식 자동 + 관리자 `tools.approval.execute: "allow"`면 승인 없이 실행합니다(격리 없음에서도).
+- 승인: 수동·편집 자동은 명령마다 승인(세션 승인 없음). 자동 모드 + 관리자 `modes.approval.execute: "allow"`(기본)면 승인 없이 실행합니다(격리 없음에서도).
 - `/sandbox`: 실행 위치, 쓰기 허용 폴더(`/sandbox write src test`), `.git` 쓰기, 홈 폴더, 네트워크를 보고 바꿉니다. 관리자 정책보다 넓힐 수 없고, 바꾼 값은 사용자 설정 `execution`에 저장됩니다. `/sandbox check`로 격리 동작을 확인합니다.
 - 준비: WSL·Linux에 `bubblewrap`(`sudo apt install bubblewrap`)이 있어야 하고, 허용 목록 네트워크에는 python3가 필요합니다. `blackbear doctor`가 격리 안에서 바깥 연결이 실제로 끊기는지 시험해 보여 줍니다. Windows에서 격리 실행 시 명령은 WSL 안의 도구(node, python 등)로 실행됩니다.
 - AppContainer 준비: 작업 폴더와 `readable` 폴더에 컨테이너 권한(ACL)을 한 번 부여하고 남겨 둡니다. `.git`과 민감 파일은 상속을 끊어 컨테이너 권한을 뺍니다(본인 권한은 그대로). `C:\Program Files` 아래 도구(예: Node)는 관리자 권한으로 한 번 `icacls "C:\Program Files\nodejs" /grant *S-1-15-2-1:(OI)(CI)RX`(모든 앱 패키지에 읽기·실행)를 실행해야 합니다. 권한을 되돌리려면 `icacls <폴더> /remove *<컨테이너 SID> /T`.
@@ -224,6 +223,23 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 - 작업 폴더 경로는 해시로 저장하고 폴더 이름만 표시용으로 남깁니다. Linux에서는 세션 폴더 0700·DB 파일 0600, Windows에서는 사용자 프로필 폴더 권한을 따릅니다. 파일 암호화는 아직 없습니다.
 - 관리자 정책 `session.persistence: false` 또는 사용자 설정 `session.enabled: false`면 저장하지 않습니다.
 
+### 프로젝트 파일과 `/init`·`/save` ([ADR 0008](docs/ADR/0008-project-files.md))
+
+`/resume`은 대화 기록을, 아래 파일은 그 밖의 맥락(지침, 작업 상태, 지난 세션)을 이어 줍니다. 작업 폴더에 두므로 다른 PC·다른 사람과도 공유할 수 있습니다.
+
+| 파일                                         | 내용                                         | 만들기                  | 읽기                       |
+| -------------------------------------------- | -------------------------------------------- | ----------------------- | -------------------------- |
+| `BLACKBEAR.md`                               | 프로젝트 지침(요약·명령·구조·규칙·참고)      | `/init`, 이후 직접 고침 | 매 요청(16,000자까지)      |
+| `.blackbear/STATUS.md`                       | 작업 상태(진행 중·다음 할 일·결정 사항·주의) | `/save`가 갱신          | 매 요청(8,000자까지)       |
+| `.blackbear/sessions/<날짜>-<세션ID 8자>.md` | 세션 기록(요청·한 일·바뀐 파일·남은 일)      | `/save`가 새로 만듦     | 모델이 필요할 때 read_file |
+
+- `/init`: 모델이 프로젝트를 살펴 `BLACKBEAR.md`를 만들거나 고칩니다.
+- 프로젝트 파일 읽기·쓰기는 **어느 모드에서나 승인 없이** 바로 됩니다. 기존 내용을 통째로 바꾸는 덮어쓰기만 확인을 받습니다. 관리자 정책이 쓰기를 `ask`·`deny`로 정했으면 그것을 따릅니다.
+- `/save [메모]`: 대화를 정리해 작업 상태와 세션 기록을 씁니다. 바뀐 파일 목록은 Blackbear 기록에서 넣습니다. 작업을 마칠 때 실행해 두면 다음 `/resume`이나 새 세션이 이어서 일할 수 있습니다.
+- 두 명령 모두 파일을 읽고 쓰는 도구가 필요합니다(도구 호출을 지원하는 서버·모델, 관리자 정책의 read_file·create_file·edit_file).
+- 파일 내용은 작업 폴더에서 온 지침일 뿐, 정책·승인 규칙을 바꾸지 못합니다. 민감 파일로 지정된 경로는 읽지 않습니다.
+- `.blackbear/`는 Git에 넣지 않습니다: 처음 쓸 때 `.blackbear/.gitignore`(`*`)를 만들고, `git_commit`도 이 폴더를 커밋하지 않습니다.
+
 ## vLLM 서버 연결
 
 ### 1. 관리자 정책
@@ -236,34 +252,22 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 | macOS   | `/Library/Application Support/Blackbear/policy.json` |
 | Linux   | `/etc/blackbear/policy.json`                         |
 
-예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 2)
+예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 3)
 
-```json
+```jsonc
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "network": {
     "model": {
       "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM" }],
       "deny": ["openai.com", "anthropic.com"],
-      "requireTls": false
+      "requireTls": false,
     },
-    "tools": { "mode": "deny-all" }
+    "tools": { "mode": "deny-all" },
   },
   "modelProfiles": {
-    "Qwen/Qwen2.5-Coder-32B-Instruct": {
-      "maxMode": "code",
-      "tools": [
-        "current_time",
-        "read_file",
-        "list_dir",
-        "glob_files",
-        "search_text",
-        "git_status",
-        "git_diff",
-        "git_log"
-      ],
-      "maxIterations": 8
-    }
+    "Qwen/Qwen2.5-Coder-32B-Instruct": { "maxMode": "auto", "maxIterations": 8 },
+    "*": { "maxMode": "plan" },
   },
   "tools": {
     "allowed": [
@@ -274,29 +278,48 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
       "search_text",
       "git_status",
       "git_diff",
-      "git_log"
+      "git_log",
+      "edit_file",
+      "create_file",
+      "git_commit",
     ],
-    "shell": "disabled",
-    "untrusted": "disabled",
-    "approval": { "read": "allow", "write": "allow", "commit": "ask" },
-    "approvalModes": ["manual", "auto-edit"]
   },
+  "modes": {
+    "allowed": ["plan", "manual", "auto-edit", "auto"],
+    "approval": { "read": "allow", "write": "allow", "commit": "ask", "execute": "allow" },
+  },
+  "execution": { "shell": "disabled" },
   "files": { "deny": ["**/*.sqlite"] },
   "session": { "persistence": true, "maxRetentionDays": 30 },
-  "agent": { "maxIterations": 8 }
+  "agent": { "maxIterations": 8 },
 }
 ```
 
+모드와 승인은 `modes` 한 곳에서 정합니다([ADR 0007](docs/ADR/0007-unified-modes.md)).
+
+| 키               | 뜻                                                                                                                     | 기본    |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------- | ------- |
+| `modes.allowed`  | 사용자가 고를 수 있는 모드(`plan`, `manual`, `auto-edit`, `auto`). `plan`은 항상 포함                                  | 전부    |
+| `modes.approval` | 범주별 규칙: `read`·`write`·`commit`·`execute`마다 `allow`(모드대로) · `ask`(모드와 관계없이 항상 승인) · `deny`(금지) | `allow` |
+| 프로필 `maxMode` | 그 모델이 쓸 수 있는 가장 높은 모드                                                                                    | `auto`  |
+
+"모드대로"는 다음 표와 같습니다. `blackbear policy check <파일>`이나 `blackbear policy show`가 정책을 반영한 표를 보여 줍니다.
+
+|           | 읽기 | 파일 쓰기    | 커밋 | 명령 실행 |
+| --------- | ---- | ------------ | ---- | --------- |
+| Plan      | 자동 | 승인(문서만) | 없음 | 없음      |
+| 수동      | 자동 | 승인         | 승인 | 승인      |
+| 편집 자동 | 자동 | 자동         | 승인 | 승인      |
+| 자동      | 자동 | 자동         | 자동 | 자동      |
+
+- 도구는 `tools.allowed`(와 모델 프로필 `tools`)에 있어야 제공되고, 명령 실행은 `execution.shell: "enabled"`도 있어야 합니다. 그래서 `modes.approval`의 기본이 `allow`여도 정책에 없는 일은 일어나지 않습니다.
 - `network.model`: Blackbear가 LLM 서버로 보내는 요청. scheme·host·port가 정확히 같고 경로가 같거나 그 하위일 때만 허용합니다. 와일드카드는 없습니다. `deny`는 해당 호스트와 모든 하위 도메인을 차단하며 허용보다 우선합니다.
-- `network.tools`: 자식 프로세스 트래픽. OS 격리(Phase 5) 전까지 `"deny-all"`만 허용됩니다.
-- `tools.approval.read`: 읽기 도구 실행 전 승인(`allow` 기본, `ask`, `deny`).
-- `tools.approval.write`: 파일 쓰기 승인의 상한(`ask` 기본 = 항상 묻기, `allow` = 진행 방식이 편집 자동·자동이면 묻지 않음, `deny` = 쓰지 않음).
-- `tools.approval.commit`: `git_commit` 승인의 상한(`ask` 기본 = 항상 묻기, `allow` = 진행 방식이 **자동**일 때만 묻지 않음, `deny`). 편집 자동에서는 커밋을 항상 묻습니다.
-- `tools.approvalModes`: 사용자가 고를 수 있는 진행 방식(`manual`, `auto-edit`, `auto`). 기본 `["manual"]`이며 `manual`은 항상 포함됩니다. 모델 프로필의 `maxApprovalMode`로 모델별로 더 낮출 수 있습니다.
+- `network.tools`: 명령(자식 프로세스)의 네트워크. 아래 "명령 실행" 참고.
 - `files.deny`: 민감 파일 패턴을 **추가**합니다(내장 목록은 항상 적용). `/`로 시작하면 작업 폴더 기준, 아니면 어느 깊이든 일치합니다.
 - `modelProfiles`: **모델 허용 목록 겸 모델별 보안 프로필**입니다. 프로필이 있는 모델만 쓸 수 있고, `"*"`는 그 밖의 모든 모델에 적용됩니다. 프로필은 최대 모드, 도구(전역 `tools.allowed`의 부분집합), 최대 반복을 더 좁힐 수 있습니다.
 - 알 수 없는 키가 있거나 형식이 틀린 정책은 **무효**로 처리되고, 그때는 기본 거부로 동작합니다(fail closed). 아직 집행하지 않는 항목은 스키마에 없습니다.
-- **schemaVersion 1**(Phase 1 형식)도 읽습니다. v2로 변환하며 모든 모델의 최대 모드는 `ask`가 됩니다. 변환 결과가 v1보다 넓어지지 않음을 속성 테스트로 검증합니다.
+- **예전 형식**(schemaVersion 1·2)도 같은 의미로 읽습니다. v2의 `tools.approval`·`tools.approvalModes`·`maxApprovalMode`와 역할 모드(`ask`, `code` 등)는 [ADR 0007](docs/ADR/0007-unified-modes.md) §3대로 바꿔 읽고, v2에서 적지 않은 값은 v2의 기본(쓰기·커밋·명령 승인, 수동만)을 따릅니다. v1은 읽기 전용(Plan, 쓰기·커밋·명령 `deny`)이 됩니다.
+- **정책 검사·변환**: `blackbear policy check <파일>`은 설치하지 않은 파일을 검사해 모드별 동작을 보여 주고, 예전 형식이면 `blackbear policy check <파일> --json > 새파일.json`으로 같은 의미의 v3 파일을 만듭니다.
 
 **개발·테스트용**: 시스템 정책 파일이 _없는_ PC에서만 환경 변수 `BLACKBEAR_ADMIN_POLICY=<경로>`로
 정책 파일을 지정할 수 있습니다. 시스템 정책이 있으면 이 변수는 무시되고 보안 감사 로그에 기록됩니다.
@@ -316,13 +339,13 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
     "contextTokens": 32768,
     "apiKeyEnv": "VLLM_API_KEY"
   },
-  "agent": { "mode": "ask", "approvalMode": "manual" },
+  "agent": { "mode": "manual" },
   "session": { "enabled": true, "retentionDays": 30 },
   "ui": { "mouse": true, "printTranscriptOnExit": true, "markdown": true, "terminalTitle": true }
 }
 ```
 
-- `agent.approvalMode`: 시작할 때의 진행 방식(기본 `manual`). 관리자 정책이 허용하지 않는 방식이면 허용되는 가장 가까운 방식으로 낮춥니다. 실행 옵션 `--approval <방식>`도 같습니다.
+- `agent.mode`: 시작할 때의 모드(기본 `manual`). 관리자 정책이 허용하지 않는 모드면 허용되는 가장 가까운 모드로 낮춥니다. 실행 옵션 `--mode <모드>`도 같습니다. 예전 `agent.approvalMode`는 `agent.mode`로 합쳐 읽습니다. `--resume`으로 연 세션도 이 모드로 시작합니다.
 - `timeoutMs`: 비스트리밍은 요청 전체, 스트리밍은 첫 응답까지와 청크 사이 최대 대기 시간입니다.
 - `contextTokens`: 서버의 컨텍스트 길이(vLLM `--max-model-len`). 지정하면 토큰 예산으로 오래된 대화를 잘라냅니다. 토큰 수는 근사치로 시작해 서버가 알려 주는 `usage.prompt_tokens`로 보정합니다. 지정하지 않으면 문자 수(`agent.maxContextChars`) 기준입니다.
 - `reasoningEffort`: 추론 수준(`low`/`medium`/`high`)을 `reasoning_effort`로 보냅니다. 지원하는 모델(예: vLLM의 gpt-oss)에서만 의미가 있고, 빼면 아무것도 보내지 않습니다(서버 기본값). TUI에서 `/level`로 바꿀 수 있습니다.
@@ -444,7 +467,7 @@ npx vitest run -t "max iteration"                 # 이름으로 하나
 # 시스템 정책이 없는 개발 PC에서
 export BLACKBEAR_HOME=/tmp/bb && mkdir -p $BLACKBEAR_HOME
 cat > $BLACKBEAR_HOME/policy.json <<'EOF'
-{ "schemaVersion": 2, "network": { "model": { "allow": [{ "url": "http://127.0.0.1:8000/v1" }] } }, "modelProfiles": { "*": {} } }
+{ "schemaVersion": 3, "network": { "model": { "allow": [{ "url": "http://127.0.0.1:8000/v1" }] } }, "modelProfiles": { "*": {} } }
 EOF
 export BLACKBEAR_ADMIN_POLICY=$BLACKBEAR_HOME/policy.json
 blackbear doctor --base-url http://127.0.0.1:8000/v1 -m <모델ID>

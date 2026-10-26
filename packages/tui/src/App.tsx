@@ -3,14 +3,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useCursor, useStdout } from 'ink';
-import {
-  APPROVAL_DENY_TEXT,
-  APPROVAL_MODE_DESCRIPTION,
-  APPROVAL_MODE_LABEL,
-  MODE_LABEL,
-  TOOL_REASON_TEXT,
-} from '@blackbear/policy';
+import { APPROVAL_DENY_TEXT, MODE_LABEL, TOOL_REASON_TEXT } from '@blackbear/policy';
 import type { Agent, ContextUsage, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
+import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage } from '@blackbear/providers';
 import { AlertCenter } from './alerts.js';
 import type { FooterLine } from './footer.js';
@@ -60,7 +55,7 @@ import { EDITOR_PREFIX_WIDTH, editorCursorPosition, wrapLikeInk, wrappedRows } f
 import { moveSelection, popupRowCount, slashPopup } from './popup.js';
 import type { PopupItem, SlashPopup } from './popup.js';
 import { GUTTER, TranscriptRows, lineRows, stickyPrompt, viewport } from './transcript.js';
-import type { DisplayRow, Line, LineKind } from './transcript.js';
+import type { DisplayRow, Line, LineKind, TableRow } from './transcript.js';
 import { padToWidth, textWidth, truncateToWidth } from './width.js';
 import type { Key } from './keys.js';
 import type { KeySource } from './key-source.js';
@@ -73,8 +68,8 @@ export interface AppProps {
   agent: Agent;
   events: EventDispatcher;
   banner: BannerInfo;
-  /** Lines for /status (server, limits, policy). */
-  statusLines: () => string[];
+  /** Rows for /status (server, limits, policy, project files). */
+  statusRows: () => readonly TableRow[];
   /** Shared with the process signal handlers so SIGTERM can cancel the running turn. */
   active: ActiveTurn;
   keys: KeySource;
@@ -84,6 +79,8 @@ export interface AppProps {
   servers?: ServerPort | null;
   /** Command execution settings (`/sandbox`). */
   sandbox?: SandboxPort | null;
+  /** Saves the start mode (`/mode default`). */
+  saveMode?: ((mode: AgentMode) => void) | null;
   /** Conversation restored with --resume/--continue, shown at start. */
   initialMessages?: readonly ChatMessage[];
   commands?: CommandRegistry<AppContext>;
@@ -164,8 +161,11 @@ export function compactCount(n: number): string {
   return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
 }
 
-/** Status line color of each approval mode: green asks, yellow edits alone, red runs alone. */
-const APPROVAL_MODE_COLOR = { manual: 'green', 'auto-edit': 'yellow', auto: 'red' } as const;
+/** The blank row and the activity line above the input. */
+const ACTIVITY_BLOCK_ROWS = 2;
+
+/** Status line color of each mode: blue plans, green asks, yellow edits alone, red runs alone. */
+const MODE_COLOR = { plan: 'blue', manual: 'green', 'auto-edit': 'yellow', auto: 'red' } as const;
 
 /** Context share above which the status line warns (yellow), and where it is nearly full (red). */
 const CONTEXT_WARN = 70;
@@ -322,6 +322,29 @@ function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
       return (
         <Text wrap="truncate" dimColor>
           {truncateToWidth(row.gutter + row.text, max) || ' '}
+        </Text>
+      );
+    case 'tableTitle':
+      return (
+        <Text wrap="truncate" bold>
+          {row.gutter + row.text}
+        </Text>
+      );
+    case 'tableRule':
+      return (
+        <Text wrap="truncate" dimColor>
+          {row.gutter + row.text}
+        </Text>
+      );
+    case 'tableRow':
+      return (
+        <Text wrap="truncate">
+          {row.gutter}
+          <Text color="cyanBright" bold>
+            {row.label ?? ''}
+          </Text>
+          <Text dimColor> │ </Text>
+          {row.text}
         </Text>
       );
     case 'blank':
@@ -604,6 +627,9 @@ interface ScreenMap {
   popup: SlashPopup | null;
   /** 0-based screen row of the status line. */
   statusRow: number;
+  /** Rows of the pinned prompt at the top (0 = none), and where that prompt starts in the transcript. */
+  headerRows: number;
+  headerTop: number;
   /** First column of the alert indicator, or -1 when it is not shown, and its width. */
   alertsX: number;
   alertsWidth: number;
@@ -666,6 +692,8 @@ export function App(props: AppProps) {
     popupTop: -1,
     popup: null,
     statusRow: -1,
+    headerRows: 0,
+    headerTop: 0,
     alertsX: -1,
     alertsWidth: 0,
     approvalChoicesTop: 1,
@@ -770,6 +798,18 @@ export function App(props: AppProps) {
     [refresh],
   );
 
+  /** Scrolls so the transcript row `top` is the first one shown (clamped). */
+  const scrollTo = useCallback(
+    (top: number) => {
+      const { total, viewHeight } = screenRef.current;
+      const maxTop = Math.max(0, total - viewHeight);
+      const next = Math.min(maxTop, Math.max(0, top));
+      scrollRef.current = next >= maxTop ? { follow: true, top: 0 } : { follow: false, top: next };
+      refresh();
+    },
+    [refresh],
+  );
+
   // Model list for /model choices; a failure only leaves the list empty.
   // Reloaded when /server switches to another server.
   const [modelsVersion, setModelsVersion] = useState(0);
@@ -858,7 +898,7 @@ export function App(props: AppProps) {
       }),
       events.on('context_trimmed', (e) => {
         const text = `오래된 메시지 ${e.droppedMessages}개를 이번 요청의 컨텍스트에서 제외했습니다 (약 ${e.estimatedTokens} 토큰)`;
-        push('info', `  ${text}`);
+        push('info', text);
         alerts.push('info', text);
       }),
       events.on('error', (e) => {
@@ -879,14 +919,22 @@ export function App(props: AppProps) {
         setStreaming('');
         setActivity({ phase: 'idle' });
         if (e.status === 'completed' && e.usage && e.usage.completionTokens > 0) {
-          push('info', `  ${e.iterations}회 반복 · 출력 ${e.usage.completionTokens} 토큰`);
+          push('info', `${e.iterations}회 반복 · 출력 ${e.usage.completionTokens} 토큰`);
+        }
+        // After a plan, say how to carry it out (the plan stays in the conversation).
+        const next = agent.modes.filter((m) => m !== 'plan');
+        if (e.status === 'completed' && agent.mode === 'plan' && next.length > 0) {
+          push(
+            'info',
+            `계획대로 진행하려면 Shift+Tab 또는 /mode ${next.join('·')} 로 바꾼 뒤 "진행해"라고 입력하세요`,
+          );
         }
       }),
     ];
     return () => {
       for (const off of offs) off();
     };
-  }, [events, push, updateLine, alerts]);
+  }, [agent, events, push, updateLine, alerts]);
 
   // Throttle re-renders while streaming instead of rendering every delta.
   useEffect(() => {
@@ -933,7 +981,42 @@ export function App(props: AppProps) {
     return () => clearInterval(timer);
   }, [activity.phase, titlePort, titleFrameMs]);
 
-  const commandIo: CommandIo = useMemo(() => ({ print: push, exit }), [push, exit]);
+  /**
+   * Runs one turn of the conversation, showing `shown` as the user's line.
+   * Commands such as /init use it to send a prepared request.
+   */
+  const startTurn = useCallback(
+    (text: string, shown: string): Promise<void> => {
+      push('user', shown);
+      const controller = new AbortController();
+      active.controller = controller;
+      busyRef.current = true;
+      setBusy(true);
+      return agent
+        .runTurn(text, controller.signal)
+        .then(() => undefined)
+        .finally(() => {
+          if (active.controller === controller) active.controller = null;
+          busyRef.current = false;
+          setBusy(false);
+          refresh();
+        });
+    },
+    [active, agent, push, refresh],
+  );
+
+  const commandIo: CommandIo = useMemo(
+    () => ({
+      print: push,
+      exit,
+      table: (title, rows) => {
+        const id = nextId.current++;
+        setLines((prev) => [...prev, { id, kind: 'table', text: title, rows }]);
+      },
+      ask: startTurn,
+    }),
+    [push, exit, startTurn],
+  );
   const context: AppContext = useMemo(
     () => ({
       agent,
@@ -941,9 +1024,10 @@ export function App(props: AppProps) {
       models,
       servers: props.servers ?? null,
       sandbox: props.sandbox ?? null,
+      saveMode: props.saveMode ?? null,
       modelChoices,
       reloadModels,
-      statusLines: props.statusLines,
+      statusRows: props.statusRows,
       resetScreen: (messages, note) => {
         const next: Line[] = [{ id: nextId.current++, kind: 'banner', text: '' }];
         for (const l of transcriptLines(messages)) next.push({ id: nextId.current++, ...l });
@@ -964,9 +1048,10 @@ export function App(props: AppProps) {
       models,
       props.servers,
       props.sandbox,
+      props.saveMode,
       modelChoices,
       reloadModels,
-      props.statusLines,
+      props.statusRows,
       scrollToEnd,
       showAlerts,
     ],
@@ -993,20 +1078,9 @@ export function App(props: AppProps) {
         });
         return;
       }
-      push('user', text);
-      const controller = new AbortController();
-      active.controller = controller;
-      busyRef.current = true;
-      setBusy(true);
-      void agent.runTurn(text, controller.signal).finally(() => {
-        if (active.controller === controller) active.controller = null;
-        busyRef.current = false;
-        setBusy(false);
-        refresh();
-        next();
-      });
+      void startTurn(text, text).finally(next);
     },
-    [active, agent, commandIo, commands, context, push, refresh, scrollToEnd, setQueued],
+    [commandIo, commands, context, refresh, scrollToEnd, setQueued, startTurn],
   );
 
   const submit = useCallback(() => {
@@ -1043,19 +1117,16 @@ export function App(props: AppProps) {
     active.controller?.abort();
   }, [active, edit, setQueued]);
 
-  /** Shift+Tab: the next approval mode the policy allows (roles change with /mode). */
-  const cycleApprovalMode = useCallback(() => {
-    const modes = agent.approvalModes;
+  /** Shift+Tab: the next mode the policy allows. */
+  const cycleMode = useCallback(() => {
+    const modes = agent.modes;
     if (modes.length <= 1) {
-      push(
-        'info',
-        `진행 방식: ${APPROVAL_MODE_LABEL[agent.approvalMode]} (관리자 정책이 다른 방식을 허용하지 않습니다 · 역할 모드는 /mode)`,
-      );
+      push('info', `모드: ${MODE_LABEL[agent.mode]} (관리자 정책이 다른 모드를 허용하지 않습니다)`);
       return;
     }
-    const next = modes[(modes.indexOf(agent.approvalMode) + 1) % modes.length] ?? 'manual';
-    const now = agent.setApprovalMode(next);
-    push('info', `진행 방식: ${APPROVAL_MODE_LABEL[now]} - ${APPROVAL_MODE_DESCRIPTION[now]}`);
+    const next = modes[(modes.indexOf(agent.mode) + 1) % modes.length] ?? 'plan';
+    const now = agent.setMode(next);
+    push('info', `모드: ${MODE_LABEL[now]} - ${agent.describeMode(now)}`);
     refresh();
   }, [agent, push, refresh]);
 
@@ -1173,6 +1244,12 @@ export function App(props: AppProps) {
         return;
       }
       if (key.action !== 'press') return;
+      // A click on the pinned prompt at the top scrolls back to where it was asked.
+      const { headerRows, headerTop } = screenRef.current;
+      if (headerRows > 0 && key.y - 1 < headerRows) {
+        scrollTo(headerTop);
+        return;
+      }
       // The alert indicator at the right end of the status line opens or closes the list.
       const { statusRow, alertsX } = screenRef.current;
       const { alertsWidth } = screenRef.current;
@@ -1208,7 +1285,7 @@ export function App(props: AppProps) {
         row += height;
       }
     },
-    [activate, scrollApproval, scrollBy, select, showAlerts],
+    [activate, scrollApproval, scrollBy, scrollTo, select, showAlerts],
   );
 
   const handleKey = useCallback(
@@ -1280,7 +1357,7 @@ export function App(props: AppProps) {
         case 'tab':
           return;
         case 'shift-tab':
-          cycleApprovalMode();
+          cycleMode();
           return;
         case 'escape':
           if (busyRef.current) cancel();
@@ -1353,7 +1430,7 @@ export function App(props: AppProps) {
     [
       cancel,
       currentPopup,
-      cycleApprovalMode,
+      cycleMode,
       edit,
       exit,
       handleApprovalKey,
@@ -1433,12 +1510,17 @@ export function App(props: AppProps) {
   // The popup is not counted: it covers the bottom of the conversation instead of
   // scrolling it, so opening a list does not move the text.
   const hintRows = props.footer ? 0 : 1;
-  const bottomRows = queued.length + 1 + 1 + inputRows + 1 + 1 + hintRows;
+  // A blank row and the activity line sit between the conversation and the input;
+  // the command list takes their place while it is open.
+  const listOpen = popup !== null;
+  const activityRows = listOpen ? 0 : ACTIVITY_BLOCK_ROWS;
+  const bottomRows = queued.length + ACTIVITY_BLOCK_ROWS + 1 + inputRows + 1 + 1 + hintRows;
   let viewHeight = Math.max(1, height - bottomRows);
   const scroll = scrollRef.current;
   let view = viewport(all, viewHeight, scroll.follow, scroll.top);
   // Pin the prompt the visible answer belongs to when it has scrolled off the top.
   let header: string[] = [];
+  let headerTop = 0;
   const sticky = stickyPrompt(all, lines, view.top);
   if (sticky) {
     const candidate = stickyRows(sticky, columns);
@@ -1451,6 +1533,10 @@ export function App(props: AppProps) {
     // Keep the header only if, with the smaller window, the prompt is still out of view.
     if (stickyPrompt(all, lines, shorter.top)) {
       header = candidate;
+      // The blank row above the prompt, so the question shows with its spacing.
+      const index = lines.indexOf(sticky);
+      const start = all.findIndex((r) => r.userStart && r.line === index);
+      headerTop = Math.max(0, start - 1);
       viewHeight = Math.max(1, viewHeight - header.length);
       view = shorter;
     }
@@ -1465,18 +1551,16 @@ export function App(props: AppProps) {
     ? Math.max(0, approvalShape.diffTotal - approvalShape.diffShown)
     : 0;
   const shownApprovalOffset = Math.min(approvalOffset, approvalMaxOffset);
-  const shownHeight = Math.max(0, viewHeight - popupRows);
+  const shownHeight = Math.max(0, viewHeight + ACTIVITY_BLOCK_ROWS - activityRows - popupRows);
   const shownRows = view.rows.slice(0, shownHeight);
   const blankRows = Math.max(0, shownHeight - shownRows.length);
   const popupTop = header.length + shownHeight;
-  // Rows: list, queue, activity line, separator, input, status line.
-  const inputTop = popupTop + popupRows + queued.length + 1 + 1;
+  // Rows: list, queue, blank row and activity line (not while the command list is open), separator, input, status line.
+  const inputTop = popupTop + popupRows + queued.length + activityRows + 1;
   const statusRow = inputTop + inputRows + 1; // below the input and its lower separator
 
-  // ---- Status line: approval mode · mode · model level · context · folder · title, alerts right ----
-  const modeName = MODE_LABEL[agent.mode].split(' ')[0] ?? agent.mode;
-  const approvalMode = agent.approvalMode;
-  const approvalName = APPROVAL_MODE_LABEL[approvalMode];
+  // ---- Status line: mode · model level · folder · title, alerts and context right ----
+  const mode = agent.mode;
   const modelText = truncateToWidth(agent.model, Math.max(8, Math.floor(columns / 3)));
   const levelText = agent.reasoningEffort ?? '기본';
   const contextShown = contextStatus(contextUsage);
@@ -1492,7 +1576,7 @@ export function App(props: AppProps) {
   // Commands run without isolation: say so next to the mode, always.
   const unisolated = agent.exec?.level === 'L0' ? '격리 없음' : '';
   const leftFixed = textWidth(
-    `${approvalName}${sep}${modeName}${unisolated ? `${sep}${unisolated}` : ''}${sep}${modelText} ${levelText}`,
+    `${MODE_LABEL[mode]}${unisolated ? `${sep}${unisolated}` : ''}${sep}${modelText} ${levelText}`,
   );
   // Right end: alerts (when any), then the context fill level at the very end.
   const alertGap = '  ';
@@ -1524,6 +1608,8 @@ export function App(props: AppProps) {
     popupTop: popup || approval || alertsOpen ? popupTop : -1,
     popup,
     statusRow,
+    headerRows: header.length,
+    headerTop,
     alertsX,
     alertsWidth: textWidth(alertText),
     approvalChoicesTop: approvalShape?.choicesTop ?? 1,
@@ -1588,33 +1674,33 @@ export function App(props: AppProps) {
           {q}
         </Text>
       ))}
-      {/* What Blackbear is doing (or that it is idle), always right above the input. */}
-      <Text wrap="truncate">
-        <Text color="cyan" bold={working && pulse} dimColor={!working || !pulse}>
-          {`${working ? (ACTIVITY_FRAMES[frame % ACTIVITY_FRAMES.length] ?? '✦') : '✧'} `}
-        </Text>
-        {shimmering ? (
-          <ShimmerText text={activityLabel} step={shimmerStep} />
-        ) : (
-          <Text color={working ? 'cyan' : undefined} dimColor={!working}>
-            {activityLabel}
+      {/* What Blackbear is doing (or that it is idle), right above the input, apart from the
+          conversation by a blank row. The command list takes its place while open. */}
+      {listOpen ? null : <Text> </Text>}
+      {listOpen ? null : (
+        <Text wrap="truncate">
+          <Text color="cyan" bold={working && pulse} dimColor={!working || !pulse}>
+            {`${working ? (ACTIVITY_FRAMES[frame % ACTIVITY_FRAMES.length] ?? '✦') : '✧'} `}
           </Text>
-        )}
-        <Text color={working ? 'cyan' : undefined} dimColor>
-          {activityDetail}
+          {shimmering ? (
+            <ShimmerText text={activityLabel} step={shimmerStep} />
+          ) : (
+            <Text color={working ? 'cyan' : undefined} dimColor={!working}>
+              {activityLabel}
+            </Text>
+          )}
+          <Text color={working ? 'cyan' : undefined} dimColor>
+            {activityDetail}
+          </Text>
         </Text>
-      </Text>
+      )}
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <EditorView state={editor} placeholder="" dimmed={false} />
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <Text wrap="truncate">
-        {/* Approval mode first, colored by how much runs without a question. */}
-        <Text color={APPROVAL_MODE_COLOR[approvalMode]} bold>
-          {approvalName}
-        </Text>
-        <Text dimColor>{sep}</Text>
-        <Text color="magenta" bold>
-          {modeName}
+        {/* Mode first, colored by how much runs without a question. */}
+        <Text color={MODE_COLOR[mode]} bold>
+          {MODE_LABEL[mode]}
         </Text>
         {unisolated ? <Text dimColor>{sep}</Text> : null}
         {unisolated ? (

@@ -17,19 +17,20 @@ import {
   NON_INTERACTIVE_APPROVALS,
   SensitivePathMatcher,
   auditPathHash,
-  effectiveApprovalMode,
+  describeMode,
   effectiveMode,
   fallbackProfile,
+  isDocumentPath,
   modelProfileFor,
   recordAudit,
-  selectableApprovalModes,
+  selectableModes,
 } from '@blackbear/policy';
 import type {
   AgentMode,
-  ApprovalMode,
   ApprovalPort,
   EffectivePolicy,
   ModelProfile,
+  ToolCategory,
   ToolContextScope,
 } from '@blackbear/policy';
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
@@ -37,29 +38,37 @@ import { charSize } from './context/conversation.js';
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type { LlmProvider, ReasoningEffort, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
-import { ChangeJournal } from '@blackbear/tools';
+import {
+  ChangeJournal,
+  NO_PROJECT_FILES,
+  ensureProjectDirIgnored,
+  inProjectDir,
+  isProjectFilePath,
+} from '@blackbear/tools';
 import type {
   ChangeRecord,
   ExecRunner,
   PreparedCall,
+  ProjectFiles,
   Tool,
   ToolContext,
   ToolRegistry,
 } from '@blackbear/tools';
 import { MODE_INSTRUCTIONS } from './modes.js';
+import { projectSection } from './project.js';
 
 export interface AgentOptions {
   provider: LlmProvider;
   model: string;
-  /** Requested mode; lowered to what the model profile and build allow. */
+  /** Requested mode; lowered to what the admin policy and model profile allow. */
   mode?: AgentMode;
-  /** Requested approval mode; lowered to what the admin policy and model profile allow. */
-  approvalMode?: ApprovalMode;
   tools: ToolRegistry;
   /** File changes of the session (backups, undo); defaults to one kept in memory. */
   changes?: ChangeJournal;
   /** Where run_command runs (ADR 0006); without one the tool is not offered. */
   exec?: ExecRunner | null;
+  /** Reads the project files (ADR 0008) before every turn; omitted = none. */
+  projectFiles?: () => Promise<ProjectFiles>;
   policy: EffectivePolicy;
   /** Where approval questions go; defaults to refusing them (non-interactive). */
   approvals?: ApprovalPort;
@@ -121,9 +130,9 @@ export class Agent {
   private contextTokens: number | undefined;
   private currentModel: string;
   private requestedMode: AgentMode;
-  private requestedApprovalMode: ApprovalMode;
   private readonly journal: ChangeJournal;
   private execRunner: ExecRunner | null;
+  private project: ProjectFiles = NO_PROJECT_FILES;
   private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
   private readonly files: SensitivePathMatcher;
@@ -136,8 +145,7 @@ export class Agent {
     this.provider = options.provider;
     this.contextTokens = options.contextTokens;
     this.currentModel = options.model;
-    this.requestedMode = options.mode ?? 'ask';
-    this.requestedApprovalMode = options.approvalMode ?? 'manual';
+    this.requestedMode = options.mode ?? 'plan';
     this.journal = options.changes ?? new ChangeJournal();
     this.execRunner = options.exec ?? null;
     this.effort = options.reasoningEffort;
@@ -193,35 +201,73 @@ export class Agent {
     return modelProfileFor(this.currentModel, policy) ?? fallbackProfile(policy);
   }
 
+  /** Modes the user may pick under the admin policy and the model profile. */
+  get modes(): AgentMode[] {
+    return selectableModes(this.options.policy.modes, this.profile.maxMode);
+  }
+
   /** Mode actually in effect (the requested mode, lowered if necessary). */
   get mode(): AgentMode {
-    return effectiveMode(this.requestedMode, this.profile);
+    return effectiveMode(this.requestedMode, this.options.policy.modes, this.profile.maxMode);
   }
 
-  /** Requests a mode and returns the mode that is actually in effect. */
+  /**
+   * Requests a mode and returns the mode that is actually in effect. A change
+   * of mode forgets "for this session" approvals, so nothing granted under one
+   * mode carries over to another.
+   */
   setMode(mode: AgentMode): AgentMode {
+    const before = this.mode;
     this.requestedMode = mode;
-    return this.mode;
+    const now = this.mode;
+    if (now !== before) this.approvals.reset();
+    return now;
   }
 
-  /** Approval modes the user may pick under the admin policy and the model profile. */
-  get approvalModes(): ApprovalMode[] {
-    return selectableApprovalModes(this.options.policy.approvalModes, this.profile.maxApprovalMode);
-  }
-
-  /** Approval mode actually in effect (the requested one, lowered if necessary). */
-  get approvalMode(): ApprovalMode {
-    return effectiveApprovalMode(
-      this.requestedApprovalMode,
-      this.options.policy.approvalModes,
-      this.profile.maxApprovalMode,
+  /**
+   * Tool categories with at least one usable tool under the policy, the model
+   * profile and the server, whatever the mode.
+   */
+  get toolCategories(): Set<ToolCategory> {
+    const { tools, policy } = this.options;
+    if (!this.provider.supportsTools) return new Set();
+    const scope: ToolContextScope = { profile: this.profile, mode: 'auto' };
+    return new Set(
+      tools
+        .list()
+        .filter((tool) => this.usable(tool) && tools.check(tool, policy, scope).allowed)
+        .map((tool) => tool.category),
     );
   }
 
-  /** Requests an approval mode and returns the mode that is actually in effect. */
-  setApprovalMode(mode: ApprovalMode): ApprovalMode {
-    this.requestedApprovalMode = mode;
-    return this.approvalMode;
+  /** What `mode` does here, in one line ("읽기 자동 · 파일 쓰기 승인 · …"). */
+  describeMode(mode: AgentMode): string {
+    return describeMode(mode, this.options.policy.approval, this.toolCategories);
+  }
+
+  /** Project files as read before the latest turn (or `refreshProject`). */
+  get projectFiles(): ProjectFiles {
+    return this.project;
+  }
+
+  /** Reads the project files again and puts them into the system prompt. */
+  async refreshProject(): Promise<ProjectFiles> {
+    const load = this.options.projectFiles;
+    if (!load) return this.project;
+    try {
+      this.project = await load();
+    } catch {
+      this.project = NO_PROJECT_FILES;
+    }
+    this.conversation.setProject(projectSection(this.project));
+    this.logger.debug('agent.project_files', {
+      data: {
+        instructionsChars: this.project.instructions?.chars ?? 0,
+        statusChars: this.project.status?.chars ?? 0,
+        sessionRecords: this.project.sessionCount,
+      },
+    });
+    return this.project;
   }
 
   /** Where commands run, or null when command execution is off or unavailable. */
@@ -324,6 +370,8 @@ export class Agent {
 
   async runTurn(input: string, signal?: AbortSignal): Promise<TurnResult> {
     const { events } = this.options;
+    // Files edited since the last turn (or by /save) are picked up here.
+    await this.refreshProject();
     const provider = this.provider;
     const opId = newOperationId('turn');
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);
@@ -345,7 +393,6 @@ export class Agent {
         provider: provider.id,
         model,
         mode: scope.mode,
-        approvalMode: this.approvalMode,
         toolCount: toolSpecs.length,
       },
     });
@@ -615,9 +662,35 @@ export class Agent {
       );
     }
 
-    // Approval: the admin rule is the ceiling, the approval mode decides whether "allow" asks.
-    const approvalMode = this.approvalMode;
-    const asks = this.approvals.decide(tool.category, approvalMode) === 'ask';
+    // Plan writes documents only; code, configuration and the like wait for another mode.
+    if (
+      scope.mode === 'plan' &&
+      tool.category === 'write' &&
+      !(change && isDocumentPath(change.path))
+    ) {
+      recordAudit(
+        this.logger,
+        { type: 'tool.denied', tool: call.name, callId: call.id, reason: 'mode_not_permitted' },
+        opId,
+      );
+      return deny(
+        'mode_not_permitted',
+        `오류 [${ErrorCode.PolicyToolDenied}]: Plan 모드에서는 문서(.md, .txt 등)만 쓸 수 있습니다. 코드 변경은 계획에 적고, 사용자가 다른 모드로 바꾼 뒤 진행하세요.`,
+      );
+    }
+
+    // Approval: the admin rule is the ceiling, the mode decides whether "allow" asks.
+    // Project files (BLACKBEAR.md, .blackbear/*.md) go without a question in every
+    // mode unless the edit replaces the whole file (ADR 0008).
+    const mode = scope.mode;
+    const automatic =
+      tool.category === 'write' &&
+      change !== undefined &&
+      isProjectFilePath(change.path) &&
+      prepared?.replacesAll !== true;
+    const asks =
+      !(automatic && this.approvals.rule(tool.category) === 'allow') &&
+      this.approvals.decide(tool.category, mode) === 'ask';
     if (asks) {
       recordAudit(
         this.logger,
@@ -636,7 +709,8 @@ export class Agent {
         ...(prepared?.details ? { details: prepared.details } : {}),
       },
       signal,
-      approvalMode,
+      mode,
+      automatic,
     );
     if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
     if (asks || !outcome.allowed) {
@@ -708,6 +782,10 @@ export class Agent {
         },
         opId,
       );
+      // Work records stay out of Git: the folder ignores itself.
+      if (inProjectDir(change.path)) {
+        await ensureProjectDirIgnored(this.options.workspaceRoot).catch(() => undefined);
+      }
       events.emit({
         type: 'file_changed',
         opId,

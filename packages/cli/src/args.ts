@@ -4,10 +4,10 @@
 import { parseArgs } from 'node:util';
 import { isLogLevel } from '@blackbear/telemetry';
 import type { LogLevel } from '@blackbear/telemetry';
-import { APPROVAL_MODES, isApprovalMode } from '@blackbear/policy';
+import { AGENT_MODES, isAgentMode } from '@blackbear/policy';
 import { parseServerAdd } from '@blackbear/tui';
 import type { ServerAddOptions } from '@blackbear/tui';
-import type { ApprovalMode } from '@blackbear/policy';
+import type { AgentMode } from '@blackbear/policy';
 
 export interface GlobalOptions {
   /** Path to the user config file (overrides BLACKBEAR_CONFIG and the default). */
@@ -17,8 +17,8 @@ export interface GlobalOptions {
   model?: string;
   baseUrl?: string;
   logLevel?: LogLevel;
-  /** Approval mode to start in (still limited by the admin policy). */
-  approval?: ApprovalMode;
+  /** Mode to start in (still limited by the admin policy). */
+  mode?: AgentMode;
   json: boolean;
   /** Session ID (or unique prefix) to resume. */
   resume?: string;
@@ -38,6 +38,7 @@ export type Command =
   | { name: 'model-list' }
   | { name: 'config-show' }
   | { name: 'policy-show' }
+  | { name: 'policy-check'; file: string }
   | { name: 'ask'; prompt: string }
   | { name: 'sessions-list' }
   | { name: 'sessions-delete'; id?: string }
@@ -67,7 +68,7 @@ const OPTIONS = {
   model: { type: 'string', short: 'm' },
   'base-url': { type: 'string' },
   'log-level': { type: 'string' },
-  approval: { type: 'string' },
+  mode: { type: 'string' },
   json: { type: 'boolean' },
   resume: { type: 'string', short: 'r' },
   continue: { type: 'boolean' },
@@ -116,12 +117,12 @@ export function parseCli(argv: readonly string[]): ParseResult {
     options.logLevel = level;
   }
 
-  if (values.approval !== undefined) {
-    const mode = values.approval;
-    if (!isApprovalMode(mode)) {
-      return fail(`--approval 값이 올바르지 않습니다: ${mode} (${APPROVAL_MODES.join('|')})`);
+  if (values.mode !== undefined) {
+    const mode = values.mode;
+    if (!isAgentMode(mode)) {
+      return fail(`--mode 값이 올바르지 않습니다: ${mode} (${AGENT_MODES.join('|')})`);
     }
-    options.approval = mode;
+    options.mode = mode;
   }
 
   const ok = (command: Command): ParseResult => ({ ok: true, command, options });
@@ -160,9 +161,15 @@ export function parseCli(argv: readonly string[]): ParseResult {
       );
     case 'policy':
       if (sub === 'show') return noExtra(2, { name: 'policy-show' });
+      if (sub === 'check') {
+        const file = rest[0];
+        if (file === undefined)
+          return fail('검사할 정책 파일이 필요합니다: blackbear policy check <파일>');
+        return noExtra(3, { name: 'policy-check', file });
+      }
       return fail(
         sub === undefined
-          ? 'policy 하위 명령이 필요합니다: show'
+          ? 'policy 하위 명령이 필요합니다: show, check'
           : `알 수 없는 policy 하위 명령: ${sub}`,
       );
     case 'sessions':

@@ -30,13 +30,21 @@ export interface ContextWindow {
 export class Conversation {
   private readonly history: ChatMessage[] = [];
   private role: string | undefined;
+  private project: string | undefined;
 
   constructor(private readonly systemPrompt?: string) {}
 
-  /** System prompt as sent: the base prompt followed by the current role instruction. */
+  /** System prompt as sent: the base prompt, the project files, then the current role instruction. */
   get system(): string | undefined {
-    const parts = [this.systemPrompt, this.role].filter((p) => p !== undefined && p !== '');
+    const parts = [this.systemPrompt, this.project, this.role].filter(
+      (p) => p !== undefined && p !== '',
+    );
     return parts.length === 0 ? undefined : parts.join('\n\n');
+  }
+
+  /** Sets the project section (instructions and state read from the workspace). */
+  setProject(section: string | undefined): void {
+    this.project = section;
   }
 
   /** Sets the role instruction of the current mode (appended to the system prompt). */

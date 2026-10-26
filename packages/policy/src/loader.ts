@@ -13,7 +13,8 @@ import {
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
-import { UserConfigSchema, describeIssues, parseAdminPolicy } from './schema.js';
+import { UserConfigSchema, describeIssues } from './schema.js';
+import { parseAdminPolicy } from './policy-file.js';
 import type { AdminPolicy, SchemaIssue, UserConfig } from './schema.js';
 import type { PolicySource } from './policy.js';
 

@@ -3,7 +3,8 @@
 
 import { PassThrough } from 'node:stream';
 import { render } from 'ink';
-import { MODE_LABEL, formatEndpoint } from '@blackbear/policy';
+import { MODE_LABEL, formatEndpoint, updateUserConfigFile } from '@blackbear/policy';
+import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { ExitCode, cliVersion } from './io.js';
@@ -25,7 +26,7 @@ import {
   withFooter,
   renderMarkdown,
 } from '@blackbear/tui';
-import type { ActiveTurn, BannerInfo, ServerPort } from '@blackbear/tui';
+import type { ActiveTurn, BannerInfo, ServerPort, TableRow } from '@blackbear/tui';
 
 /**
  * Full-screen mode uses the terminal's alternate screen (like vim or htop):
@@ -46,37 +47,79 @@ function serverLabel(runtime: Runtime, setup: ProviderSetup): string {
   }
 }
 
-/** Details for /status; read fresh each time so model/mode changes show up. */
-function statusLines(runtime: Runtime, session: Session): string[] {
+/** "3.2K자" for a project file's size. */
+function chars(n: number): string {
+  return n < 1000 ? `${n}자` : `${(n / 1000).toFixed(1)}K자`;
+}
+
+/** Rows for /status; read fresh each time so model/mode changes show up. */
+function statusRows(runtime: Runtime, session: Session): TableRow[] {
   const { policy } = runtime;
   const agent = session.agent;
   const admin = policy.sources.admin;
   const endpoints = policy.network.allowedEndpoints.map(formatEndpoint);
   const ctx = agent.contextUsage();
   const percent = ctx.limit > 0 ? Math.round((ctx.used / ctx.limit) * 100) : 0;
-  const contextLine =
-    ctx.unit === 'tokens'
-      ? `  context   약 ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 토큰 (${percent}%, 서버 보고로 보정한 추정)`
-      : `  context   ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 자 (${percent}%, provider.contextTokens를 설정하면 토큰 기준)`;
-  return [
-    '상태',
-    `  모델      ${agent.model}`,
-    `  모드      ${MODE_LABEL[agent.mode]}`,
-    `  서버      ${agent.llm.label}${runtime.config.provider.connection ? ` (연결: ${runtime.config.provider.connection})` : ''}`,
-    `  최대 반복 ${agent.maxIterations}회`,
-    contextLine,
-    ...(ctx.droppedMessages > 0
-      ? [`            오래된 메시지 ${ctx.droppedMessages}개는 다음 요청에서 제외됨`]
+  const context =
+    (ctx.unit === 'tokens'
+      ? `약 ${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 토큰 (${percent}%, 서버 보고로 보정한 추정)`
+      : `${ctx.used.toLocaleString()} / ${ctx.limit.toLocaleString()} 자 (${percent}%, provider.contextTokens를 설정하면 토큰 기준)`) +
+    (ctx.droppedMessages > 0
+      ? `\n오래된 메시지 ${ctx.droppedMessages}개는 다음 요청에서 제외됨`
+      : '');
+  const project = agent.projectFiles;
+  const projectFiles = [
+    project.instructions
+      ? `${project.instructions.path} (${chars(project.instructions.chars)}${project.instructions.truncated ? ', 앞부분만 읽음' : ''})`
+      : `BLACKBEAR.md 없음 - /init 으로 만들기`,
+    project.status
+      ? `${project.status.path} (${project.status.modifiedAt.toLocaleString()} 갱신)`
+      : '작업 상태 없음 - /save 로 남기기',
+    ...(project.sessionCount > 0
+      ? [`세션 기록 ${project.sessionCount}개 (.blackbear/sessions)`]
       : []),
-    `  도구      ${agent.profile.tools.join(', ') || '없음'} (셸 실행 비활성화)`,
-    `  허용 엔드포인트 ${endpoints.length === 0 ? '없음' : endpoints.join(', ')}`,
-    `  관리자 정책 ${admin.status === 'loaded' ? '적용' : admin.status === 'absent' ? '없음(기본 거부)' : '무효(기본 거부)'}${admin.override ? ' · 개발용 경로' : ''}`,
-    `  세션      ${session.recorder ? `${session.recorder.currentId ?? '새 대화'} · 보존 ${policy.session.retentionDays}일` : '저장 안 함'}`,
-    `  로그      ${runtime.logFile}`,
+  ].join('\n');
+  return [
+    { label: '모델', value: agent.model },
+    { label: '모드', value: `${MODE_LABEL[agent.mode]} · ${agent.describeMode(agent.mode)}` },
+    {
+      label: '서버',
+      value: `${agent.llm.label}${runtime.config.provider.connection ? ` (연결: ${runtime.config.provider.connection})` : ''}`,
+    },
+    { label: '최대 반복', value: `${agent.maxIterations}회` },
+    { label: 'context', value: context },
+    { label: '도구', value: agent.profile.tools.join(', ') || '없음' },
+    {
+      label: '명령 실행',
+      value: agent.exec ? `${agent.exec.label} (${agent.exec.level})` : '꺼짐',
+    },
+    { label: '프로젝트 파일', value: projectFiles },
+    { label: '허용 엔드포인트', value: endpoints.length === 0 ? '없음' : endpoints.join('\n') },
+    {
+      label: '관리자 정책',
+      value: `${admin.status === 'loaded' ? '적용' : admin.status === 'absent' ? '없음(기본 거부)' : '무효(기본 거부)'}${admin.override ? ' · 개발용 경로' : ''}`,
+    },
+    {
+      label: '세션',
+      value: session.recorder
+        ? `${session.recorder.currentId ?? '새 대화'} · 보존 ${policy.session.retentionDays}일`
+        : '저장 안 함',
+    },
+    { label: '로그', value: runtime.logFile },
   ];
 }
 
-/** `/server` backend: saved connections, checked against the policy by ConnectionManager. */
+/** `/mode default`: the mode later sessions start in (user setting `agent.mode`). */
+function saveStartMode(runtime: Runtime, mode: AgentMode): void {
+  updateUserConfigFile(runtime.user.source.path, (raw) => {
+    const agent = { ...((raw['agent'] ?? {}) as Record<string, unknown>) };
+    agent['mode'] = mode;
+    // Older files kept the approval mode apart; it is part of the mode now (ADR 0007).
+    delete agent['approvalMode'];
+    raw['agent'] = agent;
+  });
+}
+
 function serverPort(connections: ConnectionManager): ServerPort {
   return {
     list: () => connections.list(),
@@ -176,13 +219,14 @@ export async function runInteractive(
       agent={session.agent}
       events={session.events}
       banner={banner}
-      statusLines={() => statusLines(runtime, session)}
+      statusRows={() => statusRows(runtime, session)}
       active={active}
       keys={keys}
       sessions={session.recorder}
       models={createModelPort(runtime, session.agent, connections)}
       servers={serverPort(connections)}
       sandbox={createSandboxPort(runtime, session.agent)}
+      saveMode={(mode) => saveStartMode(runtime, mode)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
       alerts={alerts}

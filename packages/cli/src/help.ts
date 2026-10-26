@@ -9,7 +9,7 @@ const GLOBAL = `전역 옵션:
   -r, --resume <ID>      저장된 세션 이어가기 (ID 앞 4자 이상)
       --continue         이 작업 폴더의 가장 최근 세션 이어가기
       --ephemeral        이번 대화를 저장하지 않음
-      --approval <방식>  진행 방식: manual(수동) | auto-edit(편집 자동) | auto(자동), 관리자 정책 범위 안에서만
+      --mode <모드>      모드: plan | manual(수동) | auto-edit(편집 자동) | auto(자동), 관리자 정책 범위 안에서만
       --log-level <lv>   로그 수준: debug | info | warn | error | silent
       --json             show/list 명령 결과를 JSON으로 출력
   -h, --help             도움말
@@ -29,6 +29,7 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
   blackbear server use <이름>       기본 연결 바꾸기
   blackbear config show            적용 중인 사용자 설정 표시
   blackbear policy show            적용 중인 보안 정책(우선순위 반영 결과) 표시
+  blackbear policy check <파일>    관리자 정책 파일 검사(모드별 동작, 예전 형식은 새 형식으로)
   blackbear help <명령>            명령별 도움말
 
 ${GLOBAL}
@@ -52,10 +53,13 @@ API 키 환경 변수, LLM 서버 연결(/models)을 순서대로 점검합니�
 사용자 설정 파일 위치와 CLI 옵션까지 반영된 최종 설정을 표시합니다.
 API 키 값은 저장·표시하지 않으며, 키를 담은 환경 변수 이름과 설정 여부만 보여 줍니다.`,
   policy: `blackbear policy show [--json]
+blackbear policy check <파일> [--json]
 
-관리자 정책과 사용자 설정을 우선순위대로 합친 최종 정책을 표시합니다.
-우선순위: 내장 잠금 > 관리자 정책 > 모델 프로필 > 에이전트 모드 > 사용자 설정(축소만 가능) > 기본 거부`,
-  ask: `blackbear ask "<질문>" [--mock] [-m <모델>] [--resume <ID> | --continue] [--ephemeral] [--approval <방식>]
+show: 관리자 정책과 사용자 설정을 우선순위대로 합친 최종 정책을 표시합니다.
+check: 정책 파일을 설치하지 않고 검사해 모드별 동작(자동·승인·금지)을 보여 줍니다.
+       예전 형식(schemaVersion 1·2)이면 --json으로 같은 의미의 새 형식(3)을 출력합니다.
+우선순위: 내장 잠금 > 관리자 정책 > 모델 프로필 > 모드 > 사용자 설정(축소만 가능) > 기본 거부`,
+  ask: `blackbear ask "<질문>" [--mock] [-m <모델>] [--resume <ID> | --continue] [--ephemeral] [--mode <모드>]
 
 대화형 TUI 없이 한 번 질문하고 응답을 스트리밍합니다. 도구 이벤트와 오류는 표준 오류로 출력합니다.
 승인할 사람이 없으므로 승인이 필요한 호출(수동 방식의 파일 쓰기 등)은 거부합니다.

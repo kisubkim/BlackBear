@@ -137,6 +137,18 @@ describe('git_commit', () => {
     expect(await status('config/.env.local')).toBe('*added');
   });
 
+  it('never commits the work records in .blackbear/ (ADR 0008)', async () => {
+    write('.blackbear/STATUS.md', '# 작업 상태\n');
+    expect(
+      (await failure(prepare({ message: 'x', paths: ['.blackbear/STATUS.md'] }))).message,
+    ).toContain('.blackbear/');
+    write('src/a.ts', 'export const a = 5;\n');
+    const prepared = await prepare({ message: '전체', paths: ['.'] });
+    expect(prepared.details?.lines.join('\n')).not.toContain('.blackbear');
+    await prepared.run();
+    expect(await status('.blackbear/STATUS.md')).toBe('*added');
+  });
+
   it('does not commit when a file changes after the question was shown', async () => {
     write('src/a.ts', 'export const a = 5;\n');
     const prepared = await prepare({ message: 'x', paths: ['src/a.ts'] });

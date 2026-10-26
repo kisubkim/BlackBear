@@ -5,12 +5,18 @@ import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
-import { SensitivePathMatcher, isAgentMode, userHomeDir } from '@blackbear/policy';
+import { SensitivePathMatcher, userHomeDir } from '@blackbear/policy';
 import type { ApprovalPort } from '@blackbear/policy';
 import { SessionStore } from '@blackbear/session';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
-import { ChangeJournal, ToolRegistry, builtinTools, createExecRunner } from '@blackbear/tools';
+import {
+  ChangeJournal,
+  ToolRegistry,
+  builtinTools,
+  createExecRunner,
+  readProjectFiles,
+} from '@blackbear/tools';
 import type { ProviderSetup, Runtime } from './runtime.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
@@ -115,11 +121,13 @@ export class SessionRecorder {
     }
   }
 
-  /** Loads a saved session into the agent; later saves append to it. */
+  /**
+   * Loads a saved session into the agent; later saves append to it. The mode
+   * stays as it is: an old session must not reopen in an automatic mode.
+   */
   resume(idOrPrefix: string): LoadedSession {
     const loaded = this.store.load(idOrPrefix);
     this.agent.conversation.replace(loaded.messages);
-    if (isAgentMode(loaded.summary.mode)) this.agent.setMode(loaded.summary.mode);
     this.id = loaded.summary.id;
     this.runtime.logger.info('session.resumed', {
       data: { messages: loaded.messages.length },
@@ -171,7 +179,6 @@ export async function createSession(
     provider: setup.provider,
     model,
     mode: config.agent.mode,
-    approvalMode: config.agent.approvalMode,
     tools: new ToolRegistry(builtinTools()),
     // Backups follow the session storage rules: on disk only when sessions are kept.
     changes: new ChangeJournal({
@@ -184,6 +191,9 @@ export async function createSession(
     exec: createExecRunner(policy.execution, {
       files: new SensitivePathMatcher(policy.files.deny),
     }),
+    // BLACKBEAR.md and the work state from the workspace, read before every turn (ADR 0008).
+    projectFiles: () =>
+      readProjectFiles(runtime.io.cwd, new SensitivePathMatcher(policy.files.deny)),
     policy,
     ...(options.approvals ? { approvals: options.approvals } : {}),
     events,
@@ -197,6 +207,8 @@ export async function createSession(
     maxTokens: config.provider.maxTokens,
     reasoningEffort: config.provider.reasoningEffort,
   });
+
+  await agent.refreshProject();
 
   const wantsResume = options.resume !== undefined || options.continueLatest === true;
   const store = options.ephemeral ? null : await openSessionStore(runtime);

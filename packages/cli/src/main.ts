@@ -11,7 +11,7 @@ import type { Runtime, RuntimeDeps } from './runtime.js';
 import { ask } from './commands/ask.js';
 import { doctor } from './commands/doctor.js';
 import { modelList } from './commands/model-list.js';
-import { configShow, policyShow } from './commands/show.js';
+import { configShow, policyCheck, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
 import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
 import type { SessionOptions } from './session.js';
@@ -63,6 +63,8 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         return configShow(runtime, options.json);
       case 'policy-show':
         return policyShow(runtime, options.json);
+      case 'policy-check':
+        return policyCheck(runtime, command.file, options.json);
       case 'model-list':
         return await modelList(runtime, options.json, deps);
       case 'sessions-list':

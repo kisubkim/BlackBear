@@ -135,6 +135,8 @@ describe('slash commands', () => {
     await registry.dispatch({ name: 'nope', args: '' }, null, {
       print: (_k, t) => printed.push(t),
       exit: () => undefined,
+      table: () => undefined,
+      ask: () => Promise.resolve(),
     });
     expect(printed[0]).toContain('/nope');
   });

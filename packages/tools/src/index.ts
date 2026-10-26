@@ -12,3 +12,4 @@ export * from './git-commit.js';
 export * from './exec/runner.js';
 export * from './exec/run-command.js';
 export * from './exec/appcontainer.js';
+export * from './project-files.js';

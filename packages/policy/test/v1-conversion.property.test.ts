@@ -5,18 +5,24 @@ import { describe, expect, it } from 'vitest';
 import {
   AdminPolicyV1Schema,
   UserConfigSchema,
-  availableModes,
   endpointMatches,
   evaluateEndpoint,
   evaluateToolPermission,
   hostIsDenied,
   isModelAllowed,
   modelProfileFor,
+  selectableModes,
   parseEndpoint,
   resolvePolicy,
   convertV1,
+  convertV2,
 } from '@blackbear/policy';
-import type { AdminPolicyV1, EffectivePolicy, NormalizedEndpoint } from '@blackbear/policy';
+import type {
+  AdminPolicy,
+  AdminPolicyV1,
+  EffectivePolicy,
+  NormalizedEndpoint,
+} from '@blackbear/policy';
 
 /**
  * Property tests (seeded, reproducible): ROADMAP Phase 2 requires that
@@ -108,7 +114,7 @@ const v1Reference = {
   },
 };
 
-function effective(admin: ReturnType<typeof convertV1>, user: unknown): EffectivePolicy {
+function effective(admin: AdminPolicy, user: unknown): EffectivePolicy {
   return resolvePolicy({
     admin: { source: { status: 'loaded', path: 'a.json', schemaVersion: 1 }, policy: admin },
     user: { source: { status: 'loaded', path: 'u.json' }, config: UserConfigSchema.parse(user) },
@@ -125,7 +131,7 @@ function toolUsable(policy: EffectivePolicy, model: string, tool: string): boole
     category: 'read' as const,
     capabilities: [],
   };
-  return availableModes(profile).some(
+  return selectableModes(policy.modes, profile.maxMode).some(
     (mode) => evaluateToolPermission(subject, policy, { profile, mode }).allowed,
   );
 }
@@ -138,7 +144,7 @@ describe('v1 → v2 conversion (property)', () => {
     const g = new Gen(mulberry32(20261023));
     for (let run = 0; run < RUNS; run++) {
       const v1 = g.v1Policy();
-      const v2 = effective(convertV1(v1), {});
+      const v2 = effective(convertV2(convertV1(v1)), {});
       for (let q = 0; q < QUERIES; q++) {
         const url = g.url();
         if (evaluateEndpoint(url, v2.network).allowed) {
@@ -153,7 +159,8 @@ describe('v1 → v2 conversion (property)', () => {
         const profile = modelProfileFor(model, v2);
         if (profile) {
           expect(profile.maxIterations).toBeLessThanOrEqual(v1.agent.maxIterations);
-          expect(profile.maxMode).toBe('ask');
+          expect(profile.maxMode).toBe('plan');
+          expect(v2.approval.write).toBe('deny');
         }
       }
     }
@@ -164,7 +171,7 @@ describe('v1 → v2 conversion (property)', () => {
     const g = new Gen(mulberry32(7));
     for (let run = 0; run < RUNS; run++) {
       const v1 = g.v1Policy();
-      const v2 = effective(convertV1(v1), {});
+      const v2 = effective(convertV2(convertV1(v1)), {});
       for (let q = 0; q < QUERIES; q++) {
         const url = g.url();
         expect(evaluateEndpoint(url, v2.network).allowed).toBe(v1Reference.endpoint(v1, url));
@@ -179,7 +186,7 @@ describe('user settings only narrow (property)', () => {
   it('a user config never adds endpoints, tools or iterations', () => {
     const g = new Gen(mulberry32(42));
     for (let run = 0; run < RUNS; run++) {
-      const admin = convertV1(g.v1Policy());
+      const admin = convertV2(convertV1(g.v1Policy()));
       // Baseline = the most permissive user config, i.e. only the admin ceiling applies.
       const base = effective(admin, { agent: { maxIterations: 50 } });
       const narrowed = effective(admin, g.userConfig());

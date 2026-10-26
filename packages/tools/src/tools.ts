@@ -43,6 +43,8 @@ export interface PreparedCall {
   preview?: ChangePreview;
   /** What a "for this session" approval covers (default: the tool). */
   grantKey?: string;
+  /** A file edit that replaces all of the existing content (an overwrite). */
+  replacesAll?: boolean;
   grantLabel?: string;
   /** Text shown with the question for calls that are not file edits (a commit). */
   details?: { title: string; lines: readonly string[] };

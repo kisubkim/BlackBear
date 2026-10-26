@@ -7,15 +7,18 @@ import {
   BUILTIN_SENSITIVE_PATTERNS,
   NON_INTERACTIVE_APPROVALS,
   SensitivePathMatcher,
-  effectiveApprovalMode,
-  selectableApprovalModes,
+  describeMode,
+  modeOutcome,
+  effectiveMode,
+  isDocumentPath,
+  selectableModes,
 } from '@blackbear/policy';
-import type { ApprovalMode, ApprovalPort, ApprovalRule } from '@blackbear/policy';
+import type { AgentMode, ApprovalPort, ApprovalRule } from '@blackbear/policy';
 import { policyFrom } from './helpers.js';
 
 const ADMIN = {
-  schemaVersion: 2,
-  modelProfiles: { '*': { maxMode: 'ask' } },
+  schemaVersion: 3,
+  modelProfiles: { '*': { maxMode: 'plan' } },
   tools: { allowed: ['read_file'] },
 };
 
@@ -74,9 +77,9 @@ describe('file policy resolution', () => {
 describe('approval rules', () => {
   it('defaults read tools to allow; the admin can require approval', () => {
     expect(policyFrom(ADMIN).approval.read).toBe('allow');
-    expect(
-      policyFrom({ ...ADMIN, tools: { ...ADMIN.tools, approval: { read: 'ask' } } }).approval.read,
-    ).toBe('ask');
+    expect(policyFrom({ ...ADMIN, modes: { approval: { read: 'ask' } } }).approval.read).toBe(
+      'ask',
+    );
   });
 
   it('lets the user tighten but not loosen the admin rule', () => {
@@ -84,7 +87,7 @@ describe('approval rules', () => {
       'ask',
     );
     const loosened = policyFrom(
-      { ...ADMIN, tools: { ...ADMIN.tools, approval: { read: 'ask' } } },
+      { ...ADMIN, modes: { approval: { read: 'ask' } } },
       { restrictions: { approval: { read: 'allow' } } },
     );
     expect(loosened.approval.read).toBe('ask');
@@ -151,44 +154,92 @@ describe('approval engine', () => {
   });
 });
 
-describe('write approval and approval modes (ADR 0005 §8)', () => {
-  it('defaults to asking for writes and to the manual mode only', () => {
+describe('write approval and modes (ADR 0007)', () => {
+  it('lets the mode decide by default and offers every mode', () => {
     const p = policyFrom(ADMIN);
-    expect(p.approval.write).toBe('ask');
-    expect(p.approvalModes).toEqual(['manual']);
-    // Without an admin policy nothing may be written at all.
+    expect(p.approval).toEqual({
+      read: 'allow',
+      write: 'allow',
+      commit: 'allow',
+      execute: 'allow',
+    });
+    expect(p.modes).toEqual(['plan', 'manual', 'auto-edit', 'auto']);
+    // Without an admin policy nothing may be written at all, and only Plan is offered.
     expect(policyFrom(null).approval.write).toBe('deny');
-    expect(policyFrom(null).approvalModes).toEqual(['manual']);
+    expect(policyFrom(null).modes).toEqual(['plan']);
   });
 
-  it('keeps manual available and drops nothing the admin listed', () => {
-    const p = policyFrom({ ...ADMIN, tools: { ...ADMIN.tools, approvalModes: ['auto'] } });
-    expect(p.approvalModes).toEqual(['manual', 'auto']);
+  it('keeps Plan available and drops nothing the admin listed', () => {
+    const p = policyFrom({ ...ADMIN, modes: { allowed: ['auto'] } });
+    expect(p.modes).toEqual(['plan', 'auto']);
+  });
+
+  it('reads the approval modes of v2 files as manual plus the listed ones, with v2 defaults', () => {
+    const v2 = {
+      schemaVersion: 2,
+      tools: { allowed: ['read_file'], approvalModes: ['auto-edit'] },
+    };
+    const p = policyFrom(v2);
+    expect(p.modes).toEqual(['plan', 'manual', 'auto-edit']);
+    // v2 asked for writes, commits and commands unless the file said otherwise.
+    expect(p.approval).toEqual({ read: 'allow', write: 'ask', commit: 'ask', execute: 'ask' });
+    expect(policyFrom({ schemaVersion: 2 }).modes).toEqual(['plan', 'manual']);
   });
 
   it('lets the user tighten but not loosen the write rule', () => {
-    const open = { ...ADMIN, tools: { ...ADMIN.tools, approval: { write: 'allow' } } };
-    expect(policyFrom(open, { restrictions: { approval: { write: 'ask' } } }).approval.write).toBe(
+    expect(policyFrom(ADMIN, { restrictions: { approval: { write: 'ask' } } }).approval.write).toBe(
       'ask',
     );
-    const loosened = policyFrom(ADMIN, { restrictions: { approval: { write: 'allow' } } });
+    const asking = { ...ADMIN, modes: { approval: { write: 'ask' } } };
+    const loosened = policyFrom(asking, { restrictions: { approval: { write: 'allow' } } });
     expect(loosened.approval.write).toBe('ask');
     expect(loosened.notes.some((n) => n.detail.startsWith('approval.write'))).toBe(true);
   });
 
   it('selects modes within the admin list and the model ceiling', () => {
-    expect(selectableApprovalModes(['manual', 'auto-edit', 'auto'], 'auto')).toEqual([
-      'manual',
-      'auto-edit',
-      'auto',
-    ]);
-    expect(selectableApprovalModes(['manual', 'auto-edit', 'auto'], 'manual')).toEqual(['manual']);
-    expect(selectableApprovalModes(['manual', 'auto'], 'auto')).toEqual(['manual', 'auto']);
-    expect(effectiveApprovalMode('auto', ['manual', 'auto-edit'], 'auto')).toBe('auto-edit');
-    expect(effectiveApprovalMode('auto-edit', ['manual', 'auto'], 'auto')).toBe('manual');
+    const all = ['plan', 'manual', 'auto-edit', 'auto'] as const;
+    expect(selectableModes(all, 'auto')).toEqual(all);
+    expect(selectableModes(all, 'manual')).toEqual(['plan', 'manual']);
+    expect(selectableModes(['manual', 'auto'], 'auto')).toEqual(['plan', 'manual', 'auto']);
+    expect(selectableModes(['auto'], 'plan')).toEqual(['plan']);
+    expect(effectiveMode('auto', ['manual', 'auto-edit'], 'auto')).toBe('auto-edit');
+    expect(effectiveMode('auto-edit', ['manual', 'auto'], 'auto')).toBe('manual');
+    expect(effectiveMode('auto', all, 'plan')).toBe('plan');
   });
 
-  it.each<[ApprovalRule, ApprovalMode, ApprovalRule]>([
+  it('combines mode and rule into what a call does', () => {
+    expect(modeOutcome('plan', 'execute', 'allow')).toBe('off');
+    expect(modeOutcome('plan', 'write', 'allow')).toBe('ask');
+    expect(modeOutcome('auto-edit', 'write', 'allow')).toBe('auto');
+    expect(modeOutcome('auto-edit', 'commit', 'allow')).toBe('ask');
+    expect(modeOutcome('auto', 'commit', 'ask')).toBe('ask');
+    expect(modeOutcome('auto', 'execute', 'deny')).toBe('deny');
+    const all = new Set(['read', 'write', 'commit', 'execute'] as const);
+    const rules = { read: 'allow', write: 'allow', commit: 'ask', execute: 'deny' } as const;
+    expect(describeMode('plan', rules, all)).toBe(
+      '읽기 자동 · 문서 쓰기 승인 · 커밋 없음 · 명령 실행 없음',
+    );
+    expect(describeMode('auto', rules, all)).toBe(
+      '읽기 자동 · 파일 쓰기 자동 · 커밋 승인 · 명령 실행 금지',
+    );
+    // Only categories with usable tools are listed.
+    expect(describeMode('manual', rules, new Set(['read'] as const))).toBe('읽기 자동');
+    expect(describeMode('manual', rules, new Set())).toBe('쓸 수 있는 도구 없음');
+  });
+
+  it('lets Plan write documents only (by extension)', () => {
+    expect(isDocumentPath('docs/PLAN.md')).toBe(true);
+    expect(isDocumentPath('notes\\todo.TXT')).toBe(true);
+    expect(isDocumentPath('README.rst')).toBe(true);
+    expect(isDocumentPath('src/index.ts')).toBe(false);
+    expect(isDocumentPath('package.json')).toBe(false);
+    expect(isDocumentPath('docs/page.mdx')).toBe(false);
+    expect(isDocumentPath('.md')).toBe(false);
+    expect(isDocumentPath('Makefile')).toBe(false);
+  });
+
+  it.each<[ApprovalRule, AgentMode, ApprovalRule]>([
+    ['allow', 'plan', 'ask'],
     ['allow', 'manual', 'ask'],
     ['allow', 'auto-edit', 'allow'],
     ['allow', 'auto', 'allow'],
@@ -200,8 +251,9 @@ describe('write approval and approval modes (ADR 0005 §8)', () => {
     ).toBe(expected);
   });
 
-  it('runs commands without asking only in auto mode with the admin rule "allow" (ADR 0006 C)', () => {
+  it('runs commands without asking only in auto mode with the admin rule "allow"', () => {
     const open = new ApprovalEngine({ execute: 'allow' }, NON_INTERACTIVE_APPROVALS);
+    expect(open.decide('execute', 'plan')).toBe('ask');
     expect(open.decide('execute', 'manual')).toBe('ask');
     expect(open.decide('execute', 'auto-edit')).toBe('ask');
     expect(open.decide('execute', 'auto')).toBe('allow');

@@ -3,3 +3,6 @@ dist
 coverage
 package-lock.json
 *.tsbuildinfo
+# 프로젝트 지침: /init이 쓰고 사람이 관리(ADR 0008)
+BLACKBEAR.md
+.blackbear
