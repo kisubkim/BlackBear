@@ -651,17 +651,25 @@ describe('TUI', () => {
   });
 
   it('pastes a clipboard image with Alt+V and sends it with the message', async () => {
-    const images = ['iVBORw0KGgo=', null];
+    const reads = [
+      { images: [{ mime: 'image/png' as const, data: 'iVBORw0KGgo=' }], files: [] },
+      null,
+      { images: [], files: ['src/app.ts'] },
+    ];
     const { app, keys, agent } = setup({
-      clipboard: { readImage: () => Promise.resolve(images.shift() ?? null) },
+      clipboard: { read: () => Promise.resolve(reads.shift() ?? null) },
     });
     keys.send('이 화면 봐');
     keys.send(`${ESC}v`);
     await waitFor(() => frame(app).includes('이 화면 봐 [이미지 1]'));
     keys.send(`${ESC}v`);
-    await waitFor(() => frame(app).includes('클립보드에 이미지가 없습니다'));
+    await waitFor(() => frame(app).includes('클립보드에 이미지나 파일이 없습니다'));
+    keys.send(`${ESC}v`);
+    await waitFor(() => frame(app).includes('[이미지 1] [파일: src/app.ts]'));
     keys.send(ENTER);
-    await waitFor(() => frame(app).includes('입력하신 내용: 이 화면 봐 [이미지 1]'));
+    await waitFor(() =>
+      frame(app).includes('입력하신 내용: 이 화면 봐 [이미지 1] [파일: src/app.ts]'),
+    );
     const sent = agent.conversation.messages.find((m) => m.role === 'user');
     expect(sent).toMatchObject({ images: [{ mime: 'image/png', data: 'iVBORw0KGgo=' }] });
     app.unmount();

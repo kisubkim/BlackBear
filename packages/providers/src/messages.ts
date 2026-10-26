@@ -9,8 +9,10 @@ export interface ToolCall {
 }
 
 /** An image sent with a user message (pasted with Alt+V). Kept in memory only, not in sessions. */
+export type ImageMime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
+
 export interface ImageAttachment {
-  mime: 'image/png';
+  mime: ImageMime;
   /** Base64 data. */
   data: string;
 }

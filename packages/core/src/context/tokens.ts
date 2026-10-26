@@ -22,8 +22,12 @@ export function estimateTextTokens(text: string): number {
   return Math.ceil(wide + other / CHARS_PER_TOKEN);
 }
 
+/** Rough cost of one image for vision models (they use roughly 250-1,500 tokens each). */
+export const IMAGE_TOKENS = 1_000;
+
 export function estimateMessageTokens(message: ChatMessage): number {
   let tokens = MESSAGE_OVERHEAD_TOKENS + estimateTextTokens(message.content);
+  if (message.role === 'user' && message.images) tokens += message.images.length * IMAGE_TOKENS;
   if (message.role === 'assistant' && message.toolCalls) {
     for (const call of message.toolCalls) {
       tokens += MESSAGE_OVERHEAD_TOKENS + estimateTextTokens(call.name + call.arguments);

@@ -71,7 +71,11 @@ import type { KeySource } from './key-source.js';
 /** Reads an image from the system clipboard (Alt+V). */
 export interface ClipboardPort {
   /** Base64 PNG, or null when the clipboard holds no image. */
-  readImage(): Promise<string | null>;
+  /**
+   * Images (a screenshot, or copied image files) and other copied files, or
+   * null when the clipboard holds neither.
+   */
+  read(): Promise<{ images: ImageAttachment[]; files: string[] } | null>;
 }
 
 /** Largest pasted image (base64 characters, about 7.5MB of PNG). */
@@ -79,6 +83,9 @@ export const MAX_IMAGE_BASE64 = 10_000_000;
 
 /** Marker put into the input for pasted image `n`. */
 export const imageMarker = (n: number): string => `[이미지 ${n}]`;
+
+/** Marker put into the input for a pasted (non-image) file; the model reads it with read_file. */
+export const fileMarker = (path: string): string => `[파일: ${path}]`;
 
 export interface ActiveTurn {
   controller: AbortController | null;
@@ -741,7 +748,7 @@ export function App(props: AppProps) {
     browserHeight: 1,
   });
   // Images pasted with Alt+V, by marker number, until the input is sent.
-  const imagesRef = useRef(new Map<number, string>());
+  const imagesRef = useRef(new Map<number, ImageAttachment>());
   const imageSeq = useRef(0);
   // Session list opened with Ctrl+R over the whole conversation area.
   const [browser, setBrowser] = useState<SessionBrowserState | null>(null);
@@ -1161,8 +1168,8 @@ export function App(props: AppProps) {
       }
       // Images whose marker is still in the text go with it; the rest are dropped.
       const images: ImageAttachment[] = [];
-      for (const [n, data] of imagesRef.current) {
-        if (text.includes(imageMarker(n))) images.push({ mime: 'image/png', data });
+      for (const [n, image] of imagesRef.current) {
+        if (text.includes(imageMarker(n))) images.push(image);
       }
       imagesRef.current.clear();
       void startTurn(text, text, images).finally(next);
@@ -1217,31 +1224,47 @@ export function App(props: AppProps) {
     refresh();
   }, [agent, push, refresh]);
 
-  /** Alt+V: reads an image from the clipboard and puts its marker into the input. */
+  /**
+   * Alt+V: puts markers for clipboard images ([이미지 N], sent with the message)
+   * and copied files ([파일: path], read by the model with read_file) into the input.
+   */
   const pasteImage = useCallback(() => {
     const clipboard = props.clipboard;
     if (!clipboard) {
-      push('info', '이 환경에서는 이미지 붙여넣기(Alt+V)를 지원하지 않습니다(현재 Windows만).');
+      push('info', '이 환경에서는 Alt+V 붙여넣기를 지원하지 않습니다(현재 Windows만).');
       return;
     }
-    void clipboard.readImage().then(
-      (data) => {
-        if (data === null) {
+    void clipboard.read().then(
+      (content) => {
+        if (content === null) {
           push(
             'info',
-            '클립보드에 이미지가 없습니다. 캡처(Win+Shift+S)나 이미지 복사 후 Alt+V를 누르세요.',
+            '클립보드에 이미지나 파일이 없습니다. 캡처(Win+Shift+S)하거나 탐색기에서 파일을 복사한 뒤 Alt+V를 누르세요.',
           );
           return;
         }
-        if (data.length > MAX_IMAGE_BASE64) {
-          push('error', '이미지가 너무 큽니다(약 7MB까지).');
-          return;
+        const markers: string[] = [];
+        for (const image of content.images) {
+          if (image.data.length > MAX_IMAGE_BASE64) {
+            push('error', '이미지가 너무 커서 뺐습니다(약 7MB까지).');
+            continue;
+          }
+          const n = ++imageSeq.current;
+          imagesRef.current.set(n, image);
+          markers.push(imageMarker(n));
         }
-        const n = ++imageSeq.current;
-        imagesRef.current.set(n, data);
+        for (const file of content.files) markers.push(fileMarker(file));
+        // Relative paths are inside the workspace; read_file refuses the others.
+        if (content.files.some((f) => /^([A-Za-z]:|[\\/])/.test(f))) {
+          push(
+            'info',
+            '작업 폴더 밖의 파일은 모델이 읽을 수 없습니다(read_file은 작업 폴더 안만).',
+          );
+        }
+        if (markers.length === 0) return;
         const state = editorRef.current;
         const before = state.text === '' || state.text.endsWith(' ') ? '' : ' ';
-        edit(insert(state, `${before}${imageMarker(n)} `));
+        edit(insert(state, `${before}${markers.join(' ')} `));
       },
       () => push('error', '클립보드를 읽지 못했습니다.'),
     );

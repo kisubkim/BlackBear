@@ -7,7 +7,7 @@ import { MODE_LABEL, formatEndpoint, updateUserConfigFile } from '@blackbear/pol
 import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
-import { readClipboardImage } from '@blackbear/tools';
+import { createClipboardPort } from './clipboard-port.js';
 import { ExitCode, cliVersion } from './io.js';
 import type { Io } from './io.js';
 import { createProvider, createTelemetry } from './runtime.js';
@@ -243,7 +243,7 @@ export async function runInteractive(
       servers={serverPort(connections)}
       sandbox={createSandboxPort(runtime, session.agent)}
       saveMode={(mode) => saveStartMode(runtime, mode)}
-      clipboard={process.platform === 'win32' ? { readImage: readClipboardImage } : null}
+      clipboard={createClipboardPort(io.cwd)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
       alerts={alerts}

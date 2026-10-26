@@ -544,9 +544,12 @@ export class Agent {
     const finish = (status: TurnStatus, error?: BlackbearError): TurnResult => {
       if (error) {
         // The hint (sanitized server text) is for the screen only; it is not logged.
-        const message = error.hint
-          ? `${error.message} - 서버 메시지: ${error.hint}`
-          : error.message;
+        const base = error.hint ? `${error.message} - 서버 메시지: ${error.hint}` : error.message;
+        // A server that refuses a request with images usually has a text-only model.
+        const message =
+          images.length > 0 && error.code === ErrorCode.ProviderBadRequest
+            ? `${base}\n이미지를 받지 않는 모델일 수 있습니다. 이미지 표시를 지우고 다시 보내거나 이미지를 지원하는 모델(/model)로 바꾸세요.`
+            : base;
         events.emit({ type: 'error', opId, code: error.code, message });
       }
       events.emit({ type: 'turn_end', opId, status, iterations, usage });

@@ -12,8 +12,8 @@ export interface EditorViewProps {
   dimmed: boolean;
 }
 
-/** Pasted image markers (`[이미지 N]`, see App) are shown in cyan. */
-const IMAGE_MARKER = /(\[이미지 \d+\])/;
+/** Pasted image and file markers (`[이미지 N]`, `[파일: …]`, see App) are shown in cyan. */
+const IMAGE_MARKER = /(\[이미지 \d+\]|\[파일: [^\]]+\])/;
 
 function Segment({ text, dimmed }: { text: string; dimmed: boolean }) {
   if (!IMAGE_MARKER.test(text)) return <Text dimColor={dimmed}>{text}</Text>;
