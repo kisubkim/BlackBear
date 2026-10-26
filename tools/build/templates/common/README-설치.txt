@@ -32,4 +32,6 @@ Node.js 실행 파일(v{{NODE_VERSION}})이 함께 들어 있어 따로 설치�
    Linux   : ~/.local/share/blackbear/uninstall.sh
    설정·세션·로그(~/.blackbear)는 지우지 않습니다.
 
+사용 설명서: docs/USER_GUIDE.md (화면 예시는 docs/images, Markdown 미리보기에서 보기 좋음)
+
 저작권과 제3자 라이선스: COPYRIGHT, THIRD_PARTY_NOTICES.txt, node/LICENSE

@@ -121,6 +121,14 @@ const common = [
   ...readdirSync(join(root, 'examples'))
     .filter((f) => f.endsWith('.json'))
     .map((f) => ({ path: `examples/${f}`, data: readFileSync(join(root, 'examples', f)) })),
+  // User guide with its screenshots (images/ next to the guide, as in the repository).
+  { path: 'docs/USER_GUIDE.md', data: readFileSync(join(root, 'docs', 'USER_GUIDE.md')) },
+  ...readdirSync(join(root, 'docs', 'images'))
+    .filter((f) => f.endsWith('.svg'))
+    .map((f) => ({
+      path: `docs/images/${f}`,
+      data: readFileSync(join(root, 'docs', 'images', f)),
+    })),
 ];
 const guide = fill(text(join(templates, 'common', 'README-설치.txt')));
 

@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-27 · 사용 설명서와 0.2.0 릴리스
+
+- 사람의 요청: 사용법 문서 작성(캡처 이미지 포함), main 병합·push·릴리스.
+- 구현: docs/USER_GUIDE.md, 화면 예시 8장(docs/images/*.svg)은 실제 TUI를 모의 모델로 그려 SVG로 변환(npm run docs:screenshots, packages/tui/test/screenshots.test.tsx·ansi-svg.ts). 배포 압축에 설명서와 이미지 포함. 버전 0.2.0.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-10-27 · SearXNG 없는 검색, Linux 클립보드, 수동 점검 목록
 
 - 사람의 요청: 작은 일 모두 처리, 수동 점검이 필요한 것은 따로 md로.
