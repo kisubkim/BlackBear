@@ -146,6 +146,19 @@ export const telemetrySchema = z
   })
   .strict();
 
+/** Largest text file pasted with Alt+V (KB); both the admin ceiling and the user choice. */
+export const MAX_ATTACHMENT_KB = 1024;
+export const DEFAULT_ATTACHMENT_KB = 200;
+
+/** Files the user pastes with Alt+V: read by Blackbear itself, not by the model. */
+export const attachmentsAdminSchema = z
+  .object({
+    /** Files outside the workspace (the user chose them; sensitive files stay refused). */
+    outsideWorkspace: z.boolean().default(true),
+    maxTextKB: z.number().int().min(1).max(MAX_ATTACHMENT_KB).default(MAX_ATTACHMENT_KB),
+  })
+  .strict();
+
 const modelProfile = z
   .object({
     /** Most permissive mode this model may run in. */
@@ -238,6 +251,7 @@ export const AdminPolicySchema = z
     session: sessionSchema.default({}),
     logging: loggingAdminSchema.default({}),
     telemetry: telemetrySchema.default({}),
+    attachments: attachmentsAdminSchema.default({}),
     agent: z
       .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
       .strict()
@@ -375,6 +389,13 @@ export const UserConfigSchema = z
           .default(DEFAULT_LOG_RETENTION_DAYS),
         /** A day goes on in a new file once its file reaches this size. */
         maxFileMB: z.number().int().min(1).max(1_000).default(DEFAULT_LOG_FILE_MB),
+      })
+      .strict()
+      .default({}),
+    /** Alt+V text files: the size limit, capped by the admin `attachments.maxTextKB`. */
+    attachments: z
+      .object({
+        maxTextKB: z.number().int().min(1).max(MAX_ATTACHMENT_KB).default(DEFAULT_ATTACHMENT_KB),
       })
       .strict()
       .default({}),

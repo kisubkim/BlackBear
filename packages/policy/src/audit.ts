@@ -107,7 +107,21 @@ export type SecurityAuditEvent =
     }
   | { type: 'secret.missing'; envName: string }
   /** Traces and metrics go to the collector named in the admin policy (ADR 0011). */
-  | { type: 'telemetry.export_enabled'; scheme: string; host: string; port: number };
+  | { type: 'telemetry.export_enabled'; scheme: string; host: string; port: number }
+  /** A file the user pasted with Alt+V (path as a hash only). */
+  | {
+      type: 'attachment.added';
+      kind: 'text' | 'image';
+      pathHash: string;
+      outsideWorkspace: boolean;
+      bytes: number;
+      masked: number;
+    }
+  | {
+      type: 'attachment.refused';
+      pathHash: string;
+      reason: 'sensitive' | 'outside_workspace' | 'binary' | 'too_large' | 'unreadable';
+    };
 
 /** Why a prepared write was not carried out. */
 export type FileWriteRejectReason = 'approval' | 'conflict' | 'failed';
@@ -138,6 +152,8 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'web.fetched': 'info',
   'secret.missing': 'warn',
   'telemetry.export_enabled': 'info',
+  'attachment.added': 'info',
+  'attachment.refused': 'warn',
 };
 
 export function recordAudit(logger: Logger, event: SecurityAuditEvent, opId?: string): void {

@@ -652,11 +652,15 @@ describe('TUI', () => {
 
   it('pastes a clipboard image with Alt+V and sends it with the message', async () => {
     const reads = [
-      { images: [{ mime: 'image/png' as const, data: 'iVBORw0KGgo=' }], files: [] },
+      { images: [{ mime: 'image/png' as const, data: 'iVBORw0KGgo=' }], files: [], notes: [] },
       null,
-      { images: [], files: ['src/app.ts'] },
+      {
+        images: [],
+        files: [{ path: 'src/app.ts', text: 'export const a = 1;' }],
+        notes: ['.env: 민감 파일이라 붙이지 않습니다'],
+      },
     ];
-    const { app, keys, agent } = setup({
+    const { app, keys, agent, screen } = setup({
       clipboard: { read: () => Promise.resolve(reads.shift() ?? null) },
     });
     keys.send('이 화면 봐');
@@ -672,6 +676,10 @@ describe('TUI', () => {
     );
     const sent = agent.conversation.messages.find((m) => m.role === 'user');
     expect(sent).toMatchObject({ images: [{ mime: 'image/png', data: 'iVBORw0KGgo=' }] });
+    // The file goes after the text; the screen showed its size and the refused file.
+    expect(sent?.content).toContain('<첨부 파일: src/app.ts>');
+    expect(sent?.content).toContain('export const a = 1;');
+    expect(frame(app) + screen()).toContain('.env: 민감 파일이라 붙이지 않습니다');
     app.unmount();
   });
 

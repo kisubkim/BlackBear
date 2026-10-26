@@ -243,7 +243,7 @@ export async function runInteractive(
       servers={serverPort(connections)}
       sandbox={createSandboxPort(runtime, session.agent)}
       saveMode={(mode) => saveStartMode(runtime, mode)}
-      clipboard={createClipboardPort(io.cwd)}
+      clipboard={createClipboardPort(io.cwd, runtime.policy, logger)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
       alerts={alerts}

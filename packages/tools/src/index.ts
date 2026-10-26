@@ -15,3 +15,4 @@ export * from './exec/appcontainer.js';
 export * from './exec/clipboard.js';
 export * from './project-files.js';
 export * from './web.js';
+export * from './attachments.js';

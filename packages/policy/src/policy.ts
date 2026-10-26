@@ -101,6 +101,8 @@ export interface EffectivePolicy {
   modes: readonly AgentMode[];
   agent: { maxIterations: number };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
+  /** Files pasted with Alt+V. */
+  attachments: { outsideWorkspace: boolean; maxTextBytes: number };
   /** Local log files (ADR 0011). */
   logging: LoggingPolicy;
   /** Where traces and metrics go; nowhere unless the admin names a collector (ADR 0011). */
@@ -227,6 +229,11 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
       telemetry: TELEMETRY_OFF,
+      // Without an admin policy, only files inside the workspace.
+      attachments: {
+        outsideWorkspace: false,
+        maxTextBytes: user.config.attachments.maxTextKB * 1024,
+      },
       notes,
     };
   }
@@ -357,6 +364,11 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       user.config.telemetry.export,
       notes,
     ),
+    attachments: {
+      outsideWorkspace: policy.attachments.outsideWorkspace,
+      maxTextBytes:
+        Math.min(user.config.attachments.maxTextKB, policy.attachments.maxTextKB) * 1024,
+    },
     notes,
   };
 }

@@ -4,7 +4,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useCursor, useStdout } from 'ink';
 import { APPROVAL_DENY_TEXT, MODE_LABEL, TOOL_REASON_TEXT } from '@blackbear/policy';
+import { estimateTextTokens } from '@blackbear/core';
 import type { Agent, ContextUsage, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
+import { attachmentBlock } from '@blackbear/tools';
 import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage, ImageAttachment } from '@blackbear/providers';
 import { AlertCenter } from './alerts.js';
@@ -68,14 +70,18 @@ import { compactCount, padToWidth, textWidth, truncateToWidth } from './width.js
 import type { Key } from './keys.js';
 import type { KeySource } from './key-source.js';
 
-/** Reads an image from the system clipboard (Alt+V). */
+/** Alt+V result: images, text files (read by Blackbear, sent with the message) and notes to show. */
+export interface PastedItems {
+  images: ImageAttachment[];
+  files: { path: string; text: string }[];
+  notes: string[];
+}
+
+/** Reads the system clipboard (Alt+V). */
 export interface ClipboardPort {
   /** Base64 PNG, or null when the clipboard holds no image. */
-  /**
-   * Images (a screenshot, or copied image files) and other copied files, or
-   * null when the clipboard holds neither.
-   */
-  read(): Promise<{ images: ImageAttachment[]; files: string[] } | null>;
+  /** What the clipboard held, already checked and read; null when it held nothing usable. */
+  read(): Promise<PastedItems | null>;
 }
 
 /** Largest pasted image (base64 characters, about 7.5MB of PNG). */
@@ -84,7 +90,7 @@ export const MAX_IMAGE_BASE64 = 10_000_000;
 /** Marker put into the input for pasted image `n`. */
 export const imageMarker = (n: number): string => `[이미지 ${n}]`;
 
-/** Marker put into the input for a pasted (non-image) file; the model reads it with read_file. */
+/** Marker put into the input for a pasted text file; its content goes with the message. */
 export const fileMarker = (path: string): string => `[파일: ${path}]`;
 
 export interface ActiveTurn {
@@ -750,6 +756,8 @@ export function App(props: AppProps) {
   // Images pasted with Alt+V, by marker number, until the input is sent.
   const imagesRef = useRef(new Map<number, ImageAttachment>());
   const imageSeq = useRef(0);
+  // Text files pasted with Alt+V, by path, until the input is sent.
+  const filesRef = useRef(new Map<string, string>());
   // Session list opened with Ctrl+R over the whole conversation area.
   const [browser, setBrowser] = useState<SessionBrowserState | null>(null);
   const browserRef = useRef<SessionBrowserState | null>(null);
@@ -1172,7 +1180,14 @@ export function App(props: AppProps) {
         if (text.includes(imageMarker(n))) images.push(image);
       }
       imagesRef.current.clear();
-      void startTurn(text, text, images).finally(next);
+      // Pasted text files whose marker is still there go after the text.
+      const blocks: string[] = [];
+      for (const [path, content] of filesRef.current) {
+        if (text.includes(fileMarker(path))) blocks.push(attachmentBlock(path, content));
+      }
+      filesRef.current.clear();
+      const sent = blocks.length > 0 ? `${text}\n\n${blocks.join('\n\n')}` : text;
+      void startTurn(sent, text, images).finally(next);
     },
     [commandIo, commands, context, refresh, scrollToEnd, setQueued, startTurn],
   );
@@ -1253,14 +1268,29 @@ export function App(props: AppProps) {
           imagesRef.current.set(n, image);
           markers.push(imageMarker(n));
         }
-        for (const file of content.files) markers.push(fileMarker(file));
-        // Relative paths are inside the workspace; read_file refuses the others.
-        if (content.files.some((f) => /^([A-Za-z]:|[\\/])/.test(f))) {
+        // Each text file is checked against the context room left before it is added.
+        const usage = agent.contextUsage();
+        let room = Math.max(0, usage.limit - usage.used);
+        for (const file of content.files) {
+          const cost = usage.unit === 'tokens' ? estimateTextTokens(file.text) : file.text.length;
+          const unit = usage.unit === 'tokens' ? '토큰' : '자';
+          if (cost > room) {
+            push(
+              'error',
+              `${file.path}: 약 ${cost.toLocaleString()}${unit}라 남은 context(${room.toLocaleString()}${unit})보다 큽니다. 작업 폴더에 두고 모델이 search_text·read_file로 필요한 부분만 읽게 하세요.`,
+            );
+            continue;
+          }
+          room -= cost;
+          filesRef.current.set(file.path, file.text);
+          markers.push(fileMarker(file.path));
+          const percent = usage.limit > 0 ? Math.round((cost / usage.limit) * 100) : 0;
           push(
             'info',
-            '작업 폴더 밖의 파일은 모델이 읽을 수 없습니다(read_file은 작업 폴더 안만).',
+            `${fileMarker(file.path)} 약 ${cost.toLocaleString()}${unit} (context의 ${percent}%)`,
           );
         }
+        for (const note of content.notes) push('info', note);
         if (markers.length === 0) return;
         const state = editorRef.current;
         const before = state.text === '' || state.text.endsWith(' ') ? '' : ' ';
@@ -1268,7 +1298,7 @@ export function App(props: AppProps) {
       },
       () => push('error', '클립보드를 읽지 못했습니다.'),
     );
-  }, [edit, props.clipboard, push]);
+  }, [agent, edit, props.clipboard, push]);
 
   /** Ctrl+R: every saved session, this workspace and others, in the conversation area. */
   const openBrowser = useCallback(() => {
