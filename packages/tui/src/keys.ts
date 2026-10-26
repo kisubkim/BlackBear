@@ -28,6 +28,8 @@ export type Key =
   | { type: 'tab' }
   | { type: 'shift-tab' }
   | { type: 'escape' }
+  /** Alt+V: paste an image from the clipboard. */
+  | { type: 'paste-image' }
   /** Ctrl+<letter> that has no dedicated meaning above (a, c, d, e, k, l, o, u, ...). */
   | { type: 'ctrl'; key: string }
   | { type: 'page'; direction: 'up' | 'down' }
@@ -228,6 +230,11 @@ export class KeyParser {
         }
         if (next === '\r' || next === '\n') {
           keys.push({ type: 'newline' }); // Alt+Enter
+          input = input.slice(2);
+          continue;
+        }
+        if (next === 'v' || next === 'V') {
+          keys.push({ type: 'paste-image' });
           input = input.slice(2);
           continue;
         }

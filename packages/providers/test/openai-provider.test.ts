@@ -73,6 +73,29 @@ describe('OpenAICompatibleProvider (against a local fake vLLM)', () => {
     });
   });
 
+  it('sends pasted images as content parts', async () => {
+    server = await startFakeServer();
+    await collect(
+      provider(server.baseUrl).streamChat({
+        ...chat,
+        messages: [
+          { role: 'user', content: '이 화면', images: [{ mime: 'image/png', data: 'AAAA' }] },
+        ],
+      }),
+    );
+    expect(server.requests[0]?.body).toMatchObject({
+      messages: [
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: '이 화면' },
+            { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } },
+          ],
+        },
+      ],
+    });
+  });
+
   it('supports non-streaming mode', async () => {
     server = await startFakeServer();
     const chunks = await collect(provider(server.baseUrl, { stream: false }).streamChat(chat));

@@ -38,7 +38,14 @@ import { ContextManager, estimateToolSpecTokens } from './context/context-manage
 import { charSize } from './context/conversation.js';
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
-import type { LlmProvider, ReasoningEffort, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
+import type {
+  LlmProvider,
+  ReasoningEffort,
+  ToolCall,
+  ToolSpec,
+  Usage,
+  ImageAttachment,
+} from '@blackbear/providers';
 import {
   ChangeJournal,
   NO_PROJECT_FILES,
@@ -494,7 +501,11 @@ export class Agent {
     return { profile: this.profile, mode: this.mode };
   }
 
-  async runTurn(input: string, signal?: AbortSignal): Promise<TurnResult> {
+  async runTurn(
+    input: string,
+    signal?: AbortSignal,
+    images: readonly ImageAttachment[] = [],
+  ): Promise<TurnResult> {
     const { events } = this.options;
     // Files edited since the last turn (or by /save) are picked up here.
     await this.refreshProject();
@@ -524,7 +535,11 @@ export class Agent {
         toolCount: toolSpecs.length,
       },
     });
-    this.conversation.append({ role: 'user', content: input });
+    this.conversation.append(
+      images.length > 0
+        ? { role: 'user', content: input, images }
+        : { role: 'user', content: input },
+    );
 
     const finish = (status: TurnStatus, error?: BlackbearError): TurnResult => {
       if (error) {

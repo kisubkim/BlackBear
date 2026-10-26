@@ -21,7 +21,14 @@ import {
   contextStatus,
   textWidth,
 } from '@blackbear/tui';
-import type { ActiveTurn, ModelPort, SandboxPort, ServerPort, SessionPort } from '@blackbear/tui';
+import type {
+  ActiveTurn,
+  ClipboardPort,
+  ModelPort,
+  SandboxPort,
+  ServerPort,
+  SessionPort,
+} from '@blackbear/tui';
 import type { ExecRunner } from '@blackbear/tools';
 import type { AgentMode } from '@blackbear/policy';
 import { policyFrom } from '../../policy/test/helpers.js';
@@ -117,6 +124,8 @@ function setup(
     sandbox?: SandboxPort;
     saveMode?: (mode: AgentMode) => void;
     execute?: 'allow' | 'ask';
+    /** Clipboard for Alt+V. */
+    clipboard?: ClipboardPort | null;
     /** A search server in the admin policy (ADR 0009); nothing is contacted in these tests. */
     web?: boolean;
   } = {},
@@ -231,6 +240,7 @@ function setup(
       {...(options.servers ? { servers: options.servers } : {})}
       {...(options.sandbox ? { sandbox: options.sandbox } : {})}
       {...(options.saveMode ? { saveMode: options.saveMode } : {})}
+      {...(options.clipboard !== undefined ? { clipboard: options.clipboard } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -637,6 +647,30 @@ describe('TUI', () => {
     // Blank padding sits between the streamed text and the separator.
     expect(separatorRow - streamRow).toBeGreaterThan(2);
     expect(rows[streamRow + 2]?.trim()).toBe('');
+    app.unmount();
+  });
+
+  it('pastes a clipboard image with Alt+V and sends it with the message', async () => {
+    const images = ['iVBORw0KGgo=', null];
+    const { app, keys, agent } = setup({
+      clipboard: { readImage: () => Promise.resolve(images.shift() ?? null) },
+    });
+    keys.send('이 화면 봐');
+    keys.send(`${ESC}v`);
+    await waitFor(() => frame(app).includes('이 화면 봐 [이미지 1]'));
+    keys.send(`${ESC}v`);
+    await waitFor(() => frame(app).includes('클립보드에 이미지가 없습니다'));
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('입력하신 내용: 이 화면 봐 [이미지 1]'));
+    const sent = agent.conversation.messages.find((m) => m.role === 'user');
+    expect(sent).toMatchObject({ images: [{ mime: 'image/png', data: 'iVBORw0KGgo=' }] });
+    app.unmount();
+  });
+
+  it('says Alt+V is not supported without a clipboard', async () => {
+    const { app, keys } = setup({ clipboard: null });
+    keys.send(`${ESC}v`);
+    await waitFor(() => frame(app).includes('지원하지 않습니다'));
     app.unmount();
   });
 

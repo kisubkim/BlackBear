@@ -210,6 +210,19 @@ function toWire(message: ChatMessage): Json {
   switch (message.role) {
     case 'system':
     case 'user':
+      // Images go as OpenAI content parts; the server model must accept images.
+      if (message.role === 'user' && message.images && message.images.length > 0) {
+        return {
+          role: 'user',
+          content: [
+            { type: 'text', text: message.content },
+            ...message.images.map((i) => ({
+              type: 'image_url',
+              image_url: { url: `data:${i.mime};base64,${i.data}` },
+            })),
+          ],
+        };
+      }
       return { role: message.role, content: message.content };
     case 'assistant':
       if (message.toolCalls && message.toolCalls.length > 0) {

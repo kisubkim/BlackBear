@@ -8,9 +8,16 @@ export interface ToolCall {
   arguments: string;
 }
 
+/** An image sent with a user message (pasted with Alt+V). Kept in memory only, not in sessions. */
+export interface ImageAttachment {
+  mime: 'image/png';
+  /** Base64 data. */
+  data: string;
+}
+
 export type ChatMessage =
   | { role: 'system'; content: string }
-  | { role: 'user'; content: string }
+  | { role: 'user'; content: string; images?: readonly ImageAttachment[] }
   | { role: 'assistant'; content: string; toolCalls?: readonly ToolCall[] }
   | { role: 'tool'; toolCallId: string; name: string; content: string };
 

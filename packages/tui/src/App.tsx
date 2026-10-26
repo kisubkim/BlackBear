@@ -6,7 +6,7 @@ import { Box, Text, useApp, useCursor, useStdout } from 'ink';
 import { APPROVAL_DENY_TEXT, MODE_LABEL, TOOL_REASON_TEXT } from '@blackbear/policy';
 import type { Agent, ContextUsage, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
 import type { AgentMode } from '@blackbear/policy';
-import type { ChatMessage } from '@blackbear/providers';
+import type { ChatMessage, ImageAttachment } from '@blackbear/providers';
 import { AlertCenter } from './alerts.js';
 import type { FooterLine } from './footer.js';
 import { TITLE_APPROVAL_MARK, TITLE_IDLE_MARK, TITLE_SPINNER } from './title.js';
@@ -68,6 +68,18 @@ import { compactCount, padToWidth, textWidth, truncateToWidth } from './width.js
 import type { Key } from './keys.js';
 import type { KeySource } from './key-source.js';
 
+/** Reads an image from the system clipboard (Alt+V). */
+export interface ClipboardPort {
+  /** Base64 PNG, or null when the clipboard holds no image. */
+  readImage(): Promise<string | null>;
+}
+
+/** Largest pasted image (base64 characters, about 7.5MB of PNG). */
+export const MAX_IMAGE_BASE64 = 10_000_000;
+
+/** Marker put into the input for pasted image `n`. */
+export const imageMarker = (n: number): string => `[이미지 ${n}]`;
+
 export interface ActiveTurn {
   controller: AbortController | null;
 }
@@ -87,6 +99,8 @@ export interface AppProps {
   servers?: ServerPort | null;
   /** Command execution settings (`/sandbox`). */
   sandbox?: SandboxPort | null;
+  /** Clipboard images for Alt+V; null where it is not supported. */
+  clipboard?: ClipboardPort | null;
   /** Saves the start mode (`/mode default`). */
   saveMode?: ((mode: AgentMode) => void) | null;
   /** Conversation restored with --resume/--continue, shown at start. */
@@ -726,6 +740,9 @@ export function App(props: AppProps) {
     browserRows: [],
     browserHeight: 1,
   });
+  // Images pasted with Alt+V, by marker number, until the input is sent.
+  const imagesRef = useRef(new Map<number, string>());
+  const imageSeq = useRef(0);
   // Session list opened with Ctrl+R over the whole conversation area.
   const [browser, setBrowser] = useState<SessionBrowserState | null>(null);
   const browserRef = useRef<SessionBrowserState | null>(null);
@@ -1030,14 +1047,14 @@ export function App(props: AppProps) {
    * Commands such as /init use it to send a prepared request.
    */
   const startTurn = useCallback(
-    (text: string, shown: string): Promise<void> => {
+    (text: string, shown: string, images: readonly ImageAttachment[] = []): Promise<void> => {
       push('user', shown);
       const controller = new AbortController();
       active.controller = controller;
       busyRef.current = true;
       setBusy(true);
       return agent
-        .runTurn(text, controller.signal)
+        .runTurn(text, controller.signal, images)
         .then(() => undefined)
         .finally(() => {
           if (active.controller === controller) active.controller = null;
@@ -1142,7 +1159,13 @@ export function App(props: AppProps) {
         });
         return;
       }
-      void startTurn(text, text).finally(next);
+      // Images whose marker is still in the text go with it; the rest are dropped.
+      const images: ImageAttachment[] = [];
+      for (const [n, data] of imagesRef.current) {
+        if (text.includes(imageMarker(n))) images.push({ mime: 'image/png', data });
+      }
+      imagesRef.current.clear();
+      void startTurn(text, text, images).finally(next);
     },
     [commandIo, commands, context, refresh, scrollToEnd, setQueued, startTurn],
   );
@@ -1193,6 +1216,36 @@ export function App(props: AppProps) {
     push('info', `모드: ${MODE_LABEL[now]} - ${agent.describeMode(now)}`);
     refresh();
   }, [agent, push, refresh]);
+
+  /** Alt+V: reads an image from the clipboard and puts its marker into the input. */
+  const pasteImage = useCallback(() => {
+    const clipboard = props.clipboard;
+    if (!clipboard) {
+      push('info', '이 환경에서는 이미지 붙여넣기(Alt+V)를 지원하지 않습니다(현재 Windows만).');
+      return;
+    }
+    void clipboard.readImage().then(
+      (data) => {
+        if (data === null) {
+          push(
+            'info',
+            '클립보드에 이미지가 없습니다. 캡처(Win+Shift+S)나 이미지 복사 후 Alt+V를 누르세요.',
+          );
+          return;
+        }
+        if (data.length > MAX_IMAGE_BASE64) {
+          push('error', '이미지가 너무 큽니다(약 7MB까지).');
+          return;
+        }
+        const n = ++imageSeq.current;
+        imagesRef.current.set(n, data);
+        const state = editorRef.current;
+        const before = state.text === '' || state.text.endsWith(' ') ? '' : ' ';
+        edit(insert(state, `${before}${imageMarker(n)} `));
+      },
+      () => push('error', '클립보드를 읽지 못했습니다.'),
+    );
+  }, [edit, props.clipboard, push]);
 
   /** Ctrl+R: every saved session, this workspace and others, in the conversation area. */
   const openBrowser = useCallback(() => {
@@ -1523,6 +1576,9 @@ export function App(props: AppProps) {
         case 'shift-tab':
           cycleMode();
           return;
+        case 'paste-image':
+          pasteImage();
+          return;
         case 'escape':
           if (busyRef.current) cancel();
           else edit(EMPTY_EDITOR);
@@ -1609,6 +1665,7 @@ export function App(props: AppProps) {
       context,
       commandIo,
       openBrowser,
+      pasteImage,
     ],
   );
 

@@ -16,6 +16,7 @@ describe('KeyParser: common keys', () => {
     ['Enter (CR)', '\r', { type: 'enter' }],
     ['Ctrl+J', '\n', { type: 'newline' }],
     ['Alt+Enter', `${ESC}\r`, { type: 'newline' }],
+    ['Alt+V', `${ESC}v`, { type: 'paste-image' }],
     ['Tab', '\t', { type: 'tab' }],
     ['Shift+Tab', `${ESC}[Z`, { type: 'shift-tab' }],
     ['Backspace (DEL)', '\x7f', { type: 'backspace' }],
