@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { readFile, readdir, stat } from 'node:fs/promises';
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { SensitivePathMatcher } from '@blackbear/policy';
 import { resolveInWorkspace } from './workspace.js';
 
@@ -14,6 +15,37 @@ import { resolveInWorkspace } from './workspace.js';
 export const PROJECT_INSTRUCTIONS_FILE = 'BLACKBEAR.md';
 export const PROJECT_STATUS_FILE = '.blackbear/STATUS.md';
 export const PROJECT_SESSIONS_DIR = '.blackbear/sessions';
+/** Folder of the work records; it ignores itself in Git (`.blackbear/.gitignore` = "*"). */
+export const PROJECT_DIR = '.blackbear';
+
+/** True for a path (workspace-relative, "/" separators) inside `.blackbear/`. */
+export function inProjectDir(path: string): boolean {
+  const p = path.toLowerCase();
+  return p === PROJECT_DIR || p.startsWith(`${PROJECT_DIR}/`);
+}
+
+/**
+ * Project files Blackbear writes without asking (ADR 0008): BLACKBEAR.md and
+ * Markdown files under `.blackbear/`.
+ */
+export function isProjectFilePath(path: string): boolean {
+  const p = path.toLowerCase();
+  return p === PROJECT_INSTRUCTIONS_FILE.toLowerCase() || (inProjectDir(p) && p.endsWith('.md'));
+}
+
+/**
+ * Makes `.blackbear/` ignore itself in Git, so work records are never
+ * committed by accident. An existing ignore file is left as it is.
+ */
+export async function ensureProjectDirIgnored(workspaceRoot: string): Promise<void> {
+  const dir = join(workspaceRoot, PROJECT_DIR);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, '.gitignore'), '# Blackbear 작업 기록 - 커밋하지 않음\n*\n', {
+    flag: 'wx',
+  }).catch((err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EEXIST') throw err;
+  });
+}
 
 /** Size limits: these files go into every request, so they must stay short. */
 export const MAX_INSTRUCTIONS_CHARS = 16_000;

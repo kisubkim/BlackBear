@@ -161,6 +161,9 @@ export function compactCount(n: number): string {
   return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
 }
 
+/** The blank row and the activity line above the input. */
+const ACTIVITY_BLOCK_ROWS = 2;
+
 /** Status line color of each mode: blue plans, green asks, yellow edits alone, red runs alone. */
 const MODE_COLOR = { plan: 'blue', manual: 'green', 'auto-edit': 'yellow', auto: 'red' } as const;
 
@@ -624,6 +627,9 @@ interface ScreenMap {
   popup: SlashPopup | null;
   /** 0-based screen row of the status line. */
   statusRow: number;
+  /** Rows of the pinned prompt at the top (0 = none), and where that prompt starts in the transcript. */
+  headerRows: number;
+  headerTop: number;
   /** First column of the alert indicator, or -1 when it is not shown, and its width. */
   alertsX: number;
   alertsWidth: number;
@@ -686,6 +692,8 @@ export function App(props: AppProps) {
     popupTop: -1,
     popup: null,
     statusRow: -1,
+    headerRows: 0,
+    headerTop: 0,
     alertsX: -1,
     alertsWidth: 0,
     approvalChoicesTop: 1,
@@ -784,6 +792,18 @@ export function App(props: AppProps) {
       const maxTop = Math.max(0, total - viewHeight);
       const current = scrollRef.current.follow ? maxTop : scrollRef.current.top;
       const next = Math.min(maxTop, Math.max(0, current + delta));
+      scrollRef.current = next >= maxTop ? { follow: true, top: 0 } : { follow: false, top: next };
+      refresh();
+    },
+    [refresh],
+  );
+
+  /** Scrolls so the transcript row `top` is the first one shown (clamped). */
+  const scrollTo = useCallback(
+    (top: number) => {
+      const { total, viewHeight } = screenRef.current;
+      const maxTop = Math.max(0, total - viewHeight);
+      const next = Math.min(maxTop, Math.max(0, top));
       scrollRef.current = next >= maxTop ? { follow: true, top: 0 } : { follow: false, top: next };
       refresh();
     },
@@ -1224,6 +1244,12 @@ export function App(props: AppProps) {
         return;
       }
       if (key.action !== 'press') return;
+      // A click on the pinned prompt at the top scrolls back to where it was asked.
+      const { headerRows, headerTop } = screenRef.current;
+      if (headerRows > 0 && key.y - 1 < headerRows) {
+        scrollTo(headerTop);
+        return;
+      }
       // The alert indicator at the right end of the status line opens or closes the list.
       const { statusRow, alertsX } = screenRef.current;
       const { alertsWidth } = screenRef.current;
@@ -1259,7 +1285,7 @@ export function App(props: AppProps) {
         row += height;
       }
     },
-    [activate, scrollApproval, scrollBy, select, showAlerts],
+    [activate, scrollApproval, scrollBy, scrollTo, select, showAlerts],
   );
 
   const handleKey = useCallback(
@@ -1484,12 +1510,17 @@ export function App(props: AppProps) {
   // The popup is not counted: it covers the bottom of the conversation instead of
   // scrolling it, so opening a list does not move the text.
   const hintRows = props.footer ? 0 : 1;
-  const bottomRows = queued.length + 1 + 1 + inputRows + 1 + 1 + hintRows;
+  // A blank row and the activity line sit between the conversation and the input;
+  // the command list takes their place while it is open.
+  const listOpen = popup !== null;
+  const activityRows = listOpen ? 0 : ACTIVITY_BLOCK_ROWS;
+  const bottomRows = queued.length + ACTIVITY_BLOCK_ROWS + 1 + inputRows + 1 + 1 + hintRows;
   let viewHeight = Math.max(1, height - bottomRows);
   const scroll = scrollRef.current;
   let view = viewport(all, viewHeight, scroll.follow, scroll.top);
   // Pin the prompt the visible answer belongs to when it has scrolled off the top.
   let header: string[] = [];
+  let headerTop = 0;
   const sticky = stickyPrompt(all, lines, view.top);
   if (sticky) {
     const candidate = stickyRows(sticky, columns);
@@ -1502,6 +1533,10 @@ export function App(props: AppProps) {
     // Keep the header only if, with the smaller window, the prompt is still out of view.
     if (stickyPrompt(all, lines, shorter.top)) {
       header = candidate;
+      // The blank row above the prompt, so the question shows with its spacing.
+      const index = lines.indexOf(sticky);
+      const start = all.findIndex((r) => r.userStart && r.line === index);
+      headerTop = Math.max(0, start - 1);
       viewHeight = Math.max(1, viewHeight - header.length);
       view = shorter;
     }
@@ -1516,12 +1551,12 @@ export function App(props: AppProps) {
     ? Math.max(0, approvalShape.diffTotal - approvalShape.diffShown)
     : 0;
   const shownApprovalOffset = Math.min(approvalOffset, approvalMaxOffset);
-  const shownHeight = Math.max(0, viewHeight - popupRows);
+  const shownHeight = Math.max(0, viewHeight + ACTIVITY_BLOCK_ROWS - activityRows - popupRows);
   const shownRows = view.rows.slice(0, shownHeight);
   const blankRows = Math.max(0, shownHeight - shownRows.length);
   const popupTop = header.length + shownHeight;
-  // Rows: list, queue, activity line, separator, input, status line.
-  const inputTop = popupTop + popupRows + queued.length + 1 + 1;
+  // Rows: list, queue, blank row and activity line (not while the command list is open), separator, input, status line.
+  const inputTop = popupTop + popupRows + queued.length + activityRows + 1;
   const statusRow = inputTop + inputRows + 1; // below the input and its lower separator
 
   // ---- Status line: mode · model level · folder · title, alerts and context right ----
@@ -1573,6 +1608,8 @@ export function App(props: AppProps) {
     popupTop: popup || approval || alertsOpen ? popupTop : -1,
     popup,
     statusRow,
+    headerRows: header.length,
+    headerTop,
     alertsX,
     alertsWidth: textWidth(alertText),
     approvalChoicesTop: approvalShape?.choicesTop ?? 1,
@@ -1637,22 +1674,26 @@ export function App(props: AppProps) {
           {q}
         </Text>
       ))}
-      {/* What Blackbear is doing (or that it is idle), always right above the input. */}
-      <Text wrap="truncate">
-        <Text color="cyan" bold={working && pulse} dimColor={!working || !pulse}>
-          {`${working ? (ACTIVITY_FRAMES[frame % ACTIVITY_FRAMES.length] ?? '✦') : '✧'} `}
-        </Text>
-        {shimmering ? (
-          <ShimmerText text={activityLabel} step={shimmerStep} />
-        ) : (
-          <Text color={working ? 'cyan' : undefined} dimColor={!working}>
-            {activityLabel}
+      {/* What Blackbear is doing (or that it is idle), right above the input, apart from the
+          conversation by a blank row. The command list takes its place while open. */}
+      {listOpen ? null : <Text> </Text>}
+      {listOpen ? null : (
+        <Text wrap="truncate">
+          <Text color="cyan" bold={working && pulse} dimColor={!working || !pulse}>
+            {`${working ? (ACTIVITY_FRAMES[frame % ACTIVITY_FRAMES.length] ?? '✦') : '✧'} `}
           </Text>
-        )}
-        <Text color={working ? 'cyan' : undefined} dimColor>
-          {activityDetail}
+          {shimmering ? (
+            <ShimmerText text={activityLabel} step={shimmerStep} />
+          ) : (
+            <Text color={working ? 'cyan' : undefined} dimColor={!working}>
+              {activityLabel}
+            </Text>
+          )}
+          <Text color={working ? 'cyan' : undefined} dimColor>
+            {activityDetail}
+          </Text>
         </Text>
-      </Text>
+      )}
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <EditorView state={editor} placeholder="" dimmed={false} />
       <Text dimColor>{'─'.repeat(columns)}</Text>

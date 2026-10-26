@@ -11,6 +11,7 @@ import { sha256 } from './changes.js';
 import { openRepo, pathFilter, toWorkspace, within } from './git-tools.js';
 import type { Repo } from './git-tools.js';
 import type { PreparedCall, Tool, ToolContext } from './tools.js';
+import { inProjectDir } from './project-files.js';
 import { SensitiveFileError, argsError } from './workspace.js';
 
 /**
@@ -125,6 +126,11 @@ async function select(
     if (unchanged(row)) continue;
     const path = toWorkspace(repo, row[0]);
     const chosen = path !== null && filters.some((f) => within(path, f));
+    if (chosen && path !== null && inProjectDir(path)) {
+      // Work records are never committed (ADR 0008); named on purpose: refuse.
+      if (filters.includes(path)) throw projectDirError();
+      continue;
+    }
     if (chosen && path !== null) {
       const pattern = ctx.files.match(path);
       if (pattern) {
@@ -138,6 +144,13 @@ async function select(
     }
   }
   return { rows, foreign };
+}
+
+function projectDirError(): BlackbearError {
+  return new BlackbearError(
+    ErrorCode.ToolFailed,
+    '.blackbear/ 의 작업 기록은 커밋하지 않습니다. 다른 파일만 커밋하세요.',
+  );
 }
 
 function foreignError(foreign: readonly string[]): BlackbearError {

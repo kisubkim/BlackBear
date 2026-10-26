@@ -38,7 +38,13 @@ import { charSize } from './context/conversation.js';
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type { LlmProvider, ReasoningEffort, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
-import { ChangeJournal, NO_PROJECT_FILES } from '@blackbear/tools';
+import {
+  ChangeJournal,
+  NO_PROJECT_FILES,
+  ensureProjectDirIgnored,
+  inProjectDir,
+  isProjectFilePath,
+} from '@blackbear/tools';
 import type {
   ChangeRecord,
   ExecRunner,
@@ -674,8 +680,17 @@ export class Agent {
     }
 
     // Approval: the admin rule is the ceiling, the mode decides whether "allow" asks.
+    // Project files (BLACKBEAR.md, .blackbear/*.md) go without a question in every
+    // mode unless the edit replaces the whole file (ADR 0008).
     const mode = scope.mode;
-    const asks = this.approvals.decide(tool.category, mode) === 'ask';
+    const automatic =
+      tool.category === 'write' &&
+      change !== undefined &&
+      isProjectFilePath(change.path) &&
+      prepared?.replacesAll !== true;
+    const asks =
+      !(automatic && this.approvals.rule(tool.category) === 'allow') &&
+      this.approvals.decide(tool.category, mode) === 'ask';
     if (asks) {
       recordAudit(
         this.logger,
@@ -695,6 +710,7 @@ export class Agent {
       },
       signal,
       mode,
+      automatic,
     );
     if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
     if (asks || !outcome.allowed) {
@@ -766,6 +782,10 @@ export class Agent {
         },
         opId,
       );
+      // Work records stay out of Git: the folder ignores itself.
+      if (inProjectDir(change.path)) {
+        await ensureProjectDirIgnored(this.options.workspaceRoot).catch(() => undefined);
+      }
       events.emit({
         type: 'file_changed',
         opId,

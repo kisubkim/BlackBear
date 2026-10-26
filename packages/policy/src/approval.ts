@@ -166,12 +166,21 @@ export class ApprovalEngine {
     return proceedsAutomatically(mode, category) ? 'allow' : 'ask';
   }
 
+  /**
+   * `automatic`: the call proceeds without a question in every mode, as long as
+   * the rule for its category is "allow" (project files, ADR 0008). An admin
+   * "ask" or "deny" still applies.
+   */
   async authorize(
     request: ApprovalRequest,
     signal: AbortSignal,
     mode: AgentMode = 'plan',
+    automatic = false,
   ): Promise<ApprovalOutcome> {
-    const decision = this.decide(request.category, mode);
+    const decision =
+      automatic && this.rule(request.category) === 'allow'
+        ? 'allow'
+        : this.decide(request.category, mode);
     if (decision === 'deny') return { allowed: false, by: 'policy' };
     if (decision === 'allow') {
       return {

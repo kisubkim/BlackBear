@@ -589,14 +589,21 @@ describe('TUI', () => {
         .split('\n')
         .findIndex((r) => /^─{20,}$/.test(r));
     const before = separatorRow();
+    // Idle: a blank row parts the conversation from the activity line.
+    let rows = frame(app).split('\n');
+    expect(rows[before - 1]).toMatch(/^✧ 대기 중/);
+    expect(rows[before - 2]?.trim()).toBe('');
     keys.send('/');
     await waitFor(() => frame(app).includes('Enter 실행'));
-    const rows = frame(app).split('\n');
+    rows = frame(app).split('\n');
     expect(separatorRow()).toBe(before);
-    // The list opens above the activity line and separator; the input stays right below them.
-    expect(rows[before - 1]).toMatch(/^✧ 대기 중/);
-    expect(rows[before - 2]).toMatch(/^\s+\/\w+/);
+    // The list takes the place of the activity line, right above the separator and input.
+    expect(frame(app)).not.toContain('대기 중');
+    expect(rows[before - 1]).toMatch(/^\s+\/\w+/);
     expect(rows[before + 1]).toContain('› /');
+    // Once a command is chosen the activity line is back.
+    keys.send(ESC);
+    await waitFor(() => frame(app).includes('대기 중'));
     app.unmount();
   });
 
@@ -649,6 +656,13 @@ describe('TUI', () => {
     // PgDn back to the end.
     for (let i = 0; i < 5; i++) keys.send(`${ESC}[6~`);
     await waitFor(() => frame(app).includes('답변 줄 39'));
+    // A click on the pinned prompt scrolls back to where it was asked.
+    keys.send(`${ESC}[<0;5;1M`);
+    await waitFor(() => !frame(app).includes('답변 줄 39'));
+    rows = frame(app).split('\n');
+    const asked = rows.findIndex((r) => r.startsWith('› 긴 답변 요청'));
+    expect(asked).toBeGreaterThan(0);
+    expect(rows[asked + 2]).toContain('답변 줄 0'); // the answer follows its blank row
     app.unmount();
   });
 

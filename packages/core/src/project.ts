@@ -108,7 +108,7 @@ export function savePrompt(facts: SaveFacts): string {
     '지금까지의 대화와 작업을 정리해 다음 두 파일을 써 주세요. 다음 세션은 이 파일들로 맥락을 이어 갑니다. ' +
       '대화에 없는 내용은 지어내지 말고, 비밀값(토큰·비밀번호 등)은 적지 마세요.',
     '',
-    `1. ${PROJECT_STATUS_FILE} - 프로젝트의 현재 작업 상태. 있으면 read_file로 읽은 뒤 최신 내용으로 고치고(edit_file), 없으면 만드세요(create_file). 80줄 이내로, 끝난 일은 지우고 남은 일만 둡니다.`,
+    `1. ${PROJECT_STATUS_FILE} - 프로젝트의 현재 작업 상태. 있으면 read_file로 읽은 뒤 바뀐 절만 edit_file로 고치고(파일 전체를 한 번에 바꾸면 사용자 확인이 필요함), 없으면 create_file로 만드세요. 80줄 이내로, 끝난 일은 지우고 남은 일만 둡니다.`,
     '```markdown',
     '# 작업 상태',
     `갱신: ${facts.date} ${facts.time} · 세션 ${facts.sessionId}`,
@@ -126,7 +126,7 @@ export function savePrompt(facts: SaveFacts): string {
     '- 알려진 문제, 확인이 필요한 것',
     '```',
     '',
-    `2. ${record} - 이번 세션의 기록(새 파일, create_file).`,
+    `2. ${record} - 이번 세션의 기록. 없으면 create_file로 만들고, 있으면(같은 세션을 다시 저장) read_file로 읽은 뒤 edit_file로 이어서 고치세요.`,
     '```markdown',
     `# ${facts.date} 세션 ${facts.sessionId}`,
     `모델 ${facts.model} · 모드 ${facts.mode}`,

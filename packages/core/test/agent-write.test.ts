@@ -337,6 +337,70 @@ describe('modes (ADR 0007)', () => {
   });
 });
 
+describe('project files (ADR 0008)', () => {
+  const create = (path: string, content: string): MockTurn => ({
+    toolCalls: [{ name: 'create_file', arguments: { path, content } }],
+  });
+  const editTurn = (path: string, from: string, to: string): MockTurn => ({
+    toolCalls: [{ name: 'edit_file', arguments: { path, old_string: from, new_string: to } }],
+  });
+
+  it('writes them without asking in any mode, and keeps .blackbear/ out of Git', async () => {
+    writeFileSync(join(workspace, 'BLACKBEAR.md'), '# 지침\n테스트: npm test\n');
+    for (const mode of ['plan', 'manual'] as const) {
+      const { port, asked } = answering({ approved: false });
+      const { agent } = harness({
+        script: [
+          create(`.blackbear/sessions/${mode}.md`, '# 기록\n'),
+          editTurn('BLACKBEAR.md', 'npm test', 'npm run validate'),
+          done,
+        ],
+        approvals: port,
+        admin: { write: 'allow' },
+        mode,
+      });
+      await agent.runTurn('저장해줘');
+      expect(asked).toHaveLength(0);
+      expect(readFileSync(join(workspace, '.blackbear', 'sessions', `${mode}.md`), 'utf8')).toBe(
+        '# 기록\n',
+      );
+    }
+    expect(readFileSync(join(workspace, 'BLACKBEAR.md'), 'utf8')).toContain('npm run validate');
+    expect(readFileSync(join(workspace, '.blackbear', '.gitignore'), 'utf8')).toContain('*');
+  });
+
+  it('asks before an edit that replaces the whole file, and follows an admin "ask"', async () => {
+    mkdirSync(join(workspace, '.blackbear'));
+    writeFileSync(join(workspace, '.blackbear', 'STATUS.md'), '# 작업 상태\n- 진행 중\n');
+    const { port, asked } = answering({ approved: false });
+    const { agent } = harness({
+      script: [editTurn('.blackbear/STATUS.md', '# 작업 상태\n- 진행 중\n', '# 새 내용\n'), done],
+      approvals: port,
+      admin: { write: 'allow' },
+    });
+    await agent.runTurn('다시 써줘');
+    expect(asked).toHaveLength(1);
+
+    const strict = answering({ approved: false });
+    const second = harness({
+      script: [create('.blackbear/sessions/a.md', '# 기록\n'), done],
+      approvals: strict.port,
+      admin: { write: 'ask' },
+    });
+    await second.agent.runTurn('저장해줘');
+    expect(strict.asked).toHaveLength(1);
+    // Other Markdown files are not project files.
+    const other = answering({ approved: false });
+    const third = harness({
+      script: [create('docs/PLAN.md', '# 계획\n'), done],
+      approvals: other.port,
+      admin: { write: 'allow' },
+    });
+    await third.agent.runTurn('계획 써줘');
+    expect(other.asked).toHaveLength(1);
+  });
+});
+
 describe('Plan mode', () => {
   it('refuses code changes before asking, even with the admin allowing writes', async () => {
     const { port, asked } = answering({ approved: true, scope: 'once' });
