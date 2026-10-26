@@ -128,6 +128,10 @@
 
 - `web_search`(SearXNG, 관리자 지정 엔진), `web_fetch`(검색 결과·사용자 메시지의 주소만, 사내망 주소 거부), `/search on|off`, 상태줄 🌐
 
+## Phase 5d - 대화 압축 (2026-10-26, [ADR 0010](ADR/0010-compact.md))
+
+- `/compact`(최근 요청 2개 보존, 요약, 새 세션으로 이어 저장), context 80%·90% 안내
+
 ## Phase 6 - 관측성·진단
 
 - `@opentelemetry/api` 계측, SDK·OTLP 익스포터(관리자 정책으로만 활성)

@@ -56,7 +56,7 @@ import { moveSelection, popupRowCount, slashPopup } from './popup.js';
 import type { PopupItem, SlashPopup } from './popup.js';
 import { GUTTER, TranscriptRows, lineRows, stickyPrompt, viewport } from './transcript.js';
 import type { DisplayRow, Line, LineKind, TableRow } from './transcript.js';
-import { padToWidth, textWidth, truncateToWidth } from './width.js';
+import { compactCount, padToWidth, textWidth, truncateToWidth } from './width.js';
 import type { Key } from './keys.js';
 import type { KeySource } from './key-source.js';
 
@@ -154,12 +154,8 @@ export function formatDuration(ms: number): string {
   return `${s}초`;
 }
 
-/** "950", "3.4K", "128K". */
-export function compactCount(n: number): string {
-  if (n < 1000) return String(Math.round(n));
-  const k = n / 1000;
-  return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
-}
+/** Context fill level (percent) from which the user is told to /compact. */
+export const CONTEXT_NOTICE_PERCENT = 80;
 
 /** Shown after the mode while web search is on (a wide emoji: 2 columns). */
 export const WEB_MARK = String.fromCodePoint(0x1f310);
@@ -666,6 +662,8 @@ export function App(props: AppProps) {
   const [queue, setQueue] = useState<string[]>([]);
   const [modelChoices, setModelChoices] = useState<readonly ModelChoice[]>([]);
   const [activity, setActivity] = useState<Activity>({ phase: 'idle' });
+  /** Highest context notice level shown so far (0, 80, 90); lowered again when usage drops. */
+  const contextNoticeRef = useRef(0);
   const [frame, setFrame] = useState(0);
   // Bumped after commands that change model/mode, on scroll and on resize.
   const [revision, setRevision] = useState(0);
@@ -902,7 +900,7 @@ export function App(props: AppProps) {
         toolLines.current.delete(e.callId);
       }),
       events.on('context_trimmed', (e) => {
-        const text = `오래된 메시지 ${e.droppedMessages}개를 이번 요청의 컨텍스트에서 제외했습니다 (약 ${e.estimatedTokens} 토큰)`;
+        const text = `오래된 메시지 ${e.droppedMessages}개를 이번 요청의 컨텍스트에서 제외했습니다 (약 ${e.estimatedTokens} 토큰). /compact 로 요약해 두면 내용을 잃지 않습니다`;
         push('info', text);
         alerts.push('info', text);
       }),
@@ -926,6 +924,16 @@ export function App(props: AppProps) {
         if (e.status === 'completed' && e.usage && e.usage.completionTokens > 0) {
           push('info', `${e.iterations}회 반복 · 출력 ${e.usage.completionTokens} 토큰`);
         }
+        // Say so when the context is filling up, once per level (80%, 90%).
+        const usage = agent.contextUsage();
+        const percent = usage.limit > 0 ? (usage.used / usage.limit) * 100 : 0;
+        const level = percent >= 90 ? 90 : percent >= CONTEXT_NOTICE_PERCENT ? 80 : 0;
+        if (level > contextNoticeRef.current) {
+          const text = `context ${Math.round(percent)}% 사용 중입니다. /compact 로 이전 대화를 요약해 줄이세요(최근 요청 2개는 그대로). /save 로 작업 상태도 남길 수 있습니다`;
+          push('info', text);
+          alerts.push('info', text);
+        }
+        contextNoticeRef.current = level;
         // After a plan, say how to carry it out (the plan stays in the conversation).
         const next = agent.modes.filter((m) => m !== 'plan');
         if (e.status === 'completed' && agent.mode === 'plan' && next.length > 0) {
@@ -1010,17 +1018,37 @@ export function App(props: AppProps) {
     [active, agent, push, refresh],
   );
 
+  /** Work started by a command (e.g. /compact): busy, cancellable with Esc. */
+  const runTask = useCallback(
+    <T,>(label: string, work: (signal: AbortSignal) => Promise<T>): Promise<T> => {
+      const controller = new AbortController();
+      active.controller = controller;
+      busyRef.current = true;
+      setBusy(true);
+      setActivity({ phase: 'thinking', verb: label });
+      return work(controller.signal).finally(() => {
+        if (active.controller === controller) active.controller = null;
+        busyRef.current = false;
+        setBusy(false);
+        setActivity({ phase: 'idle' });
+        refresh();
+      });
+    },
+    [active, refresh],
+  );
+
   const commandIo: CommandIo = useMemo(
     () => ({
       print: push,
       exit,
+      task: runTask,
       table: (title, rows) => {
         const id = nextId.current++;
         setLines((prev) => [...prev, { id, kind: 'table', text: title, rows }]);
       },
       ask: startTurn,
     }),
-    [push, exit, startTurn],
+    [push, exit, runTask, startTurn],
   );
   const context: AppContext = useMemo(
     () => ({

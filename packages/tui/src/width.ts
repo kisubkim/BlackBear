@@ -60,3 +60,10 @@ export function truncateToWidth(text: string, width: number): string {
 export function padToWidth(text: string, width: number): string {
   return text + ' '.repeat(Math.max(0, width - textWidth(text)));
 }
+
+/** "950", "3.4K", "128K". */
+export function compactCount(n: number): string {
+  if (n < 1000) return String(Math.round(n));
+  const k = n / 1000;
+  return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
+}

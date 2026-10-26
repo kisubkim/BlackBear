@@ -59,6 +59,15 @@ import type {
 } from '@blackbear/tools';
 import { MODE_INSTRUCTIONS } from './modes.js';
 import { projectSection } from './project.js';
+import {
+  COMPACT_KEEP_TURNS,
+  COMPACT_SYSTEM,
+  SUMMARY_MARK,
+  compactPrompt,
+  compactSplit,
+  compactTranscript,
+  compactedHistory,
+} from './compact.js';
 
 export interface AgentOptions {
   provider: LlmProvider;
@@ -94,6 +103,16 @@ export interface AgentOptions {
   maxTokens?: number | undefined;
   /** Reasoning effort; omitted = the server's default (nothing is sent). */
   reasoningEffort?: ReasoningEffort | undefined;
+}
+
+/** Result of `Agent.compact`; on anything but "compacted" the conversation is unchanged. */
+export interface CompactResult {
+  status: 'compacted' | 'nothing' | 'cancelled' | 'failed';
+  before: ContextUsage;
+  after?: ContextUsage;
+  messagesBefore: number;
+  messagesAfter?: number;
+  error?: BlackbearError;
 }
 
 /** Context fill level for display (see Agent.contextUsage). */
@@ -327,6 +346,83 @@ export class Agent {
   /** File changes made in this session. */
   get changes(): ChangeJournal {
     return this.journal;
+  }
+
+  /**
+   * Summarizes the older part of the conversation with the model and keeps the
+   * latest requests as they are (`/compact`, ADR 0010). A failure or a cancel
+   * leaves the conversation exactly as it was.
+   */
+  async compact(signal: AbortSignal, focus?: string): Promise<CompactResult> {
+    const messages = [...this.conversation.messages];
+    const before = this.contextUsage();
+    const base = { before, messagesBefore: messages.length };
+    const split = compactSplit(messages, COMPACT_KEEP_TURNS);
+    if (split === null) return { ...base, status: 'nothing' };
+
+    // The summary request must fit the window itself: about half of it for the transcript.
+    const budget = Math.max(
+      4_000,
+      Math.floor(
+        (this.contextTokens !== undefined ? this.contextTokens * 2 : this.options.maxContextChars) *
+          0.5,
+      ),
+    );
+    const transcript = compactTranscript(messages.slice(0, split), budget);
+    const deadline = withDeadline(signal, this.options.turnTimeoutMs);
+    let summary = '';
+    try {
+      for await (const chunk of this.provider.streamChat(
+        {
+          model: this.currentModel,
+          messages: [
+            { role: 'system', content: COMPACT_SYSTEM },
+            { role: 'user', content: compactPrompt(transcript, focus) },
+          ],
+          tools: [],
+          ...(this.options.maxTokens === undefined ? {} : { maxTokens: this.options.maxTokens }),
+        },
+        deadline.signal,
+      )) {
+        if (chunk.type === 'text') summary += chunk.delta;
+      }
+    } catch (err) {
+      const cause = deadline.cause();
+      if (cause === 'cancelled') return { ...base, status: 'cancelled' };
+      return {
+        ...base,
+        status: 'failed',
+        error:
+          cause === 'timeout'
+            ? new BlackbearError(ErrorCode.AgentTimeout, '요약 요청이 시간 제한을 넘었습니다.')
+            : toBlackbearError(err),
+      };
+    } finally {
+      deadline.dispose();
+    }
+    if (summary.trim() === '') {
+      return {
+        ...base,
+        status: 'failed',
+        error: new BlackbearError(
+          ErrorCode.ProviderBadResponse,
+          '모델이 요약을 돌려주지 않았습니다.',
+        ),
+      };
+    }
+    const first = messages.find((m) => m.role === 'user')?.content ?? '';
+    const title = first.replace(SUMMARY_MARK, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    this.conversation.replace(compactedHistory(title, summary, messages.slice(split)));
+    const after = this.contextUsage();
+    this.logger.info('agent.compacted', {
+      data: {
+        messagesBefore: messages.length,
+        messagesAfter: this.conversation.length,
+        usedBefore: before.used,
+        usedAfter: after.used,
+      },
+    });
+    return { ...base, status: 'compacted', after, messagesAfter: this.conversation.length };
   }
 
   /** Reverts the latest file change (`/undo`); throws BB_UNDO_REFUSED when it cannot. */

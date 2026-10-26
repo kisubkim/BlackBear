@@ -136,6 +136,14 @@ export class SessionRecorder {
     return loaded;
   }
 
+  /** After /compact: the compacted conversation goes on in a new session (ADR 0010). */
+  continueInNew(): string | undefined {
+    const previous = this.id;
+    this.id = undefined;
+    this.save();
+    return previous;
+  }
+
   /** Starts a fresh conversation (the previous one stays saved). */
   startNew(): void {
     this.agent.conversation.clear();

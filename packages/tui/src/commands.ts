@@ -19,6 +19,11 @@ export interface CommandIo {
    * as the user's line (e.g. "/init"); resolves when the turn ends.
    */
   ask(prompt: string, shown: string): Promise<void>;
+  /**
+   * Runs a long piece of work with `label` on the activity line; Esc aborts
+   * the signal. Resolves with the work's result.
+   */
+  task<T>(label: string, work: (signal: AbortSignal) => Promise<T>): Promise<T>;
   exit(): void;
 }
 

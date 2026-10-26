@@ -137,6 +137,7 @@ describe('slash commands', () => {
       exit: () => undefined,
       table: () => undefined,
       ask: () => Promise.resolve(),
+      task: (_label, work) => work(new AbortController().signal),
     });
     expect(printed[0]).toContain('/nope');
   });

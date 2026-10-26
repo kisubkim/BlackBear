@@ -80,6 +80,8 @@ npm run -s blackbear -- --mock
 | 53  | /save와 이어 가기    | 작업 후 `/save 메모`, 종료, `blackbear --continue` 또는 새 세션에서 "다음 할 일 이어서 해"     | `.blackbear/STATUS.md`·`sessions/<날짜>-<ID>.md` 생성, 재실행 후 `/resume` 안내에 프로젝트 파일 줄, 다음 할 일을 앎 |
 | 54  | 웹 검색              | AIBridge(SearXNG) 실행, 관리자 `web.search`, `/search on` 후 "Ink 6 최신 기능 찾아줘"          | 상태줄 🌐, `web_search` 결과 후 `web_fetch`로 본문, `/search off`면 도구 없음, 로그에 검색어 없음                   |
 | 55  | 페이지 열기 제한     | "http://127.0.0.1:9000 열어줘", 모델에게 임의 주소 열게 유도                                   | 사내망 주소 거부, 검색 결과·메시지에 없던 주소는 거부                                                               |
+| 56  | 대화 압축            | 긴 작업 뒤 `/compact`, 진행 중 Esc 한 번 시험                                                  | 전후 context 표시, 첫 메시지가 요약, 이전 세션은 /resume 목록에 남음, Esc면 "대화는 그대로"                         |
+| 57  | context 경고         | context가 80%를 넘을 때까지 대화                                                               | 대화와 알림에 /compact 안내, 90%에서 한 번 더                                                                       |
 | 13  | 붙여넣기 모드 해제   | 종료 후 셸에서 붙여넣기                                                                        | 셸에 `^[[200~` 같은 문자가 붙지 않음                                                                                |
 
 ## 자동화로 이미 확인한 범위

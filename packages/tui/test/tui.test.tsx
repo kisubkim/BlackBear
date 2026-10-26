@@ -51,6 +51,13 @@ class FakeSessions implements SessionPort {
     this.started++;
     this.currentId = undefined;
   }
+  continued = 0;
+  continueInNew(): string | undefined {
+    this.continued++;
+    const previous = this.currentId;
+    this.currentId = 'fedcba987654';
+    return previous;
+  }
 }
 
 const SAVED: LoadedSession = {
@@ -480,6 +487,45 @@ describe('TUI', () => {
     keys.send(ENTER);
     await waitFor(() => agent.webSearch === 'off');
     await waitFor(() => !status().includes('\u{1F310}'));
+    app.unmount();
+  });
+
+  it('/compact summarizes older turns, shows the sizes and goes on in a new session', async () => {
+    const { app, keys, agent, sessions, screen } = setup({
+      script: [
+        { text: '하나' },
+        { text: '둘' },
+        { text: '셋' },
+        { text: '넷' },
+        { text: '## 목표\n- 요약됨' },
+      ],
+    });
+    for (const q of ['질문1', '질문2', '질문3', '질문4']) {
+      keys.send(q);
+      keys.send(ENTER);
+      await waitFor(() => agent.conversation.length === Number(q.at(-1)) * 2);
+    }
+    keys.send('/compact');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('대화를 압축했습니다'));
+    expect(screen()).toMatch(/context \d+% \([^)]+\) → \d+% \([^)]+\) · 메시지 8개 → 6개/);
+    expect(agent.conversation.messages[0]?.content).toContain('## 목표');
+    expect(sessions.continued).toBe(1);
+    app.unmount();
+  });
+
+  it('warns when the context fills up and keeps the chat when compaction fails', async () => {
+    const { app, keys, agent, screen } = setup({
+      script: [{ text: 'x'.repeat(8_600) }, { text: '' }],
+    });
+    keys.send('긴 답');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('/compact 로 이전 대화를 요약해 줄이세요'));
+    const before = [...agent.conversation.messages];
+    keys.send('/compact');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('요약할 이전 대화가 없습니다'));
+    expect(agent.conversation.messages).toEqual(before);
     app.unmount();
   });
 

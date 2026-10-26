@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { initPrompt, savePrompt, sessionRecordPath } from '@blackbear/core';
-import type { Agent } from '@blackbear/core';
+import type { Agent, ContextUsage } from '@blackbear/core';
 import { PROJECT_INSTRUCTIONS_FILE, PROJECT_STATUS_FILE } from '@blackbear/tools';
 import type { ProjectFiles } from '@blackbear/tools';
 import type { AgentMode, Isolation } from '@blackbear/policy';
@@ -11,7 +11,7 @@ import { REASONING_EFFORTS } from '@blackbear/providers';
 import type { ChatMessage, ReasoningEffort } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { CommandRegistry } from './commands.js';
-import { padToWidth } from './width.js';
+import { compactCount, padToWidth } from './width.js';
 import type { SlashCommand } from './commands.js';
 import type { TableRow } from './transcript.js';
 
@@ -21,6 +21,11 @@ export interface SessionPort {
   list(all?: boolean): SessionSummary[];
   resume(idOrPrefix: string): LoadedSession;
   startNew(): void;
+  /**
+   * Saves the (compacted) conversation as a new session, leaving the previous
+   * one as it was; returns the previous session's id.
+   */
+  continueInNew(): string | undefined;
 }
 
 export interface ModelChoice {
@@ -734,6 +739,57 @@ const resume: SlashCommand<AppContext> = {
   },
 };
 
+function usageText(u: ContextUsage): string {
+  const percent = u.limit > 0 ? Math.round((u.used / u.limit) * 100) : 0;
+  return `${percent}% (${compactCount(u.used)}/${compactCount(u.limit)}${u.unit === 'chars' ? '자' : ''})`;
+}
+
+const KEEP_GOING =
+  '대화는 그대로입니다. context가 가득 차면 /save 로 작업 상태를 남긴 뒤 /new 로 새로 시작하세요(프로젝트 파일로 이어짐). 지난 대화는 /resume 으로 다시 열 수 있습니다.';
+
+const compact: SlashCommand<AppContext> = {
+  name: 'compact',
+  args: '[남길 내용]',
+  description: '이전 대화를 요약해 context 줄이기 (최근 요청 2개는 그대로, Esc로 취소)',
+  run: async (args, ctx, io) => {
+    const focus = args.trim();
+    const result = await io.task('대화를 요약하는 중', (signal) =>
+      ctx.agent.compact(signal, focus === '' ? undefined : focus),
+    );
+    switch (result.status) {
+      case 'nothing':
+        io.print('info', '요약할 이전 대화가 없습니다(최근 요청 2개는 그대로 둡니다).');
+        return;
+      case 'cancelled':
+        io.print('info', `압축을 취소했습니다. ${KEEP_GOING}`);
+        return;
+      case 'failed':
+        io.print(
+          'error',
+          `압축하지 못했습니다${result.error ? `: ${result.error.message}` : ''}. ${KEEP_GOING}`,
+        );
+        return;
+      case 'compacted': {
+        const previous = ctx.sessions?.continueInNew();
+        const after = result.after ?? result.before;
+        io.print(
+          'info',
+          [
+            `대화를 압축했습니다: context ${usageText(result.before)} → ${usageText(after)} · 메시지 ${result.messagesBefore}개 → ${result.messagesAfter ?? 0}개`,
+            ...(previous
+              ? [
+                  `압축 전 대화는 세션 ${previous.slice(0, 8)}에 그대로 있습니다(/resume ${previous.slice(0, 8)}).`,
+                ]
+              : []),
+            '요약 내용은 대화의 첫 메시지로 남았습니다. /save 로 작업 상태를 파일에도 남길 수 있습니다.',
+          ].join('\n'),
+        );
+        return;
+      }
+    }
+  },
+};
+
 /** One line on the project files that go with every request (shown on /resume). */
 export function projectNote(files: ProjectFiles): string {
   const parts = [
@@ -892,6 +948,7 @@ const registry = new CommandRegistry<AppContext>([
   mode,
   init,
   save,
+  compact,
   sandbox,
   search,
   undo,
