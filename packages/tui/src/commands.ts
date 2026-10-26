@@ -6,10 +6,19 @@
  * parses, completes and dispatches, so commands are testable without Ink.
  */
 
+import type { TableRow } from './transcript.js';
+
 export type OutputKind = 'info' | 'error' | 'user' | 'assistant' | 'tool';
 
 export interface CommandIo {
   print(kind: OutputKind, text: string): void;
+  /** Prints a titled table (label | value rows), e.g. /status. */
+  table(title: string, rows: readonly TableRow[]): void;
+  /**
+   * Sends `prompt` to the model as a turn of the conversation, showing `shown`
+   * as the user's line (e.g. "/init"); resolves when the turn ends.
+   */
+  ask(prompt: string, shown: string): Promise<void>;
   exit(): void;
 }
 

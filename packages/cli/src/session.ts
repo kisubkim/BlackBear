@@ -10,7 +10,13 @@ import type { ApprovalPort } from '@blackbear/policy';
 import { SessionStore } from '@blackbear/session';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
-import { ChangeJournal, ToolRegistry, builtinTools, createExecRunner } from '@blackbear/tools';
+import {
+  ChangeJournal,
+  ToolRegistry,
+  builtinTools,
+  createExecRunner,
+  readProjectFiles,
+} from '@blackbear/tools';
 import type { ProviderSetup, Runtime } from './runtime.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
@@ -185,6 +191,9 @@ export async function createSession(
     exec: createExecRunner(policy.execution, {
       files: new SensitivePathMatcher(policy.files.deny),
     }),
+    // BLACKBEAR.md and the work state from the workspace, read before every turn (ADR 0008).
+    projectFiles: () =>
+      readProjectFiles(runtime.io.cwd, new SensitivePathMatcher(policy.files.deny)),
     policy,
     ...(options.approvals ? { approvals: options.approvals } : {}),
     events,
@@ -198,6 +207,8 @@ export async function createSession(
     maxTokens: config.provider.maxTokens,
     reasoningEffort: config.provider.reasoningEffort,
   });
+
+  await agent.refreshProject();
 
   const wantsResume = options.resume !== undefined || options.continueLatest === true;
   const store = options.ephemeral ? null : await openSessionStore(runtime);

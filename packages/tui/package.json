@@ -24,6 +24,7 @@
     "@blackbear/policy": "0.1.0",
     "@blackbear/providers": "0.1.0",
     "@blackbear/session": "0.1.0",
+    "@blackbear/tools": "0.1.0",
     "ink": "^6.3.1",
     "marked": "^18.1.0",
     "react": "^19.1.1",

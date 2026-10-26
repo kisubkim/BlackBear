@@ -7,3 +7,4 @@ export * from './context/context-manager.js';
 export * from './context/tokens.js';
 export * from './agent.js';
 export * from './modes.js';
+export * from './project.js';

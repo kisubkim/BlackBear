@@ -1,7 +1,10 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { initPrompt, savePrompt, sessionRecordPath } from '@blackbear/core';
 import type { Agent } from '@blackbear/core';
+import { PROJECT_INSTRUCTIONS_FILE, PROJECT_STATUS_FILE } from '@blackbear/tools';
+import type { ProjectFiles } from '@blackbear/tools';
 import type { AgentMode, Isolation } from '@blackbear/policy';
 import { AGENT_MODES, MODE_LABEL, isAgentMode, modeRank } from '@blackbear/policy';
 import { REASONING_EFFORTS } from '@blackbear/providers';
@@ -10,6 +13,7 @@ import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { CommandRegistry } from './commands.js';
 import { padToWidth } from './width.js';
 import type { SlashCommand } from './commands.js';
+import type { TableRow } from './transcript.js';
 
 /** Session operations the TUI needs; implemented by the CLI's SessionRecorder. */
 export interface SessionPort {
@@ -152,8 +156,8 @@ export interface AppContext {
   resetScreen(messages: readonly ChatMessage[], note?: string): void;
   /** Models from the server (fetched once at start), for /model choices. */
   modelChoices: readonly ModelChoice[];
-  /** Details shown by /status (server, limits, policy). */
-  statusLines(): string[];
+  /** Rows shown by /status (server, limits, policy, project files). */
+  statusRows(): readonly TableRow[];
   /** Switches answers between Markdown rendering and raw text; returns the new state. */
   toggleMarkdown(): boolean;
   /** Opens the alert list above the input. */
@@ -297,22 +301,22 @@ const mode: SlashCommand<AppContext> = {
   run: (args, ctx, io) => {
     const selectable = ctx.agent.modes;
     if (args === '') {
-      const lines = AGENT_MODES.map((m) => {
-        const mark = m === ctx.agent.mode ? '*' : ' ';
-        const note = selectable.includes(m)
-          ? ctx.agent.describeMode(m)
-          : modeRank(m) > modeRank(ctx.agent.profile.maxMode)
-            ? '이 모델의 보안 프로필 상한 초과'
-            : '관리자 정책이 허용하지 않음';
-        return `  ${mark} ${m.padEnd(9)} ${MODE_LABEL[m]} - ${note}`;
-      });
+      io.table(
+        '모드 (Shift+Tab으로 전환, /mode default <모드> 로 시작 모드 저장)',
+        AGENT_MODES.map((m) => ({
+          label: `${m === ctx.agent.mode ? '● ' : '  '}${MODE_LABEL[m]}`,
+          value: `${m} · ${
+            selectable.includes(m)
+              ? ctx.agent.describeMode(m)
+              : modeRank(m) > modeRank(ctx.agent.profile.maxMode)
+                ? '이 모델의 보안 프로필 상한 초과'
+                : '관리자 정책이 허용하지 않음'
+          }`,
+        })),
+      );
       io.print(
         'info',
-        [
-          '모드 (Shift+Tab으로 전환, /mode default <모드> 로 시작 모드 저장)',
-          ...lines,
-          '  자동·승인은 관리자 정책(modes.approval)에 따름. 민감 파일·.git·작업 폴더 밖 쓰기 금지와 /undo 는 어느 모드에서나 그대로입니다.',
-        ].join('\n'),
+        '자동·승인은 관리자 정책(modes.approval)에 따릅니다. 민감 파일·.git·작업 폴더 밖 쓰기 금지와 /undo 는 어느 모드에서나 그대로입니다.',
       );
       return;
     }
@@ -664,7 +668,7 @@ const resume: SlashCommand<AppContext> = {
         description: `${formatTime(s.updatedAt)} · 메시지 ${s.messageCount}개`,
         ...(s.preview && s.preview !== s.title ? { detail: `마지막 질문: ${s.preview}` } : {}),
       })),
-  run: (args, ctx, io) => {
+  run: async (args, ctx, io) => {
     if (!ctx.sessions) {
       io.print('info', '세션 저장이 꺼져 있어 이어갈 수 없습니다.');
       return;
@@ -673,12 +677,94 @@ const resume: SlashCommand<AppContext> = {
       io.print('error', '/resume 뒤에 공백을 넣으면 고를 수 있는 세션 목록이 나옵니다.');
       return;
     }
+    let title: string;
+    let messages: readonly ChatMessage[];
     try {
       const loaded = ctx.sessions.resume(args);
-      ctx.resetScreen(loaded.messages, `이전 대화를 이어갑니다: ${loaded.summary.title}`);
+      title = loaded.summary.title;
+      messages = loaded.messages;
     } catch (err) {
       io.print('error', err instanceof Error ? err.message : String(err));
+      return;
     }
+    // The chat comes from the session; the rest of the context from the project files.
+    const files = await ctx.agent.refreshProject();
+    ctx.resetScreen(messages, `이전 대화를 이어갑니다: ${title}\n${projectNote(files)}`);
+  },
+};
+
+/** One line on the project files that go with every request (shown on /resume). */
+export function projectNote(files: ProjectFiles): string {
+  const parts = [
+    ...(files.instructions ? [PROJECT_INSTRUCTIONS_FILE] : []),
+    ...(files.status
+      ? [`${PROJECT_STATUS_FILE}(${formatTime(files.status.modifiedAt)} 갱신)`]
+      : []),
+    ...(files.sessionCount > 0 ? [`세션 기록 ${files.sessionCount}개`] : []),
+  ];
+  return parts.length > 0
+    ? `프로젝트 파일도 함께 읽습니다: ${parts.join(', ')}`
+    : `프로젝트 파일이 없습니다. /init 으로 ${PROJECT_INSTRUCTIONS_FILE}, /save 로 작업 상태를 남길 수 있습니다.`;
+}
+
+/** Writing project files needs tools that read and write. */
+function canWriteFiles(agent: Agent): boolean {
+  const categories = agent.toolCategories;
+  return categories.has('read') && categories.has('write');
+}
+
+const NEEDS_TOOLS =
+  '파일을 읽고 쓰는 도구가 필요합니다. 도구 호출을 지원하는 모델·서버(/server, toolCalling)와 관리자 정책의 read_file·create_file·edit_file 허용을 확인하세요.';
+
+const init: SlashCommand<AppContext> = {
+  name: 'init',
+  description: `프로젝트를 살펴보고 ${PROJECT_INSTRUCTIONS_FILE}(프로젝트 지침) 만들기·고치기`,
+  run: async (_args, ctx, io) => {
+    if (!canWriteFiles(ctx.agent)) {
+      io.print('error', NEEDS_TOOLS);
+      return;
+    }
+    const files = await ctx.agent.refreshProject();
+    await io.ask(initPrompt(files.instructions !== null), '/init');
+  },
+};
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+const save: SlashCommand<AppContext> = {
+  name: 'save',
+  args: '[메모]',
+  description: `작업 상태(${PROJECT_STATUS_FILE})와 이번 세션 기록(.blackbear/sessions) 남기기`,
+  run: async (args, ctx, io) => {
+    if (!canWriteFiles(ctx.agent)) {
+      io.print('error', NEEDS_TOOLS);
+      return;
+    }
+    if (ctx.agent.conversation.length === 0) {
+      io.print('error', '정리할 대화가 없습니다. 작업을 한 뒤에 /save 하세요.');
+      return;
+    }
+    const now = new Date();
+    const date = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+    const time = `${pad2(now.getHours())}:${pad2(now.getMinutes())}`;
+    const sessionId =
+      ctx.sessions?.currentId?.slice(0, 8) ??
+      `t${pad2(now.getHours())}${pad2(now.getMinutes())}${pad2(now.getSeconds())}`;
+    const facts = {
+      date,
+      time,
+      sessionId,
+      model: ctx.agent.model,
+      mode: MODE_LABEL[ctx.agent.mode],
+      changes: ctx.agent.changes
+        .list()
+        .map((r) => `${r.relative} (${r.created ? '생성' : '수정'} +${r.added} -${r.removed})`),
+      ...(args.trim() === '' ? {} : { note: args.trim() }),
+    };
+    io.print('info', `기록할 파일: ${PROJECT_STATUS_FILE}, ${sessionRecordPath(facts)}`);
+    await io.ask(savePrompt(facts), args.trim() === '' ? '/save' : `/save ${args.trim()}`);
   },
 };
 
@@ -746,7 +832,7 @@ const alerts: SlashCommand<AppContext> = {
 const status: SlashCommand<AppContext> = {
   name: 'status',
   description: '모델·서버·정책·세션 상태',
-  run: (_args, ctx, io) => io.print('info', ctx.statusLines().join('\n')),
+  run: (_args, ctx, io) => io.table('상태', ctx.statusRows()),
 };
 
 const exit: SlashCommand<AppContext> = {
@@ -763,6 +849,8 @@ const registry = new CommandRegistry<AppContext>([
   model,
   server,
   mode,
+  init,
+  save,
   sandbox,
   undo,
   changes,

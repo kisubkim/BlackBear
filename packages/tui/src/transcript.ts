@@ -5,6 +5,7 @@ import type { BannerRow } from './banner.js';
 import { wrapLikeInk } from './cursor.js';
 import { renderMarkdown } from './markdown.js';
 import { diffRows } from './diff-view.js';
+import { padToWidth, textWidth } from './width.js';
 
 /**
  * The conversation as terminal rows. In full-screen mode the app draws the
@@ -12,7 +13,15 @@ import { diffRows } from './diff-view.js';
  * message is pre-wrapped here and the viewport shows a window of rows.
  */
 
-export type LineKind = 'banner' | 'user' | 'assistant' | 'tool' | 'diff' | 'error' | 'info';
+export type LineKind =
+  'banner' | 'user' | 'assistant' | 'tool' | 'diff' | 'error' | 'info' | 'table';
+
+/** One row of a table line (e.g. /status): a highlighted label and its value. */
+export interface TableRow {
+  label: string;
+  /** May span several lines ("\n"); long lines wrap inside the value column. */
+  value: string;
+}
 
 export interface Line {
   id: number;
@@ -23,6 +32,8 @@ export interface Line {
    * Diff lines: the diff rows ("+added", "-removed", ...), joined with newlines.
    */
   detail?: string;
+  /** Table lines: the rows under the title (`text`). */
+  rows?: readonly TableRow[];
 }
 
 export type RowTone =
@@ -37,7 +48,10 @@ export type RowTone =
   | 'info'
   | 'banner'
   | 'blank'
-  | 'busy';
+  | 'busy'
+  | 'tableTitle'
+  | 'tableRow'
+  | 'tableRule';
 
 export interface DisplayRow {
   key: string;
@@ -47,6 +61,8 @@ export interface DisplayRow {
   tone: RowTone;
   /** For banner rows: the art part, drawn in its own color. */
   art?: string;
+  /** For table rows: the label column, already padded to its width ("" on continuation rows). */
+  label?: string;
   bannerTone?: BannerRow['tone'];
   /** Index of the source line in the transcript. */
   line: number;
@@ -71,6 +87,52 @@ function wrap(text: string, width: number): string[] {
       .split('\n')
       .map((row, i) => (i > 0 && row.startsWith(' ') ? row.slice(1) : row)),
   );
+}
+
+/** Widest label column of a table; longer labels wrap into the value. */
+const TABLE_LABEL_MAX = 18;
+/** Between the label and the value column. */
+const TABLE_DIVIDER = ' │ ';
+
+/**
+ * Rows of a table line: the title, then each row separated by a thin rule.
+ * Labels share one column; a value wraps inside its own column.
+ */
+function tableRows(
+  line: Line,
+  columns: number,
+  key: (n: number | string) => string,
+  index: number,
+): DisplayRow[] {
+  const base = { line: index, userStart: false, gutter: ' '.repeat(GUTTER) };
+  const rows = line.rows ?? [];
+  const labelWidth = Math.min(
+    TABLE_LABEL_MAX,
+    rows.reduce((w, r) => Math.max(w, textWidth(r.label)), 0),
+  );
+  const width = Math.max(10, columns - GUTTER);
+  const valueWidth = Math.max(4, width - labelWidth - TABLE_DIVIDER.length);
+  const rule = (joint: string, n: number): DisplayRow => ({
+    ...base,
+    key: key(`r${n}`),
+    text: `${'─'.repeat(labelWidth + 1)}${joint}${'─'.repeat(Math.max(0, width - labelWidth - 2))}`,
+    tone: 'tableRule',
+  });
+  const out: DisplayRow[] = [{ ...base, key: key('t'), text: line.text, tone: 'tableTitle' }];
+  rows.forEach((row, n) => {
+    out.push(rule(n === 0 ? '┬' : '┼', n));
+    const values = wrap(row.value === '' ? ' ' : row.value, valueWidth);
+    values.forEach((text, i) => {
+      out.push({
+        ...base,
+        key: key(`${n}.${i}`),
+        label: padToWidth(i === 0 ? row.label : '', labelWidth),
+        text,
+        tone: 'tableRow',
+      });
+    });
+  });
+  return out;
 }
 
 /** Indentation of expanded tool details. */
@@ -182,6 +244,8 @@ export function lineRows(
         text,
         tone: 'error' as const,
       }));
+    case 'table':
+      return tableRows(line, columns, key, index);
     case 'info':
       // Indented like message text, so notices line up under the prefix symbols.
       return wrap(line.text, columns - GUTTER).map((text, n) => ({

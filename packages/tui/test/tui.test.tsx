@@ -161,7 +161,10 @@ function setup(
         target: 'mock-echo · Mock',
         hint: '/ 명령',
       }}
-      statusLines={() => ['상태', '  모델      mock-echo']}
+      statusRows={() => [
+        { label: '모델', value: 'mock-echo' },
+        { label: '프로젝트 파일', value: 'BLACKBEAR.md\n작업 상태 없음' },
+      ]}
       active={active}
       keys={keys}
       sessions={sessions}
@@ -404,6 +407,39 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('/init and /save send prepared requests, and need file tools', async () => {
+    const plain = setup();
+    plain.keys.send('/init');
+    plain.keys.send(ENTER);
+    await waitFor(() => plain.screen().includes('파일을 읽고 쓰는 도구가 필요합니다'));
+    plain.app.unmount();
+
+    const root = mkdtempSync(join(tmpdir(), 'blackbear-tui-init-'));
+    const { app, keys, agent, screen } = setup({
+      writes: { root },
+      script: [{ text: '지침을 썼습니다' }, { text: '정리했습니다' }],
+    });
+    keys.send('/save');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('정리할 대화가 없습니다'));
+    keys.send('/init');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('지침을 썼습니다'));
+    // The request is in the conversation; the screen shows only the command.
+    expect(agent.conversation.messages[0]?.content).toContain('BLACKBEAR.md를 만들어 주세요');
+    expect(screen()).toContain('› /init');
+    keys.send('/save 로그인은 보류');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('정리했습니다'));
+    expect(screen()).toMatch(
+      /기록할 파일: \.blackbear\/STATUS\.md, \.blackbear\/sessions\/\d{4}-\d\d-\d\d-t\d{6}\.md/,
+    );
+    const request = agent.conversation.messages.at(-2)?.content ?? '';
+    expect(request).toContain('사용자 메모(반영하세요): 로그인은 보류');
+    expect(screen()).toContain('› /save 로그인은 보류');
+    app.unmount();
+  });
+
   it('suggests how to carry out a plan after a Plan turn', async () => {
     const { app, keys, screen } = setup({ script: [{ text: '1단계: ...' }] });
     keys.send('계획 세워줘');
@@ -523,7 +559,11 @@ describe('TUI', () => {
     expect(frame(app)).toContain('Blackbear v0.0.0');
     keys.send('/status');
     keys.send(ENTER);
-    await waitFor(() => screen().includes('모델      mock-echo'));
+    await waitFor(() => /모델 +│ mock-echo/.test(screen()));
+    // A titled table: rules between rows, multi-line values under the value column.
+    expect(screen()).toMatch(/─+┬─+/);
+    expect(screen()).toMatch(/─+┼─+/);
+    expect(screen()).toMatch(/프로젝트 파일 │ BLACKBEAR\.md\n +│ 작업 상태 없음/);
     app.unmount();
   });
 
@@ -619,7 +659,7 @@ describe('TUI', () => {
     const rows = frame(app).split('\n');
     const y = rows.findIndex((r) => r.includes('/status')) + 1; // 1-based screen row
     keys.send(`${ESC}[<0;5;${y}M`);
-    await waitFor(() => screen().includes('모델      mock-echo'));
+    await waitFor(() => /모델 +│ mock-echo/.test(screen()));
     app.unmount();
   });
 

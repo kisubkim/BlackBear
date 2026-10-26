@@ -38,16 +38,18 @@ import { charSize } from './context/conversation.js';
 import type { Conversation } from './context/conversation.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type { LlmProvider, ReasoningEffort, ToolCall, ToolSpec, Usage } from '@blackbear/providers';
-import { ChangeJournal } from '@blackbear/tools';
+import { ChangeJournal, NO_PROJECT_FILES } from '@blackbear/tools';
 import type {
   ChangeRecord,
   ExecRunner,
   PreparedCall,
+  ProjectFiles,
   Tool,
   ToolContext,
   ToolRegistry,
 } from '@blackbear/tools';
 import { MODE_INSTRUCTIONS } from './modes.js';
+import { projectSection } from './project.js';
 
 export interface AgentOptions {
   provider: LlmProvider;
@@ -59,6 +61,8 @@ export interface AgentOptions {
   changes?: ChangeJournal;
   /** Where run_command runs (ADR 0006); without one the tool is not offered. */
   exec?: ExecRunner | null;
+  /** Reads the project files (ADR 0008) before every turn; omitted = none. */
+  projectFiles?: () => Promise<ProjectFiles>;
   policy: EffectivePolicy;
   /** Where approval questions go; defaults to refusing them (non-interactive). */
   approvals?: ApprovalPort;
@@ -122,6 +126,7 @@ export class Agent {
   private requestedMode: AgentMode;
   private readonly journal: ChangeJournal;
   private execRunner: ExecRunner | null;
+  private project: ProjectFiles = NO_PROJECT_FILES;
   private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
   private readonly files: SensitivePathMatcher;
@@ -234,6 +239,31 @@ export class Agent {
     return describeMode(mode, this.options.policy.approval, this.toolCategories);
   }
 
+  /** Project files as read before the latest turn (or `refreshProject`). */
+  get projectFiles(): ProjectFiles {
+    return this.project;
+  }
+
+  /** Reads the project files again and puts them into the system prompt. */
+  async refreshProject(): Promise<ProjectFiles> {
+    const load = this.options.projectFiles;
+    if (!load) return this.project;
+    try {
+      this.project = await load();
+    } catch {
+      this.project = NO_PROJECT_FILES;
+    }
+    this.conversation.setProject(projectSection(this.project));
+    this.logger.debug('agent.project_files', {
+      data: {
+        instructionsChars: this.project.instructions?.chars ?? 0,
+        statusChars: this.project.status?.chars ?? 0,
+        sessionRecords: this.project.sessionCount,
+      },
+    });
+    return this.project;
+  }
+
   /** Where commands run, or null when command execution is off or unavailable. */
   get exec(): ExecRunner | null {
     return this.execRunner;
@@ -334,6 +364,8 @@ export class Agent {
 
   async runTurn(input: string, signal?: AbortSignal): Promise<TurnResult> {
     const { events } = this.options;
+    // Files edited since the last turn (or by /save) are picked up here.
+    await this.refreshProject();
     const provider = this.provider;
     const opId = newOperationId('turn');
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);

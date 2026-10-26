@@ -55,7 +55,7 @@ import { EDITOR_PREFIX_WIDTH, editorCursorPosition, wrapLikeInk, wrappedRows } f
 import { moveSelection, popupRowCount, slashPopup } from './popup.js';
 import type { PopupItem, SlashPopup } from './popup.js';
 import { GUTTER, TranscriptRows, lineRows, stickyPrompt, viewport } from './transcript.js';
-import type { DisplayRow, Line, LineKind } from './transcript.js';
+import type { DisplayRow, Line, LineKind, TableRow } from './transcript.js';
 import { padToWidth, textWidth, truncateToWidth } from './width.js';
 import type { Key } from './keys.js';
 import type { KeySource } from './key-source.js';
@@ -68,8 +68,8 @@ export interface AppProps {
   agent: Agent;
   events: EventDispatcher;
   banner: BannerInfo;
-  /** Lines for /status (server, limits, policy). */
-  statusLines: () => string[];
+  /** Rows for /status (server, limits, policy, project files). */
+  statusRows: () => readonly TableRow[];
   /** Shared with the process signal handlers so SIGTERM can cancel the running turn. */
   active: ActiveTurn;
   keys: KeySource;
@@ -319,6 +319,29 @@ function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
       return (
         <Text wrap="truncate" dimColor>
           {truncateToWidth(row.gutter + row.text, max) || ' '}
+        </Text>
+      );
+    case 'tableTitle':
+      return (
+        <Text wrap="truncate" bold>
+          {row.gutter + row.text}
+        </Text>
+      );
+    case 'tableRule':
+      return (
+        <Text wrap="truncate" dimColor>
+          {row.gutter + row.text}
+        </Text>
+      );
+    case 'tableRow':
+      return (
+        <Text wrap="truncate">
+          {row.gutter}
+          <Text color="cyanBright" bold>
+            {row.label ?? ''}
+          </Text>
+          <Text dimColor> │ </Text>
+          {row.text}
         </Text>
       );
     case 'blank':
@@ -938,7 +961,42 @@ export function App(props: AppProps) {
     return () => clearInterval(timer);
   }, [activity.phase, titlePort, titleFrameMs]);
 
-  const commandIo: CommandIo = useMemo(() => ({ print: push, exit }), [push, exit]);
+  /**
+   * Runs one turn of the conversation, showing `shown` as the user's line.
+   * Commands such as /init use it to send a prepared request.
+   */
+  const startTurn = useCallback(
+    (text: string, shown: string): Promise<void> => {
+      push('user', shown);
+      const controller = new AbortController();
+      active.controller = controller;
+      busyRef.current = true;
+      setBusy(true);
+      return agent
+        .runTurn(text, controller.signal)
+        .then(() => undefined)
+        .finally(() => {
+          if (active.controller === controller) active.controller = null;
+          busyRef.current = false;
+          setBusy(false);
+          refresh();
+        });
+    },
+    [active, agent, push, refresh],
+  );
+
+  const commandIo: CommandIo = useMemo(
+    () => ({
+      print: push,
+      exit,
+      table: (title, rows) => {
+        const id = nextId.current++;
+        setLines((prev) => [...prev, { id, kind: 'table', text: title, rows }]);
+      },
+      ask: startTurn,
+    }),
+    [push, exit, startTurn],
+  );
   const context: AppContext = useMemo(
     () => ({
       agent,
@@ -949,7 +1007,7 @@ export function App(props: AppProps) {
       saveMode: props.saveMode ?? null,
       modelChoices,
       reloadModels,
-      statusLines: props.statusLines,
+      statusRows: props.statusRows,
       resetScreen: (messages, note) => {
         const next: Line[] = [{ id: nextId.current++, kind: 'banner', text: '' }];
         for (const l of transcriptLines(messages)) next.push({ id: nextId.current++, ...l });
@@ -973,7 +1031,7 @@ export function App(props: AppProps) {
       props.saveMode,
       modelChoices,
       reloadModels,
-      props.statusLines,
+      props.statusRows,
       scrollToEnd,
       showAlerts,
     ],
@@ -1000,20 +1058,9 @@ export function App(props: AppProps) {
         });
         return;
       }
-      push('user', text);
-      const controller = new AbortController();
-      active.controller = controller;
-      busyRef.current = true;
-      setBusy(true);
-      void agent.runTurn(text, controller.signal).finally(() => {
-        if (active.controller === controller) active.controller = null;
-        busyRef.current = false;
-        setBusy(false);
-        refresh();
-        next();
-      });
+      void startTurn(text, text).finally(next);
     },
-    [active, agent, commandIo, commands, context, push, refresh, scrollToEnd, setQueued],
+    [commandIo, commands, context, refresh, scrollToEnd, setQueued, startTurn],
   );
 
   const submit = useCallback(() => {
