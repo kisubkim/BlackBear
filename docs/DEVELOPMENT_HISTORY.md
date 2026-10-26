@@ -6,6 +6,16 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-27 · SearXNG 없는 검색, Linux 클립보드, 수동 점검 목록
+
+- 사람의 요청: 작은 일 모두 처리, 수동 점검이 필요한 것은 따로 md로.
+- 검색: `web.search.provider`에 `brave`·`google` 추가, `web.fallback`(최대 3개)으로 앞 서비스가 실패하면 다음 서비스. 키는 `apiKeyEnv` 환경 변수. doctor는 호스팅 서비스에 검색을 보내지 않고 키만 확인.
+- Alt+V: WSL(powershell.exe + wslpath), Wayland(`wl-paste`), X11(`xclip`) 지원. 클립보드 오류 이유를 화면에 표시.
+- 수동 점검 목록: `docs/MANUAL_CHECKS_PENDING.md`.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-10-27 · Alt+V 작업 폴더 밖 첨부, /init 조사 강화
 
 - 사람의 요청: 작업 폴더 밖 파일·이미지도 사용자 책임으로 붙일 수 있게, 텍스트는 1MB까지. /init이 작업 폴더와 하위 폴더를 파악하도록.

@@ -22,6 +22,34 @@ const searches: string[] = [];
 
 function handle(req: IncomingMessage, res: ServerResponse): void {
   const url = new URL(req.url ?? '/', base);
+  if (url.pathname === '/brave') {
+    res.setHeader('content-type', 'application/json');
+    if (req.headers['x-subscription-token'] !== 'brave-key') {
+      res.statusCode = 401;
+      res.end('{}');
+      return;
+    }
+    res.end(
+      JSON.stringify({
+        web: {
+          results: [
+            { url: `${base}/page`, title: '브레이브', description: '<strong>강조</strong> 내용' },
+          ],
+        },
+      }),
+    );
+    return;
+  }
+  if (url.pathname === '/google') {
+    res.setHeader('content-type', 'application/json');
+    const ok = url.searchParams.get('key') === 'g-key' && url.searchParams.get('cx') === 'cx1';
+    res.end(
+      JSON.stringify(
+        ok ? { items: [{ link: `${base}/page`, title: '구글', snippet: '요약' }] } : {},
+      ),
+    );
+    return;
+  }
   if (url.pathname === '/search') {
     searches.push(url.search);
     res.setHeader('content-type', 'application/json');
@@ -81,13 +109,14 @@ afterAll(() => {
 
 function access(over: Partial<WebAccess> = {}): WebAccess {
   return {
-    search: { provider: 'searxng', url: base, engines: ['google'], maxResults: 8 },
+    search: { provider: 'searxng', url: base, engines: ['google'], maxResults: 8, fallbacks: [] },
     fetch: { enabled: true, deny: [], maxBytes: 20_000 },
     urls: new Set(),
     // The test servers live on this machine; real sessions refuse private addresses.
     addressAllowed: () => true,
     ports: new Set(['', '80', '443', port]),
     timeoutMs: 5_000,
+    env: {},
     ...over,
   };
 }
@@ -146,9 +175,44 @@ describe('web_search (ADR 0009)', () => {
 
   it('reports a server that is down', async () => {
     const web = access({
-      search: { provider: 'searxng', url: 'http://127.0.0.1:9', engines: [], maxResults: 3 },
+      search: {
+        provider: 'searxng',
+        url: 'http://127.0.0.1:9',
+        engines: [],
+        maxResults: 3,
+        fallbacks: [],
+      },
     });
     expect(await failure(run(webSearchTool, { query: 'x' }, web))).toContain('SearXNG');
+  });
+});
+
+describe('web_search providers and fallback', () => {
+  it('falls back from an unreachable SearXNG to Brave, then reads Google results', async () => {
+    const web = access({
+      search: {
+        provider: 'searxng',
+        url: 'http://127.0.0.1:9',
+        engines: [],
+        maxResults: 3,
+        fallbacks: [
+          { provider: 'brave', url: `${base}/brave`, engines: [], apiKeyEnv: 'BRAVE_KEY' },
+          { provider: 'google', url: `${base}/google`, engines: [], apiKeyEnv: 'G_KEY', cx: 'cx1' },
+        ],
+      },
+      env: { BRAVE_KEY: 'brave-key', G_KEY: 'g-key' },
+    });
+    const brave = await run(webSearchTool, { query: '흑곰' }, web);
+    expect(brave.text).toContain('브레이브');
+    expect(brave.text).toContain('강조 내용');
+    expect(brave.text).not.toContain('<strong>');
+    // Without the Brave key, Brave is skipped and Google answers.
+    const google = await run(webSearchTool, { query: '흑곰' }, { ...web, env: { G_KEY: 'g-key' } });
+    expect(google.text).toContain('구글');
+    // Nothing answers: every reason is listed.
+    const none = await failure(run(webSearchTool, { query: '흑곰' }, { ...web, env: {} }));
+    expect(none).toContain('SearXNG http://127.0.0.1:9: 연결하지 못했습니다');
+    expect(none).toContain('Brave Search: 환경 변수 BRAVE_KEY가 비어 있습니다');
   });
 });
 

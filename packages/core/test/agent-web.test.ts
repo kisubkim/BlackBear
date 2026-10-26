@@ -44,12 +44,13 @@ const done: MockTurn = { text: '끝' };
 
 function setup(on: boolean) {
   const web: WebAccess = {
-    search: { provider: 'searxng', url: base, engines: [], maxResults: 5 },
+    search: { provider: 'searxng', url: base, engines: [], maxResults: 5, fallbacks: [] },
     fetch: { enabled: true, deny: [], maxBytes: 10_000 },
     urls: new Set(),
     addressAllowed: () => true,
     ports: new Set(['', new URL(base).port]),
     timeoutMs: 5_000,
+    env: {},
   };
   const provider = new MockProvider({ script: [searchTurn, done] });
   const sink = new MemorySink();

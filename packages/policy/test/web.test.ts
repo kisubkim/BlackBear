@@ -44,6 +44,7 @@ describe('web search policy (ADR 0009)', () => {
         url: 'http://127.0.0.1:18080',
         engines: ['google'],
         maxResults: 8,
+        fallbacks: [],
       },
       fetch: { enabled: true, deny: ['corp.example'], maxBytes: 2_000_000 },
     });
@@ -68,8 +69,12 @@ describe('web search policy (ADR 0009)', () => {
     const p = policyFrom(withWeb({ search: { url: 'file:///etc/passwd' } }));
     expect(p.web.search).toBeNull();
     expect(p.notes.some((n) => n.detail.startsWith('web.search.url'))).toBe(true);
+    // A hosted service without its key (or Google without cx) is left out with a note.
+    const keyless = policyFrom(withWeb({ search: { url: 'http://s', provider: 'google' } }));
+    expect(keyless.web.search).toBeNull();
+    expect(keyless.notes.some((n) => n.detail.includes('apiKeyEnv'))).toBe(true);
     expect(
-      parseAdminPolicy(withWeb({ search: { url: 'http://s', provider: 'google' } })).success,
+      parseAdminPolicy(withWeb({ search: { url: 'http://s', provider: 'bing' } })).success,
     ).toBe(false);
     expect(parseAdminPolicy(withWeb({ proxy: 'http://p' })).success).toBe(false);
     expect(parseAdminPolicy(withWeb({ search: { url: 'http://s', maxResults: 50 } })).success).toBe(

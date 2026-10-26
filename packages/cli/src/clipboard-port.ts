@@ -4,7 +4,7 @@
 import { SensitivePathMatcher, recordAudit } from '@blackbear/policy';
 import type { EffectivePolicy } from '@blackbear/policy';
 import type { ImageAttachment } from '@blackbear/providers';
-import { readAttachment, readClipboard } from '@blackbear/tools';
+import { clipboardSupported, readAttachment, readClipboard } from '@blackbear/tools';
 import type { AttachmentRefusal, ClipboardContent } from '@blackbear/tools';
 import type { Logger } from '@blackbear/telemetry';
 import type { ClipboardPort, PastedItems } from '@blackbear/tui';
@@ -19,7 +19,7 @@ const REFUSAL_TEXT: Record<AttachmentRefusal, string> = {
 };
 
 /**
- * Alt+V (Windows): a screenshot becomes an image; copied files are read by
+ * Alt+V (Windows, WSL, Linux desktop): a screenshot becomes an image; copied files are read by
  * Blackbear itself (readAttachment): images as images, text files as text sent
  * with the message, inside or (if the admin allows) outside the workspace.
  */
@@ -74,11 +74,12 @@ export function createClipboardPort(
   policy: EffectivePolicy,
   logger: Logger,
   platform: NodeJS.Platform = process.platform,
+  env: Readonly<Record<string, string | undefined>> = process.env,
 ): ClipboardPort | null {
-  if (platform !== 'win32') return null;
+  if (!clipboardSupported(platform, env)) return null;
   return {
     read: async () => {
-      const content = await readClipboard();
+      const content = await readClipboard(platform, env);
       return content ? clipboardItems(content, cwd, policy, logger) : null;
     },
   };

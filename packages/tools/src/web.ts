@@ -9,7 +9,7 @@ import https from 'node:https';
 import { isIP } from 'node:net';
 import zlib from 'node:zlib';
 import { BlackbearError, ErrorCode, maskSecrets } from '@blackbear/shared';
-import type { WebFetchPolicy, WebPolicy, WebSearchPolicy } from '@blackbear/policy';
+import type { SearchService, WebFetchPolicy, WebPolicy, WebSearchPolicy } from '@blackbear/policy';
 import type { PreparedCall, Tool } from './tools.js';
 import { argsError } from './workspace.js';
 
@@ -41,10 +41,15 @@ export interface WebAccess {
   /** Ports pages may be opened on ("" = the scheme default); tests may widen it. */
   ports: ReadonlySet<string>;
   timeoutMs: number;
+  /** Where API keys of hosted search services are read from. */
+  env: Readonly<Record<string, string | undefined>>;
 }
 
 /** Web access for a session, or null when the admin policy names no search server. */
-export function createWebAccess(policy: WebPolicy): WebAccess | null {
+export function createWebAccess(
+  policy: WebPolicy,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): WebAccess | null {
   if (!policy.search) return null;
   return {
     search: policy.search,
@@ -53,6 +58,7 @@ export function createWebAccess(policy: WebPolicy): WebAccess | null {
     addressAllowed: isPublicAddress,
     ports: PORTS,
     timeoutMs: TIMEOUT_MS,
+    env,
   };
 }
 
@@ -146,57 +152,153 @@ function queryArg(raw: unknown): string {
   return q;
 }
 
-function searchUrl(search: WebSearchPolicy, query: string): string {
-  const params = new URLSearchParams({ q: query, format: 'json', pageno: '1' });
-  if (search.engines.length > 0) params.set('engines', search.engines.join(','));
-  return `${search.url}/search?${params.toString()}`;
+/** Request for one service, or a reason it cannot be asked (missing key). */
+function serviceRequest(
+  service: SearchService,
+  query: string,
+  count: number,
+  env: WebAccess['env'],
+): { url: string; headers: Record<string, string> } | string {
+  const key = service.apiKeyEnv ? env[service.apiKeyEnv] : undefined;
+  if (service.provider !== 'searxng' && !key)
+    return `환경 변수 ${service.apiKeyEnv ?? ''}가 비어 있습니다`;
+  switch (service.provider) {
+    case 'searxng': {
+      const params = new URLSearchParams({ q: query, format: 'json', pageno: '1' });
+      if (service.engines.length > 0) params.set('engines', service.engines.join(','));
+      return {
+        url: `${service.url}/search?${params.toString()}`,
+        headers: { accept: 'application/json' },
+      };
+    }
+    case 'brave': {
+      const params = new URLSearchParams({ q: query, count: String(Math.min(20, count)) });
+      return {
+        url: `${service.url}?${params.toString()}`,
+        headers: { accept: 'application/json', 'x-subscription-token': key ?? '' },
+      };
+    }
+    case 'google': {
+      const params = new URLSearchParams({
+        key: key ?? '',
+        cx: service.cx ?? '',
+        q: query,
+        num: String(Math.min(10, count)),
+      });
+      return {
+        url: `${service.url}?${params.toString()}`,
+        headers: { accept: 'application/json' },
+      };
+    }
+  }
 }
 
-async function runSearch(
+/** Result items of each service, as url/title/snippet. */
+function serviceItems(
+  provider: SearchService['provider'],
+  body: unknown,
+): { url: unknown; title: unknown; snippet: unknown }[] {
+  const b = body as Record<string, unknown>;
+  const list = (value: unknown): Record<string, unknown>[] =>
+    Array.isArray(value) ? (value as Record<string, unknown>[]) : [];
+  if (provider === 'brave') {
+    return list((b['web'] as Record<string, unknown> | undefined)?.['results']).map((r) => ({
+      url: r['url'],
+      title: r['title'],
+      snippet: r['description'],
+    }));
+  }
+  if (provider === 'google') {
+    return list(b['items']).map((r) => ({
+      url: r['link'],
+      title: r['title'],
+      snippet: r['snippet'],
+    }));
+  }
+  return list(b['results']).map((r) => ({
+    url: r['url'],
+    title: r['title'],
+    snippet: r['content'],
+  }));
+}
+
+const SERVICE_LABEL: Record<SearchService['provider'], string> = {
+  searxng: 'SearXNG',
+  brave: 'Brave Search',
+  google: 'Google 검색',
+};
+
+export function searchServiceLabel(service: SearchService): string {
+  return `${SERVICE_LABEL[service.provider]}${service.provider === 'searxng' ? ` ${service.url}` : ''}`;
+}
+
+/** Asks one service; a string is the reason it failed (the next one is then tried). */
+async function searchOnce(
   web: WebAccess,
+  service: SearchService,
   query: string,
   signal: AbortSignal,
-): Promise<SearchResult[]> {
+): Promise<SearchResult[] | string> {
+  const request = serviceRequest(service, query, web.search.maxResults, web.env);
+  if (typeof request === 'string') return request;
   const timeout = AbortSignal.timeout(web.timeoutMs);
   let response: Response;
   try {
-    response = await fetch(searchUrl(web.search, query), {
-      headers: { accept: 'application/json' },
+    response = await fetch(request.url, {
+      headers: request.headers,
       signal: AbortSignal.any([signal, timeout]),
+      redirect: 'error',
     });
   } catch (err) {
     if (signal.aborted) throw err;
-    throw failed('검색 서버(SearXNG)에 연결하지 못했습니다. 서버가 켜져 있는지 확인하세요.');
+    return '연결하지 못했습니다';
   }
   if (!response.ok) {
-    throw failed(
-      response.status === 403
-        ? '검색 서버가 JSON 형식을 허용하지 않습니다(SearXNG settings.yml의 search.formats에 json 추가).'
-        : `검색 서버 오류(HTTP ${response.status})`,
-    );
+    return response.status === 403 && service.provider === 'searxng'
+      ? 'JSON 형식을 허용하지 않습니다(settings.yml의 search.formats에 json 추가)'
+      : `HTTP ${response.status}`;
   }
   let body: unknown;
   try {
     body = await response.json();
   } catch {
-    throw failed('검색 서버의 응답을 읽지 못했습니다(JSON이 아님).');
+    return '응답이 JSON이 아닙니다';
   }
-  const raw = (body as { results?: unknown }).results;
   const results: SearchResult[] = [];
-  for (const item of Array.isArray(raw) ? raw : []) {
-    const r = item as { url?: unknown; title?: unknown; content?: unknown };
+  for (const r of serviceItems(service.provider, body)) {
     const url = typeof r.url === 'string' ? normalizeUrl(r.url) : null;
     if (!url || results.some((x) => x.url === url)) continue;
     results.push({
       url,
       title: typeof r.title === 'string' ? r.title.trim() : '',
-      snippet: typeof r.content === 'string' ? r.content.trim().replace(/\s+/g, ' ') : '',
+      // Brave marks matches with <strong>; tags are dropped.
+      snippet:
+        typeof r.snippet === 'string'
+          ? r.snippet
+              .replace(/<[^>]*>/g, '')
+              .trim()
+              .replace(/\s+/g, ' ')
+          : '',
     });
     if (results.length >= web.search.maxResults) break;
   }
   return results;
 }
 
+/** Tries the configured service, then each fallback, until one answers. */
+async function runSearch(
+  web: WebAccess,
+  query: string,
+  signal: AbortSignal,
+): Promise<{ results: SearchResult[]; service: SearchService }> {
+  const failures: string[] = [];
+  for (const service of [web.search, ...web.search.fallbacks]) {
+    const outcome = await searchOnce(web, service, query, signal);
+    if (typeof outcome !== 'string') return { results: outcome, service };
+    failures.push(`${searchServiceLabel(service)}: ${outcome}`);
+  }
+  throw failed(`검색하지 못했습니다. ${failures.join(' / ')}`);
+}
 export const webSearchTool: Tool = {
   spec: {
     name: 'web_search',
@@ -226,10 +328,10 @@ export const webSearchTool: Tool = {
     const call: PreparedCall = {
       details: {
         title: `웹 검색: ${query}`,
-        lines: [`검색어: ${query}`, `검색 서버: ${web.search.url}`],
+        lines: [`검색어: ${query}`, `검색 서버: ${searchServiceLabel(web.search)}`],
       },
       run: async () => {
-        const results = await runSearch(web, query, ctx.signal);
+        const { results } = await runSearch(web, query, ctx.signal);
         call.outcome = { queryHash: sha(query), resultCount: results.length };
         for (const r of results) web.urls.add(r.url);
         if (results.length === 0) return `검색어 "${query}"의 결과가 없습니다.`;

@@ -74,7 +74,11 @@ describe('Alt+V attachments', () => {
     );
     expect(closed.files).toEqual([]);
     expect(closed.notes[0]).toContain('attachments.outsideWorkspace');
-    expect(createClipboardPort(work, policy, Logger.silent(), 'linux')).toBeNull();
+    expect(createClipboardPort(work, policy, Logger.silent(), 'linux', {})).toBeNull();
+    expect(
+      createClipboardPort(work, policy, Logger.silent(), 'linux', { WAYLAND_DISPLAY: 'wayland-0' }),
+    ).not.toBeNull();
+    expect(createClipboardPort(work, policy, Logger.silent(), 'darwin', {})).toBeNull();
   });
 
   it('caps the user size limit at the admin limit', () => {
@@ -97,5 +101,16 @@ describe('Alt+V attachments', () => {
       ],
     });
     expect(withImages - plain).toBe(2 * IMAGE_TOKENS);
+  });
+});
+
+describe('Linux clipboard file lists', () => {
+  it('takes local file addresses from a text/uri-list', async () => {
+    const { uriListPaths } = await import('@blackbear/tools');
+    const list = ['# comment', 'file:///home/me/a%20b.txt', 'https://example.com/x', ''].join(
+      '\r\n',
+    );
+    const paths = uriListPaths(list);
+    expect(paths).toEqual(['/home/me/a b.txt']);
   });
 });

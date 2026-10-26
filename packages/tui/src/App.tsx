@@ -1246,7 +1246,10 @@ export function App(props: AppProps) {
   const pasteImage = useCallback(() => {
     const clipboard = props.clipboard;
     if (!clipboard) {
-      push('info', '이 환경에서는 Alt+V 붙여넣기를 지원하지 않습니다(현재 Windows만).');
+      push(
+        'info',
+        '이 환경에서는 Alt+V 붙여넣기를 지원하지 않습니다(Windows, WSL, Linux(wl-paste·xclip)).',
+      );
       return;
     }
     void clipboard.read().then(
@@ -1296,7 +1299,11 @@ export function App(props: AppProps) {
         const before = state.text === '' || state.text.endsWith(' ') ? '' : ' ';
         edit(insert(state, `${before}${markers.join(' ')} `));
       },
-      () => push('error', '클립보드를 읽지 못했습니다.'),
+      (err: unknown) =>
+        push(
+          'error',
+          `클립보드를 읽지 못했습니다${err instanceof Error ? `: ${err.message}` : '.'}`,
+        ),
     );
   }, [agent, edit, props.clipboard, push]);
 

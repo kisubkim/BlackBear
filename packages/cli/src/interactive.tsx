@@ -8,6 +8,7 @@ import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { createClipboardPort } from './clipboard-port.js';
+import { searchServiceLabel } from '@blackbear/tools';
 import { ExitCode, cliVersion } from './io.js';
 import type { Io } from './io.js';
 import { createProvider, createTelemetry } from './runtime.js';
@@ -101,7 +102,7 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
       value:
         agent.webSearch === 'unavailable'
           ? '관리자 정책에 없음 (web.search)'
-          : `${agent.webSearch === 'on' ? '켜짐' : '꺼짐 - /search on'} · SearXNG ${policy.web.search?.url ?? ''}${policy.web.search?.engines.length ? ` (엔진 ${policy.web.search.engines.join(', ')})` : ''}${policy.web.fetch.enabled ? ' · 페이지 열기 가능' : ''}`,
+          : `${agent.webSearch === 'on' ? '켜짐' : '꺼짐 - /search on'} · ${policy.web.search ? [policy.web.search, ...policy.web.search.fallbacks].map(searchServiceLabel).join(' → ') : ''}${policy.web.fetch.enabled ? ' · 페이지 열기 가능' : ''}`,
     },
     { label: '허용 엔드포인트', value: endpoints.length === 0 ? '없음' : endpoints.join('\n') },
     {
@@ -243,7 +244,7 @@ export async function runInteractive(
       servers={serverPort(connections)}
       sandbox={createSandboxPort(runtime, session.agent)}
       saveMode={(mode) => saveStartMode(runtime, mode)}
-      clipboard={createClipboardPort(io.cwd, runtime.policy, logger)}
+      clipboard={createClipboardPort(io.cwd, runtime.policy, logger, process.platform, io.env)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
       alerts={alerts}

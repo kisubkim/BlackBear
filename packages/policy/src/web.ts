@@ -13,13 +13,30 @@ import type { PolicyNote } from './policy.js';
  * messages, never from private networks.
  */
 
-export interface WebSearchPolicy {
-  provider: 'searxng';
-  /** Base URL of the SearXNG instance (http or https). */
+export type SearchProvider = 'searxng' | 'brave' | 'google';
+
+/** Default API addresses of the hosted services. */
+export const SEARCH_API_URL: Readonly<Record<Exclude<SearchProvider, 'searxng'>, string>> = {
+  brave: 'https://api.search.brave.com/res/v1/web/search',
+  google: 'https://www.googleapis.com/customsearch/v1',
+};
+
+export interface SearchService {
+  provider: SearchProvider;
+  /** SearXNG base URL, or the API address (http or https). */
   url: string;
-  /** Engines requested from SearXNG; empty = the server's defaults. */
+  /** SearXNG only: engines requested; empty = the server's defaults. */
   engines: readonly string[];
+  /** Environment variable with the API key (brave, google). */
+  apiKeyEnv?: string;
+  /** Google Programmable Search engine id. */
+  cx?: string;
+}
+
+export interface WebSearchPolicy extends SearchService {
   maxResults: number;
+  /** Tried in order when the services before fail. */
+  fallbacks: readonly SearchService[];
 }
 
 export interface WebFetchPolicy {
@@ -40,36 +57,78 @@ export const WEB_DISABLED: WebPolicy = {
   fetch: { enabled: false, deny: [], maxBytes: 0 },
 };
 
+interface SearchServiceInput {
+  provider: SearchProvider;
+  url?: string | undefined;
+  engines: string[];
+  apiKeyEnv?: string | undefined;
+  cx?: string | undefined;
+}
+
 export interface WebPolicyInput {
-  search?: { provider: 'searxng'; url: string; engines: string[]; maxResults: number } | undefined;
+  search?: (SearchServiceInput & { maxResults: number }) | undefined;
+  fallback?: SearchServiceInput[] | undefined;
   fetch: { enabled: boolean; deny: string[]; maxBytes: number };
 }
 
-/** Validates the admin's web settings; an unusable search URL turns web access off with a note. */
+/** One service checked; null (with a note) when it cannot be used. */
+function resolveService(
+  input: SearchServiceInput,
+  where: string,
+  notes: PolicyNote[],
+): SearchService | null {
+  const raw =
+    input.url ?? (input.provider === 'searxng' ? undefined : SEARCH_API_URL[input.provider]);
+  if (raw === undefined) {
+    notes.push({ kind: 'admin_entry_invalid', detail: `${where}.url: SearXNG 주소가 필요합니다` });
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    notes.push({ kind: 'admin_entry_invalid', detail: `${where}.url: ${raw.slice(0, 80)}` });
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    notes.push({ kind: 'admin_entry_invalid', detail: `${where}.url: http(s)만 가능` });
+    return null;
+  }
+  if (input.provider !== 'searxng' && !input.apiKeyEnv) {
+    notes.push({
+      kind: 'admin_entry_invalid',
+      detail: `${where}: ${input.provider}는 apiKeyEnv가 필요합니다`,
+    });
+    return null;
+  }
+  if (input.provider === 'google' && !input.cx) {
+    notes.push({
+      kind: 'admin_entry_invalid',
+      detail: `${where}: google은 cx(검색 엔진 ID)가 필요합니다`,
+    });
+    return null;
+  }
+  return {
+    provider: input.provider,
+    url: url.toString().replace(/\/+$/, ''),
+    engines: [...new Set(input.engines)].sort(),
+    ...(input.apiKeyEnv ? { apiKeyEnv: input.apiKeyEnv } : {}),
+    ...(input.cx ? { cx: input.cx } : {}),
+  };
+}
+
+/** Validates the admin's web settings; unusable services are left out with a note. */
 export function resolveWeb(input: WebPolicyInput, notes: PolicyNote[]): WebPolicy {
   const search = input.search;
   if (!search) return WEB_DISABLED;
-  let url: URL;
-  try {
-    url = new URL(search.url);
-  } catch {
-    notes.push({
-      kind: 'admin_entry_invalid',
-      detail: `web.search.url: ${search.url.slice(0, 80)}`,
-    });
-    return WEB_DISABLED;
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    notes.push({ kind: 'admin_entry_invalid', detail: `web.search.url: http(s)만 가능` });
-    return WEB_DISABLED;
-  }
+  const services = [
+    resolveService(search, 'web.search', notes),
+    ...(input.fallback ?? []).map((f, i) => resolveService(f, `web.fallback[${i}]`, notes)),
+  ].filter((s): s is SearchService => s !== null);
+  const [first, ...rest] = services;
+  if (!first) return WEB_DISABLED;
   return {
-    search: {
-      provider: search.provider,
-      url: url.toString().replace(/\/+$/, ''),
-      engines: [...new Set(search.engines)].sort(),
-      maxResults: search.maxResults,
-    },
+    search: { ...first, maxResults: search.maxResults, fallbacks: rest },
     fetch: {
       enabled: input.fetch.enabled,
       deny: [...new Set(input.fetch.deny.map((d) => d.toLowerCase().replace(/^\.+/, '')))].sort(),

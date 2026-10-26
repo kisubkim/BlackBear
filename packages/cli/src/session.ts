@@ -206,7 +206,7 @@ export async function createSession(
       files: new SensitivePathMatcher(policy.files.deny),
     }),
     // Web search (ADR 0009): offered only when the admin names a search server; off until /search on.
-    web: createWebAccess(policy.web),
+    web: createWebAccess(policy.web, runtime.io.env),
     // BLACKBEAR.md and the work state from the workspace, read before every turn (ADR 0008).
     projectFiles: () =>
       readProjectFiles(runtime.io.cwd, new SensitivePathMatcher(policy.files.deny)),

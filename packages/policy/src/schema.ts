@@ -185,23 +185,37 @@ const approvalRules = z
   })
   .strict();
 
+export const SEARCH_PROVIDERS = ['searxng', 'brave', 'google'] as const;
+
+/**
+ * One search service: SearXNG (own server, `url` required), the Brave Search
+ * API or Google Programmable Search (both need an API key from an environment
+ * variable; Google also the search engine id `cx`).
+ */
+const searchService = z
+  .object({
+    provider: z.enum(SEARCH_PROVIDERS).default('searxng'),
+    /** SearXNG base URL (e.g. "http://127.0.0.1:18080"); the API address for the others. */
+    url: z.string().min(1).max(500).optional(),
+    /** SearXNG only: engines asked for (e.g. ["google"]); empty = the server's defaults. */
+    engines: z.array(z.string().min(1).max(40)).default([]),
+    apiKeyEnv: z.string().regex(ENV_NAME, '환경 변수 이름 형식이어야 합니다').optional(),
+    /** Google Programmable Search engine id. */
+    cx: z.string().min(1).max(100).optional(),
+  })
+  .strict();
+
 /**
  * Web search and page fetching (ADR 0009). Without `search` the web tools are
- * not offered at all.
+ * not offered at all. `fallback` services are tried in order when the one
+ * before fails (e.g. SearXNG is not reachable outside the company).
  */
 export const webSchema = z
   .object({
-    search: z
-      .object({
-        provider: z.literal('searxng').default('searxng'),
-        /** SearXNG base URL, e.g. "http://127.0.0.1:18080" (its JSON format must be enabled). */
-        url: z.string().min(1).max(500),
-        /** Engines asked for (e.g. ["google"]); empty = the server's defaults. */
-        engines: z.array(z.string().min(1).max(40)).default([]),
-        maxResults: z.number().int().min(1).max(20).default(8),
-      })
-      .strict()
+    search: searchService
+      .extend({ maxResults: z.number().int().min(1).max(20).default(8) })
       .optional(),
+    fallback: z.array(searchService).max(3).default([]),
     fetch: z
       .object({
         /** Opening pages from search results and from the user's own messages. */

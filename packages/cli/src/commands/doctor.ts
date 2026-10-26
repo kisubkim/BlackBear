@@ -15,7 +15,7 @@ import type { Runtime, RuntimeDeps } from '../runtime.js';
 import type { GlobalOptions } from '../args.js';
 import { SensitivePathMatcher } from '@blackbear/policy';
 import type { LlmServer } from '@blackbear/policy';
-import { createExecRunner } from '@blackbear/tools';
+import { createExecRunner, searchServiceLabel } from '@blackbear/tools';
 
 type Status = 'OK' | 'WARN' | 'FAIL' | 'SKIP';
 
@@ -187,25 +187,36 @@ async function outboundChecks(
     add('OK', '웹 검색', '관리자 정책에 없음 (web.search)');
     return;
   }
-  try {
-    const response = await fetchImpl(`${search.url}/config`, {
-      signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
-      redirect: 'error',
-    });
-    const body: unknown = response.ok ? await response.json().catch(() => null) : null;
-    if (body && typeof body === 'object') add('OK', '웹 검색', `SearXNG ${search.url} 연결됨`);
-    else
+  // Hosted services are not called (that would send a query); only their key is checked.
+  for (const service of [search, ...search.fallbacks]) {
+    const label = searchServiceLabel(service);
+    if (service.provider !== 'searxng') {
+      const key = service.apiKeyEnv ? runtime.io.env[service.apiKeyEnv] : undefined;
       add(
-        'WARN',
+        key ? 'OK' : 'WARN',
         '웹 검색',
-        `SearXNG ${search.url} - ${response.ok ? 'JSON 응답이 아님' : `HTTP ${response.status}`}`,
+        key
+          ? `${label} - API 키 있음 (${service.apiKeyEnv ?? ''})`
+          : `${label} - 환경 변수 ${service.apiKeyEnv ?? ''}가 비어 있음`,
       );
-  } catch {
-    add(
-      'WARN',
-      '웹 검색',
-      `SearXNG ${search.url}에 연결할 수 없습니다 (검색만 안 되고 나머지는 동작)`,
-    );
+      continue;
+    }
+    try {
+      const response = await fetchImpl(`${service.url}/config`, {
+        signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+        redirect: 'error',
+      });
+      const body: unknown = response.ok ? await response.json().catch(() => null) : null;
+      if (body && typeof body === 'object') add('OK', '웹 검색', `${label} 연결됨`);
+      else
+        add(
+          'WARN',
+          '웹 검색',
+          `${label} - ${response.ok ? 'JSON 응답이 아님' : `HTTP ${response.status}`}`,
+        );
+    } catch {
+      add('WARN', '웹 검색', `${label}에 연결할 수 없습니다 (다음 검색 서비스가 있으면 그것을 씀)`);
+    }
   }
 }
 
