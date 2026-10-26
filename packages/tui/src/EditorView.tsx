@@ -12,6 +12,28 @@ export interface EditorViewProps {
   dimmed: boolean;
 }
 
+/** Pasted image markers (`[이미지 N]`, see App) are shown as chips. */
+const IMAGE_MARKER = /(\[이미지 \d+\])/;
+
+function Segment({ text, dimmed }: { text: string; dimmed: boolean }) {
+  if (!IMAGE_MARKER.test(text)) return <Text dimColor={dimmed}>{text}</Text>;
+  return (
+    <>
+      {text.split(IMAGE_MARKER).map((part, i) =>
+        i % 2 === 1 ? (
+          <Text key={i} backgroundColor="gray" color="cyanBright" dimColor={dimmed}>
+            {part}
+          </Text>
+        ) : (
+          <Text key={i} dimColor={dimmed}>
+            {part}
+          </Text>
+        ),
+      )}
+    </>
+  );
+}
+
 /** Multi-line input with an inverse-video cursor. Long lines wrap via Ink. */
 export function EditorView({ state, placeholder, dimmed }: EditorViewProps) {
   const all = lines(state);
@@ -34,13 +56,13 @@ export function EditorView({ state, placeholder, dimmed }: EditorViewProps) {
             <Text color="green" bold>
               {prefix}
             </Text>
-            <Text dimColor={dimmed}>{before}</Text>
+            <Segment text={before} dimmed={dimmed} />
             {isCursorLine ? (
               <Text inverse dimColor={dimmed}>
                 {at}
               </Text>
             ) : null}
-            <Text dimColor={dimmed}>{after}</Text>
+            <Segment text={after} dimmed={dimmed} />
             {showPlaceholder ? <Text dimColor>{placeholder}</Text> : null}
           </Text>
         );
