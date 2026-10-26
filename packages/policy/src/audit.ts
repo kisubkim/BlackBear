@@ -105,7 +105,9 @@ export type SecurityAuditEvent =
       status: number;
       bytes: number;
     }
-  | { type: 'secret.missing'; envName: string };
+  | { type: 'secret.missing'; envName: string }
+  /** Traces and metrics go to the collector named in the admin policy (ADR 0011). */
+  | { type: 'telemetry.export_enabled'; scheme: string; host: string; port: number };
 
 /** Why a prepared write was not carried out. */
 export type FileWriteRejectReason = 'approval' | 'conflict' | 'failed';
@@ -135,6 +137,7 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'web.searched': 'info',
   'web.fetched': 'info',
   'secret.missing': 'warn',
+  'telemetry.export_enabled': 'info',
 };
 
 export function recordAudit(logger: Logger, event: SecurityAuditEvent, opId?: string): void {

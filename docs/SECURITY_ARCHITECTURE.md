@@ -125,15 +125,15 @@ v1 호환: v1 파일은 v2를 거쳐 v3로 변환합니다. 모델 목록이 없
 {
   "network": {
     "tools": { "mode": "allowlist", "allow": [{ "host": "registry.corp.local", "ports": [443] }] }, // Phase 5
-    "telemetry": { "allow": [{ "url": "https://otel.corp.local:4318" }] },
-  }, // Phase 6
+  },
   "modelProfiles": { "<id>": { "dataClasses": ["internal"], "allowSecretsInContext": false } }, // 미정
   "tools": {
     "mcp": { "servers": [] },
   }, // Phase 7
-  "logging": { "maxRetentionDays": 90, "allowOtlpExport": false }, // Phase 6
 }
 ```
+
+Phase 6에서 추가한 항목([ADR 0011](ADR/0011-observability.md)): `logging.maxRetentionDays`(로그 파일 보존 상한), `telemetry.otlp`(`endpoint`, `headersEnv`, `timeoutMs`, `intervalMs`). 수집기 주소는 따로 허용 목록을 두지 않고 `telemetry.otlp.endpoint` 하나만 받으며, `network.model.requireTls`·`deny`를 함께 적용합니다.
 
 ### 3.3 모델 트래픽과 도구 트래픽의 분리
 
@@ -141,7 +141,7 @@ v1 호환: v1 파일은 v2를 거쳐 v3로 변환합니다. 모델 목록이 없
 | ------------- | ----------------------------------- | -------------- | ----------------------- | --------------------------------------------------------------------------- |
 | 모델 트래픽   | Blackbear 프로세스(Node `fetch`)    | LLM 엔드포인트 | `network.model`         | L1(PEP), 관리형은 L3 방화벽 규칙 권장                                       |
 | 도구 트래픽   | 셸·git·npm·MCP 등 **자식 프로세스** | 임의           | `network.tools`         | L2 어댑터 필수. 어댑터 없으면 셸 도구 비활성                                |
-| 텔레메트리    | Blackbear 프로세스                  | OTel 수집기    | `network.telemetry`     | L1                                                                          |
+| 텔레메트리    | Blackbear 프로세스                  | OTel 수집기    | `telemetry.otlp`        | L1 (없으면 전송 0건, 테스트로 확인)                                         |
 | 모델 프로세스 | vLLM 서버(별도 호스트/프로세스)     | 임의           | 범위 밖(서버 운영 정책) | Blackbear가 로컬 모델 서버를 띄우는 기능을 만들면 L2 어댑터로 이그레스 거부 |
 
 자식 프로세스는 부모의 앱 수준 검사를 상속하지 않습니다. 따라서 **도구 트래픽에 대해 L1 통제는 무의미**하며, 셸 도구는 L2 어댑터가 동작·검증된 플랫폼에서만 활성화합니다.
@@ -244,4 +244,5 @@ interface EnforcementAdapter {
 - 정책 엔진: 우선순위·결정성·실패 시 거부 단위 테스트(현재 있음).
 - PEP: 가짜 서버로 "허용 목록 밖 요청 0건" 검증(현재 있음).
 - 어댑터: 플랫폼별 통합 테스트 - 샌드박스 안에서 허용 목록 밖으로 `curl`/소켓 연결 시도 → 실패해야 함. CI 러너(Windows, Ubuntu, WSL)별 실행.
-- 누출 테스트: 정해진 표식 문자열을 프롬프트·파일·비밀값에 넣고 로그·텔레메트리 출력 전체에서 표식이 없음을 확인(현재 일부 있음).
+- 누출 테스트: 정해진 표식 문자열을 질문·파일 이름·파일 내용·도구 인자·지어낸 도구 이름·답변·오류 메시지에 넣고, 로그·OTLP 본문·지표 전체에 표식이 없음을 확인(`packages/core/test/telemetry.test.ts`, ADR 0011). 표식은 식별자 모양이라 속성 허용 목록에 가장 불리한 경우입니다.
+- 수집기: 관리자 정책에 수집기가 없거나 TLS·차단 규칙에 걸리거나 사용자가 끄면 전송 0건(`packages/cli/test/telemetry.test.ts`).

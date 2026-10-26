@@ -77,6 +77,18 @@ export function webLines(policy: EffectivePolicy): string[] {
   ];
 }
 
+/** Local logs and telemetry export (ADR 0011). */
+export function observabilityLines(policy: EffectivePolicy): string[] {
+  const otlp = policy.telemetry.otlp;
+  return [
+    `  로그 보존: ${policy.logging.retentionDays}일 (관리자 상한 ${policy.logging.maxRetentionDays}일) · 파일당 최대 ${Math.round(policy.logging.maxFileBytes / 1024 / 1024)}MB`,
+    otlp
+      ? `  OTLP 수집기: ${otlp.endpoint} · ${Math.round(otlp.intervalMs / 1000)}초마다 · 시간 제한 ${otlp.timeoutMs}ms${Object.keys(otlp.headersEnv).length > 0 ? ` · 헤더 ${Object.keys(otlp.headersEnv).join(', ')}(환경 변수)` : ''}`
+      : '  OTLP 수집기: 없음 - 추적·지표는 PC 밖으로 나가지 않음 (/status 에서만 보임)',
+    '  ※ 보내는 것은 허용 목록의 속성(모델·도구 이름, 상태, 수, 시간)뿐이며 질문·코드·도구 결과는 보내지 않습니다.',
+  ];
+}
+
 /** Command execution as resolved for this PC (admin ceiling, user choices). */
 export function executionLines(policy: EffectivePolicy): string[] {
   const e = policy.execution;
@@ -208,6 +220,9 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     `  로컬 저장: ${policy.session.persistence ? '사용' : '사용 안 함'}`,
     `  보존 기간: ${policy.session.retentionDays}일 (관리자 상한 ${policy.session.maxRetentionDays}일)`,
     '',
+    '[로그·텔레메트리 - ADR 0011]',
+    ...observabilityLines(policy),
+    '',
     '[에이전트]',
     `  최대 반복 횟수: ${policy.agent.maxIterations}`,
   ];
@@ -259,6 +274,9 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     '',
     '[웹 검색]',
     ...webLines(policy),
+    '',
+    '[로그·텔레메트리]',
+    ...observabilityLines(policy),
   ];
   const notes = policy.notes.filter((n) => n.kind !== 'admin_converted');
   if (notes.length > 0) lines.push('', '[참고]', ...notes.map((n) => `  - ${n.kind}: ${n.detail}`));

@@ -21,18 +21,18 @@
 
 ## 문서
 
-| 문서                                           | 내용                                                                                     |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                             |
-| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                          |
-| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                     |
-| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                   |
-| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                         |
-| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                         |
-| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                             |
-| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검                                                                    |
-| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                        |
-| [ADR](docs/ADR/)                               | 기술 스택(0001), 보안 정책(0002), 전체 화면 TUI(0003), 프로세스 없는 Git 조회(0004) 결정 |
+| 문서                                           | 내용                                                                                                                                      |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                              |
+| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                           |
+| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                      |
+| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                    |
+| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                          |
+| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                          |
+| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                              |
+| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검                                                                                                                     |
+| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                         |
+| [ADR](docs/ADR/)                               | 결정 기록 0001~0011: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성 |
 
 ## 배포 파일로 설치 (사용자)
 
@@ -355,6 +355,8 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 - 알 수 없는 키가 있거나 형식이 틀린 정책은 **무효**로 처리되고, 그때는 기본 거부로 동작합니다(fail closed). 아직 집행하지 않는 항목은 스키마에 없습니다.
 - **예전 형식**(schemaVersion 1·2)도 같은 의미로 읽습니다. v2의 `tools.approval`·`tools.approvalModes`·`maxApprovalMode`와 역할 모드(`ask`, `code` 등)는 [ADR 0007](docs/ADR/0007-unified-modes.md) §3대로 바꿔 읽고, v2에서 적지 않은 값은 v2의 기본(쓰기·커밋·명령 승인, 수동만)을 따릅니다. v1은 읽기 전용(Plan, 쓰기·커밋·명령 `deny`)이 됩니다.
 - **정책 검사·변환**: `blackbear policy check <파일>`은 설치하지 않은 파일을 검사해 모드별 동작을 보여 주고, 예전 형식이면 `blackbear policy check <파일> --json > 새파일.json`으로 같은 의미의 v3 파일을 만듭니다.
+- `logging.maxRetentionDays`(기본 30): 사용자가 로그 파일을 둘 수 있는 최대 일수.
+- `telemetry.otlp`: 추적·지표를 보낼 사내 OpenTelemetry 수집기(OTLP/HTTP JSON). 없으면 아무것도 보내지 않습니다. 아래 "로그와 성능 지표" 참고.
 
 **개발·테스트용**: 시스템 정책 파일이 _없는_ PC에서만 환경 변수 `BLACKBEAR_ADMIN_POLICY=<경로>`로
 정책 파일을 지정할 수 있습니다. 시스템 정책이 있으면 이 변수는 무시되고 보안 감사 로그에 기록됩니다.
@@ -376,6 +378,7 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
   },
   "agent": { "mode": "manual" },
   "session": { "enabled": true, "retentionDays": 30 },
+  "logging": { "level": "info", "retentionDays": 30, "maxFileMB": 20 },
   "ui": { "mouse": true, "printTranscriptOnExit": true, "markdown": true, "terminalTitle": true }
 }
 ```
@@ -456,14 +459,41 @@ blackbear ask "질문"     # 비대화형
 
 종료 코드: `0` 성공, `1` 실행 오류, `2` 사용법 오류, `3` 설정·정책 거부, `130` 사용자 취소.
 
-## 로그
+## 로그와 성능 지표 ([ADR 0011](docs/ADR/0011-observability.md))
 
 `~/.blackbear/logs/blackbear-YYYY-MM-DD.log` (JSON Lines, `logging.dir`과 `BLACKBEAR_HOME`으로 변경 가능).
+
+- 하루에 한 파일이고, `logging.maxFileMB`(기본 20MB)를 넘으면 `blackbear-YYYY-MM-DD.1.log`, `.2.log` …로 이어 씁니다.
+- 시작할 때 `logging.retentionDays`(기본 30일, 관리자 `logging.maxRetentionDays`가 상한)보다 오래된 로그 파일을 지웁니다. 이 이름 모양의 파일만 지웁니다.
 
 - 모든 레코드는 기록 전에 마스킹됩니다: 비밀값 필드는 `[REDACTED]`, 프롬프트·응답·소스·도구 인자는 길이만 남깁니다.
 - 레코드마다 오류 코드(`BB_...`)와 작업 ID(`turn_...`)가 있어 화면의 오류와 연결할 수 있습니다.
 - `category: "security"` 레코드는 타입이 정해진 보안 감사 이벤트(`security.endpoint.denied`, `security.tool.denied`, `security.model.denied` 등)이며 로그 수준과 무관하게 기록됩니다(`silent` 제외).
-- 로그 수준: `logging.level` 또는 `--log-level` (`debug|info|warn|error|silent`). 로그 보존 기간 설정은 Phase 6 예정입니다.
+- 로그 수준: `logging.level` 또는 `--log-level` (`debug|info|warn|error|silent`).
+
+성능 지표는 세션마다 메모리에 모아 `/status`의 **성능** 행에 보여 줍니다. 턴 수와 평균 시간, 첫 토큰까지 시간, 생성 속도(토큰/초), 입력·출력 토큰, 도구 횟수와 평균 시간, 거부 횟수입니다. 기본으로는 PC 밖으로 아무것도 보내지 않습니다.
+
+관리자가 수집기를 지정하면 추적(span)과 지표를 OTLP/HTTP JSON으로 보냅니다.
+
+```jsonc
+{
+  "logging": { "maxRetentionDays": 90 },
+  "telemetry": {
+    "otlp": {
+      "endpoint": "https://otel.corp.local:4318", // /v1/traces, /v1/metrics 로 보냄
+      "headersEnv": { "authorization": "OTEL_TOKEN" }, // 헤더 값은 환경 변수에서
+      "intervalMs": 60000,
+      "timeoutMs": 5000,
+    },
+  },
+}
+```
+
+- 보내는 것은 정해진 속성만입니다: 모델·모드·프로바이더·도구 이름, 상태·사유·오류 코드, 반복·토큰 수, 시간. 식별자 모양이 아닌 값(공백·한글·경로가 든 값)은 버립니다. 질문·답변·코드·파일 내용·도구 결과·경로는 보내지 않습니다. 모델이 지어낸 도구 이름은 `unknown`으로 보냅니다.
+- span: `bb.turn`(턴) 아래 `bb.tool`(도구 호출). 지표: `bb.turns`, `bb.turn.duration`, `bb.llm.ttft`, `bb.llm.duration`, `bb.llm.tokens`, `bb.llm.output_rate`, `bb.tool.duration`, `bb.policy.denials`.
+- 수집기 주소도 `network.model.requireTls`·`deny` 규칙을 따르며, 어기면 보내지 않고 정책 참고에 남깁니다. 사용자는 `"telemetry": { "export": false }`로 끌 수만 있습니다.
+- 실패한 전송은 재시도하지 않고 버리며, 종료할 때 남은 것을 최대 3초 기다려 보냅니다.
+- `blackbear doctor`가 세션 DB(무결성·개수), 로그(파일 수·보존), 수집기 연결(빈 전송으로 확인), 웹 검색 서버(`/config`만, 검색어 없음)를 점검합니다.
 
 ## 보안 모델의 한계
 

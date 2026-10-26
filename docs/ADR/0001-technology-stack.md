@@ -9,19 +9,19 @@ Windows 11·Linux·WSL에서 동작하는 인라인 터미널 코딩 에이전�
 
 ## 결정
 
-| 영역        | 선택                                                       | 라이선스     | 이유                                                                |
-| ----------- | ---------------------------------------------------------- | ------------ | ------------------------------------------------------------------- |
-| 언어        | TypeScript(strict, `noUncheckedIndexedAccess`)             | Apache-2.0   | 타입 안전, 생태계                                                   |
-| 런타임      | Node.js LTS(최소 22.13, 개발 권장 24 - `.nvmrc`)           | MIT 등       | 크로스 플랫폼, 내장 `fetch`·`AbortSignal`·`node:sqlite`             |
-| 모노레포    | npm workspaces + TS project references                     | -            | 추가 도구 없음                                                      |
-| TUI         | Ink 6 + React 19                                           | MIT          | 인라인 렌더링, `<Static>` 스크롤백, 검증된 사용 사례(여러 코딩 CLI) |
-| 입력 편집기 | 자체 구현(Phase 2)                                         | -            | `ink-text-input`은 한 줄·IME 처리 한계                              |
-| 검증        | zod 3                                                      | MIT          | 정책·설정 런타임 검증, 엄격 모드(알 수 없는 키 거부)                |
-| 테스트      | Vitest                                                     | MIT          | ESM·TS 기본 지원, 빠름                                              |
-| 린트·포맷   | ESLint + typescript-eslint, Prettier                       | MIT          | 표준                                                                |
-| 세션 저장   | SQLite: `node:sqlite` 우선, `better-sqlite3` 대안          | (내장) / MIT | 네이티브 빌드 없는 배포                                             |
-| 관측        | OpenTelemetry JS(`@opentelemetry/api`, SDK, OTLP 익스포터) | Apache-2.0   | 벤더 중립, 사내 수집기 연동                                         |
-| HTTP        | Node 내장 `fetch`(undici)                                  | MIT          | 추가 의존성 없음, `redirect: 'manual'` 지원                         |
+| 영역        | 선택                                                       | 라이선스     | 이유                                                                                               |
+| ----------- | ---------------------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------- |
+| 언어        | TypeScript(strict, `noUncheckedIndexedAccess`)             | Apache-2.0   | 타입 안전, 생태계                                                                                  |
+| 런타임      | Node.js LTS(최소 22.13, 개발 권장 24 - `.nvmrc`)           | MIT 등       | 크로스 플랫폼, 내장 `fetch`·`AbortSignal`·`node:sqlite`                                            |
+| 모노레포    | npm workspaces + TS project references                     | -            | 추가 도구 없음                                                                                     |
+| TUI         | Ink 6 + React 19                                           | MIT          | 인라인 렌더링, `<Static>` 스크롤백, 검증된 사용 사례(여러 코딩 CLI)                                |
+| 입력 편집기 | 자체 구현(Phase 2)                                         | -            | `ink-text-input`은 한 줄·IME 처리 한계                                                             |
+| 검증        | zod 3                                                      | MIT          | 정책·설정 런타임 검증, 엄격 모드(알 수 없는 키 거부)                                               |
+| 테스트      | Vitest                                                     | MIT          | ESM·TS 기본 지원, 빠름                                                                             |
+| 린트·포맷   | ESLint + typescript-eslint, Prettier                       | MIT          | 표준                                                                                               |
+| 세션 저장   | SQLite: `node:sqlite` 우선, `better-sqlite3` 대안          | (내장) / MIT | 네이티브 빌드 없는 배포                                                                            |
+| 관측        | OpenTelemetry JS(`@opentelemetry/api`, SDK, OTLP 익스포터) | Apache-2.0   | 벤더 중립, 사내 수집기 연동. **변경**: OTLP/HTTP JSON 자체 구현([ADR 0011](0011-observability.md)) |
+| HTTP        | Node 내장 `fetch`(undici)                                  | MIT          | 추가 의존성 없음, `redirect: 'manual'` 지원                                                        |
 
 새 의존성은 이유·대안·라이선스를 기록한 뒤에만 추가합니다([LICENSING_STRATEGY](../LICENSING_STRATEGY.md)).
 

@@ -264,6 +264,22 @@ export class SessionStore {
     return Number(this.db.prepare('DELETE FROM sessions WHERE updated_at < ?').run(cutoff).changes);
   }
 
+  /** For `doctor`: SQLite's quick integrity check and the row counts. */
+  check(): { ok: boolean; sessions: number; messages: number } {
+    const result = this.db.prepare('PRAGMA quick_check').get() as unknown as {
+      quick_check?: string;
+    };
+    const count = (table: 'sessions' | 'messages'): number =>
+      Number(
+        (this.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as unknown as { n: number }).n,
+      );
+    return {
+      ok: result.quick_check === 'ok',
+      sessions: count('sessions'),
+      messages: count('messages'),
+    };
+  }
+
   close(): void {
     if (this.db.isOpen) this.db.close();
   }

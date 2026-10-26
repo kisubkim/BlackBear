@@ -140,6 +140,8 @@
 
 완료 기준: 표식 문자열 누출 테스트(로그·span·metric 전체), 수집기 미허용 시 전송 0건.
 
+구현(2026-10-26, [ADR 0011](ADR/0011-observability.md)): OpenTelemetry SDK 대신 OTLP/HTTP JSON 자체 구현, 속성 허용 목록, 지표 8종·span 2종, `/status` 성능 행, 로그 일별·크기 회전과 보존 삭제, `doctor`(세션 DB·로그·수집기·검색 서버). 완료 기준 두 가지는 `packages/core/test/telemetry.test.ts`, `packages/cli/test/telemetry.test.ts`로 확인.
+
 ## Phase 7 - 기업 정책
 
 - 정책 파일 위치 ACL 검사(Windows/Linux), 비관리형 표시

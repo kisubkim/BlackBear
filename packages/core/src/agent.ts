@@ -689,7 +689,7 @@ export class Agent {
     if (!tool) {
       recordAudit(
         this.logger,
-        { type: 'tool.denied', tool: call.name, callId: call.id, reason: 'unknown_tool' },
+        { type: 'tool.denied', tool: 'unknown', callId: call.id, reason: 'unknown_tool' },
         opId,
       );
       return deny('unknown_tool', `오류 [${ErrorCode.ToolNotFound}]: 존재하지 않는 도구입니다.`);

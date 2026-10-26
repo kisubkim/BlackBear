@@ -17,12 +17,19 @@ export const DEFAULT_MAX_ITERATIONS = 8;
 /** Hard ceiling on local session retention. */
 export const HARD_MAX_RETENTION_DAYS = 3650;
 export const DEFAULT_RETENTION_DAYS = 30;
+/** Local log files are kept this long unless the admin or user says otherwise (ADR 0011). */
+export const DEFAULT_LOG_RETENTION_DAYS = 30;
+export const DEFAULT_LOG_FILE_MB = 20;
 
 export const iterations = z.number().int().min(1).max(HARD_MAX_ITERATIONS);
 
 export const filePatterns = z.array(z.string().min(1).max(256)).default([]);
 
 const port = z.number().int().min(1).max(65535);
+
+const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
+/** HTTP header names (letters, digits and dashes). */
+const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/;
 
 export const endpointRule = z
   .object({
@@ -97,6 +104,45 @@ export const sessionSchema = z
       .min(1)
       .max(HARD_MAX_RETENTION_DAYS)
       .default(DEFAULT_RETENTION_DAYS),
+  })
+  .strict();
+
+/** Local log files (ADR 0011): the longest a user may keep them. */
+export const loggingAdminSchema = z
+  .object({
+    maxRetentionDays: z
+      .number()
+      .int()
+      .min(1)
+      .max(HARD_MAX_RETENTION_DAYS)
+      .default(DEFAULT_LOG_RETENTION_DAYS),
+  })
+  .strict();
+
+/**
+ * Traces and metrics sent to an OpenTelemetry collector (ADR 0011). Without
+ * `otlp` nothing leaves the PC. Only allow-listed attributes are sent: ids,
+ * counts, times and names, never prompts, code or tool output.
+ */
+export const telemetrySchema = z
+  .object({
+    otlp: z
+      .object({
+        /** Collector base URL (OTLP/HTTP JSON), e.g. "https://otel.corp.local:4318". */
+        endpoint: z.string().min(1).max(500),
+        /** Request headers taken from environment variables (e.g. an access token). */
+        headersEnv: z
+          .record(
+            z.string().regex(HEADER_NAME),
+            z.string().regex(ENV_NAME, '환경 변수 이름 형식이어야 합니다'),
+          )
+          .default({}),
+        timeoutMs: z.number().int().min(500).max(30_000).default(5_000),
+        /** How often collected metrics and finished spans are sent. */
+        intervalMs: z.number().int().min(5_000).max(3_600_000).default(60_000),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 
@@ -190,6 +236,8 @@ export const AdminPolicySchema = z
     execution: executionSchema.default({}),
     web: webSchema.default({}),
     session: sessionSchema.default({}),
+    logging: loggingAdminSchema.default({}),
+    telemetry: telemetrySchema.default({}),
     agent: z
       .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
       .strict()
@@ -203,8 +251,6 @@ export type ModelProfileInput = z.input<typeof modelProfile>;
 
 /** Current admin policy schema version. */
 export const ADMIN_SCHEMA_VERSION = 3;
-
-const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 
 /**
  * Older user files kept the role (`mode`) and `approvalMode` apart; they
@@ -320,7 +366,21 @@ export const UserConfigSchema = z
       .object({
         level: z.enum(LOG_LEVELS).default('info'),
         dir: z.string().min(1).optional(),
+        /** Older log files are deleted at start (capped by the admin `logging.maxRetentionDays`). */
+        retentionDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(HARD_MAX_RETENTION_DAYS)
+          .default(DEFAULT_LOG_RETENTION_DAYS),
+        /** A day goes on in a new file once its file reaches this size. */
+        maxFileMB: z.number().int().min(1).max(1_000).default(DEFAULT_LOG_FILE_MB),
       })
+      .strict()
+      .default({}),
+    /** Sending to the collector the admin configured; a user may only turn it off. */
+    telemetry: z
+      .object({ export: z.boolean().default(true) })
       .strict()
       .default({}),
     restrictions: z

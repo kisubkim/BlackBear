@@ -4,7 +4,8 @@
 import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
-import { Agent, Conversation, EventDispatcher } from '@blackbear/core';
+import { Agent, Conversation, EventDispatcher, recordAgentTelemetry } from '@blackbear/core';
+import { Telemetry } from '@blackbear/telemetry';
 import { SensitivePathMatcher, userHomeDir } from '@blackbear/policy';
 import type { ApprovalPort } from '@blackbear/policy';
 import { SessionStore } from '@blackbear/session';
@@ -161,6 +162,8 @@ export interface SessionOptions {
   ephemeral?: boolean;
   /** Where approval questions go; omitted = refused (non-interactive runs). */
   approvals?: ApprovalPort;
+  /** Spans and metrics of the turns (ADR 0011); omitted = local numbers only. */
+  telemetry?: Telemetry;
 }
 
 export interface Session {
@@ -171,6 +174,8 @@ export interface Session {
   recorder: SessionRecorder | null;
   /** Set when an earlier session was restored. */
   resumed?: LoadedSession;
+  /** Numbers of this session (always kept locally; sent only to an admin-named collector). */
+  telemetry: Telemetry;
   close(): void;
 }
 
@@ -220,6 +225,16 @@ export async function createSession(
   });
 
   await agent.refreshProject();
+  const telemetry = options.telemetry ?? Telemetry.local();
+  const tools = new Set(builtinTools().map((t) => t.spec.name));
+  recordAgentTelemetry(events, telemetry, {
+    current: () => ({
+      model: agent.model,
+      mode: agent.mode,
+      provider: agent.llm.id,
+    }),
+    knownTool: (name) => tools.has(name),
+  });
 
   const wantsResume = options.resume !== undefined || options.continueLatest === true;
   const store = options.ephemeral ? null : await openSessionStore(runtime);
@@ -230,7 +245,7 @@ export async function createSession(
         '세션 저장이 꺼져 있어 이전 세션을 불러올 수 없습니다(관리자 정책 또는 설정).',
       );
     }
-    return { agent, events, model, recorder: null, close: () => undefined };
+    return { agent, events, model, recorder: null, telemetry, close: () => undefined };
   }
 
   const recorder = new SessionRecorder(store, agent, runtime);
@@ -259,6 +274,7 @@ export async function createSession(
     events,
     model,
     recorder,
+    telemetry,
     ...(resumed ? { resumed } : {}),
     close: () => store.close(),
   };

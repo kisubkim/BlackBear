@@ -3,7 +3,14 @@
 
 import { join, resolve } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
-import { FileSink, Logger } from '@blackbear/telemetry';
+import {
+  Logger,
+  OtlpHttpExporter,
+  RotatingFileSink,
+  Telemetry,
+  pruneLogFiles,
+} from '@blackbear/telemetry';
+import { cliVersion } from './io.js';
 import {
   ENDPOINT_REASON_TEXT,
   defaultUserConfigPath,
@@ -18,6 +25,7 @@ import {
 import type {
   AdminPolicyLoad,
   EffectivePolicy,
+  OtlpPolicy,
   UserConfig,
   UserConfigLoad,
 } from '@blackbear/policy';
@@ -33,6 +41,8 @@ export interface Runtime {
   config: UserConfig;
   policy: EffectivePolicy;
   logger: Logger;
+  /** Folder of the log files, and the file written now. */
+  logDir: string;
   logFile: string;
   io: Io;
 }
@@ -59,13 +69,8 @@ function applyOverrides(config: UserConfig, options: GlobalOptions): UserConfig 
   return { ...config, provider, logging, agent };
 }
 
-function logFilePath(config: UserConfig, io: Io): string {
-  const dir = config.logging.dir ? resolve(config.logging.dir) : join(userHomeDir(io.env), 'logs');
-  const now = new Date();
-  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-    .map((n) => String(n).padStart(2, '0'))
-    .join('-');
-  return join(dir, `blackbear-${day}.log`);
+function logDirPath(config: UserConfig, io: Io): string {
+  return config.logging.dir ? resolve(config.logging.dir) : join(userHomeDir(io.env), 'logs');
 }
 
 /**
@@ -83,8 +88,17 @@ export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = 
   );
   const config = applyOverrides(user.config, options);
   const policy = resolvePolicy({ admin, user: { source: user.source, config } });
-  const logFile = logFilePath(config, io);
-  const logger = new Logger({ level: config.logging.level, sink: new FileSink(logFile) });
+  const logDir = logDirPath(config, io);
+  // One file per day, a new part when it is full; files past the retention are deleted (ADR 0011).
+  const sink = new RotatingFileSink({ dir: logDir, maxBytes: policy.logging.maxFileBytes });
+  const logFile = sink.path;
+  const logger = new Logger({ level: config.logging.level, sink });
+  const pruned = pruneLogFiles(logDir, policy.logging.retentionDays);
+  if (pruned.deleted > 0 || pruned.failed > 0) {
+    logger.info('logs.pruned', {
+      data: { ...pruned, retentionDays: policy.logging.retentionDays },
+    });
+  }
 
   if (admin.overrideIgnored) {
     recordAudit(logger, { type: 'policy.override_ignored', reason: 'system_policy_present' });
@@ -105,7 +119,7 @@ export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = 
     allowedToolCount: policy.tools.allowed.length,
     noteCount: policy.notes.length,
   });
-  return { admin, user, config, policy, logger, logFile, io };
+  return { admin, user, config, policy, logger, logDir, logFile, io };
 }
 
 export interface ProviderSetup {
@@ -205,4 +219,53 @@ export function createProvider(
     ...(deps.fetch ? { fetch: deps.fetch } : {}),
   });
   return { provider, model: p.model, apiKeyMissing };
+}
+
+/** Collector request headers from environment variables, and the variables that are empty. */
+export function otlpHeaders(
+  otlp: OtlpPolicy,
+  env: Readonly<Record<string, string | undefined>>,
+): { headers: Record<string, string>; missing: string[] } {
+  const headers: Record<string, string> = {};
+  const missing: string[] = [];
+  for (const [header, envName] of Object.entries(otlp.headersEnv)) {
+    const value = env[envName];
+    if (value) headers[header] = value;
+    else missing.push(envName);
+  }
+  return { headers, missing };
+}
+
+/**
+ * Traces and metrics (ADR 0011). Without a collector in the admin policy the
+ * numbers stay in memory for /status and nothing is sent anywhere.
+ */
+export function createTelemetry(runtime: Runtime, deps: RuntimeDeps = {}): Telemetry {
+  const otlp = runtime.policy.telemetry.otlp;
+  if (!otlp) return Telemetry.local();
+  const { logger, io } = runtime;
+  const { headers, missing } = otlpHeaders(otlp, io.env);
+  for (const envName of missing) recordAudit(logger, { type: 'secret.missing', envName });
+  const url = new URL(otlp.endpoint);
+  recordAudit(logger, {
+    type: 'telemetry.export_enabled',
+    scheme: url.protocol.replace(':', ''),
+    host: url.hostname,
+    port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)),
+  });
+  return new Telemetry({
+    exporter: new OtlpHttpExporter({
+      tracesUrl: otlp.tracesUrl,
+      metricsUrl: otlp.metricsUrl,
+      headers,
+      serviceVersion: cliVersion(),
+      ...(deps.fetch ? { fetch: deps.fetch } : {}),
+    }),
+    intervalMs: otlp.intervalMs,
+    onExport: (result, sent) => {
+      logger.log(result.ok ? 'debug' : 'warn', 'telemetry.exported', {
+        data: { ok: result.ok, status: result.status, error: result.error, ...sent },
+      });
+    },
+  });
 }

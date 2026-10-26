@@ -5,7 +5,7 @@ import { formatError } from '@blackbear/shared';
 import { APPROVAL_DENY_TEXT, TOOL_REASON_TEXT } from '@blackbear/policy';
 import type { ToolDeniedReason } from '@blackbear/core';
 import { ExitCode, exitCodeFor } from '../io.js';
-import { createProvider } from '../runtime.js';
+import { createProvider, createTelemetry } from '../runtime.js';
 import type { Runtime, RuntimeDeps } from '../runtime.js';
 import { createSession } from '../session.js';
 import type { SessionOptions } from '../session.js';
@@ -40,7 +40,11 @@ export async function ask(
   sessionOptions: SessionOptions = {},
 ): Promise<number> {
   const { io } = runtime;
-  const session = await createSession(runtime, createProvider(runtime, deps), sessionOptions);
+  const telemetry = createTelemetry(runtime, deps);
+  const session = await createSession(runtime, createProvider(runtime, deps), {
+    ...sessionOptions,
+    telemetry,
+  });
   if (session.recorder) {
     session.recorder.onError = (e) =>
       io.stderr.write(`[세션] 저장 실패: [${e.code}] ${e.message}\n`);
@@ -74,6 +78,7 @@ export async function ask(
   );
 
   const result = await session.agent.runTurn(prompt, signal).finally(() => session.close());
+  await telemetry.shutdown();
   const savedId = session.recorder?.currentId;
   if (savedId) io.stderr.write(`[세션] ${savedId} (이어가기: blackbear --resume ${savedId})\n`);
   if (result.status === 'completed') return ExitCode.Ok;

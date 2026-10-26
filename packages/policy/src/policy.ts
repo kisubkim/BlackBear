@@ -9,12 +9,15 @@ import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
 import { EXECUTION_DISABLED, resolveExecution } from './execution.js';
 import { WEB_DISABLED, resolveWeb } from './web.js';
 import type { WebPolicy } from './web.js';
+import { TELEMETRY_OFF, resolveLogging, resolveTelemetry } from './observability.js';
+import type { LoggingPolicy, TelemetryPolicy } from './observability.js';
 import type { ExecutionPolicy } from './execution.js';
 import { AGENT_MODES } from './modes.js';
 import type { AgentMode } from './modes.js';
 import {
   ADMIN_SCHEMA_VERSION,
   DEFAULT_MAX_ITERATIONS,
+  DEFAULT_LOG_RETENTION_DAYS,
   DEFAULT_RETENTION_DAYS,
   HARD_MAX_ITERATIONS,
 } from './schema.js';
@@ -98,6 +101,10 @@ export interface EffectivePolicy {
   modes: readonly AgentMode[];
   agent: { maxIterations: number };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
+  /** Local log files (ADR 0011). */
+  logging: LoggingPolicy;
+  /** Where traces and metrics go; nowhere unless the admin names a collector (ADR 0011). */
+  telemetry: TelemetryPolicy;
   notes: readonly PolicyNote[];
 }
 
@@ -218,6 +225,8 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       modes: ['plan'],
       agent: { maxIterations: Math.min(user.config.agent.maxIterations, DEFAULT_MAX_ITERATIONS) },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
+      logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
+      telemetry: TELEMETRY_OFF,
       notes,
     };
   }
@@ -340,6 +349,13 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       user.config,
       policy.session.persistence,
       policy.session.maxRetentionDays,
+    ),
+    logging: resolveLogging(user.config.logging, policy.logging.maxRetentionDays, notes),
+    telemetry: resolveTelemetry(
+      policy.telemetry,
+      { requireTls: policy.network.model.requireTls, deniedHosts },
+      user.config.telemetry.export,
+      notes,
     ),
     notes,
   };

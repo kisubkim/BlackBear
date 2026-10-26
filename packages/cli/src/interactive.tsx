@@ -9,7 +9,8 @@ import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { ExitCode, cliVersion } from './io.js';
 import type { Io } from './io.js';
-import { createProvider } from './runtime.js';
+import { createProvider, createTelemetry } from './runtime.js';
+import { performanceText, telemetryText } from './telemetry-text.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
 import type { Session, SessionOptions } from './session.js';
@@ -112,7 +113,9 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
         ? `${session.recorder.currentId ?? '새 대화'} · 보존 ${policy.session.retentionDays}일`
         : '저장 안 함',
     },
-    { label: '로그', value: runtime.logFile },
+    { label: '성능', value: performanceText(session.telemetry.summary()) },
+    { label: '텔레메트리', value: telemetryText(policy) },
+    { label: '로그', value: `${runtime.logFile}\n보존 ${policy.logging.retentionDays}일` },
   ];
 }
 
@@ -180,7 +183,12 @@ export async function runInteractive(
   // Provider/policy failures surface here, before the TUI takes over the terminal.
   const setup = createProvider(runtime, deps);
   const approvals = new PromptApprovals();
-  const session = await createSession(runtime, setup, { ...sessionOptions, approvals });
+  const telemetry = createTelemetry(runtime, deps);
+  const session = await createSession(runtime, setup, {
+    ...sessionOptions,
+    approvals,
+    telemetry,
+  });
   const connections = new ConnectionManager(runtime, session.agent, deps.fetch);
   const active: ActiveTurn = { controller: null };
   const { ui } = runtime.config;
@@ -284,7 +292,9 @@ export async function runInteractive(
     title?.reset();
     process.stdout.write(ALT_SCREEN_OFF);
     session.close();
-    logger.info('tui.exit');
+    logger.info('tui.exit', { data: { ...telemetry.summary() } });
+    // Whatever is left goes to the collector (if any), waiting a few seconds at most.
+    await telemetry.shutdown();
   }
   if (ui.printTranscriptOnExit) {
     printTranscript(

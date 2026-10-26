@@ -6,6 +6,16 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-26 · Phase 6 관측성 (ADR 0011)
+
+- 사람의 요청: 병합 후 Phase 6 진행.
+- 결정(AI 제안): OpenTelemetry SDK 대신 OTLP/HTTP JSON 자체 구현(배포 패키지·검토 부담, 전송 내용 통제), 수집기는 관리자 `telemetry.otlp`로만(사용자는 끄기만), 속성은 키·형식 허용 목록, 로그는 일별·크기 회전과 시작 시 보존 삭제.
+- 구현: `telemetry`에 `Telemetry`·`OtlpHttpExporter`·`RotatingFileSink`·`pruneLogFiles`, core에 `recordAgentTelemetry`, `/status` 성능·텔레메트리 행, `policy show` 항목, `doctor`(세션 DB 무결성·로그·수집기 빈 전송·SearXNG `/config`).
+- 표식 누출 테스트가 찾은 문제: 모델이 지어낸 도구 이름이 감사 로그 `tool.denied`에 그대로 남음 → `unknown`으로 기록. 서버가 준 도구 호출 ID도 식별자 모양 64자 이하만 받음.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-10-26 · /resume 작은 목록과 Ctrl+R 전체 세션 목록
 
 - 사람의 요청: `/resume`은 작업 폴더 기준으로 2개 정도만 작게, 단축키를 누르면 이어갈 수 있는 모든 목록을 출력 창 전체로.

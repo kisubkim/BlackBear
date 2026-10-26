@@ -28,7 +28,7 @@
 | 9   | 보안 정책 엔진              | `policy`                 | `resolvePolicy`, `evaluate*`, `modelProfileFor`    | 구현(스키마 v2, 모델 프로필, 모드)         |
 | 10  | 네트워크 정책·집행 어댑터   | `sandbox`                | `EnforcementAdapter`                               | 없음(앱 수준 검사만, Phase 5)              |
 | 11  | 세션 영속화                 | `session`                | `SessionStore`                                     | 구현(node:sqlite)                          |
-| 12  | 로그·지표·분산 추적         | `telemetry`              | `Logger` (향후 `Telemetry`)                        | 로그 구현, OTel은 Phase 6                  |
+| 12  | 로그·지표·분산 추적         | `telemetry`              | `Logger`, `Telemetry`, `OtlpHttpExporter`          | 구현(ADR 0011)                             |
 | 13  | 기업 정책 연동              | `policy` (`sources/`)    | `PolicySource`(파일/서명 파일/원격)                | 파일 로더만(Phase 7)                       |
 | 14  | 진단·문제 해결              | `cli`                    | `doctor`                                           | 구현                                       |
 
@@ -148,11 +148,11 @@ CREATE TABLE messages (session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE
 
 ## 7. 관측성
 
-- 로그: JSON Lines, 로컬 파일, 수준·보존 기간 설정. 모든 레코드는 기록 직전에 마스킹(비밀 키 이름 → `[REDACTED]`, 내용 필드 → 길이만).
+- 로그: JSON Lines, 로컬 파일. 하루 한 파일, 크기 한도에서 다음 부분으로 회전, 시작할 때 보존 기간 지난 파일 삭제(`RotatingFileSink`, `pruneLogFiles`). 모든 레코드는 기록 직전에 마스킹(비밀 키 이름 → `[REDACTED]`, 내용 필드 → 길이만).
 - 감사: `SecurityAuditEvent` 판별 유니언. 로그 수준과 무관하게 기록.
-- OpenTelemetry(Phase 6): `@opentelemetry/api`로 계측, SDK·익스포터는 `telemetry` 패키지에만 둡니다. 기본 익스포터는 **없음**(또는 로컬 파일). OTLP 익스포트는 관리자 정책으로만 켜며, 수집기 엔드포인트도 네트워크 허용 목록 검사를 받습니다.
-- **속성 허용 목록 방식**: span/metric 속성은 사전에 정의한 키만 허용(예: `bb.model`, `bb.tool.name`, `bb.status`, `http.status_code`, 토큰 수, 소요 시간). 임의 문자열 속성은 버립니다.
-- 지표 예: `bb.turn.duration`, `bb.llm.ttft`(첫 토큰까지), `bb.llm.tokens`, `bb.tool.duration`, `bb.policy.denials`.
+- 추적·지표([ADR 0011](ADR/0011-observability.md)): core의 `recordAgentTelemetry`가 에이전트 이벤트를 구독해 `Telemetry`(telemetry 패키지)에 span·지표를 기록합니다. 지표는 항상 메모리에 모아 `/status`에 보이고, 관리자 `telemetry.otlp`가 있을 때만 `OtlpHttpExporter`(OTLP/HTTP JSON, 자체 구현)가 보냅니다. OpenTelemetry SDK는 쓰지 않습니다(ADR 0011 §2).
+- **속성 허용 목록 방식**: span/metric 속성은 `ATTRIBUTE_TYPES`의 키만, 문자열은 식별자 모양만 허용합니다. 그 밖의 값은 버립니다.
+- 지표: `bb.turns`, `bb.turn.duration`, `bb.llm.ttft`(첫 토큰까지), `bb.llm.duration`, `bb.llm.tokens`, `bb.llm.output_rate`, `bb.tool.duration`, `bb.policy.denials`.
 
 ## 8. 터미널 UI
 
@@ -229,7 +229,7 @@ Phase 1.5와 Phase 2에서 대부분을 맞췄고, 남은 차이는 다음과 �
 | 승인 엔진                 | **allow/deny/ask + `ApprovalPort` + 모드별 자동 진행 + diff 미리보기**(Phase 3·4), 세션 승인은 도구 또는 파일 | 명령 미리보기, 커밋 승인(4b)                            | Phase 4b·5            |
 | 읽기 도구                 | **민감 파일 거부 + 결과 비밀값 가리기**(Phase 3)                                                              | -                                                       | 완료                  |
 | 네트워크 집행             | 앱 수준 검사만                                                                                                | OS 어댑터 + 수준 표시                                   | Phase 5               |
-| 관측                      | 자체 Logger(JSON Lines), 로그 보존 기간 없음                                                                  | OTel 브리지, 로그 보존 기간·회전                        | Phase 6               |
+| 관측                      | **로그 회전·보존, 추적·지표, OTLP 내보내기(관리자 정책), doctor 확장**(ADR 0011)                              | -                                                       | 완료                  |
 | 관리자 정책 위치 보호     | 파일 존재만 확인                                                                                              | 설치 프로그램이 ACL 설정, 신뢰 조건 검사(§SECURITY 3.4) | Phase 7               |
 | 단축 실행 파일            | 미등록(문서만)                                                                                                | `bb` 충돌 검사 설치                                     | Phase 8               |
 | 저작권 헤더·라이선스 검사 | **적용됨**(Phase 1.5)                                                                                         | -                                                       | 완료                  |

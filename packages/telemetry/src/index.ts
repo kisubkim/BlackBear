@@ -2,3 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 export * from './logger.js';
+export * from './attributes.js';
+export * from './telemetry.js';
+export * from './otlp.js';
+export * from './log-files.js';

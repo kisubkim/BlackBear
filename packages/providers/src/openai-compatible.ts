@@ -172,6 +172,8 @@ function statusError(status: number): BlackbearError {
   });
 }
 
+const CALL_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
 /** Re-assembles streamed tool-call fragments, keyed by their `index`. */
 class ToolCallAccumulator {
   private readonly calls = new Map<number, { id: string; name: string; arguments: string }>();
@@ -182,7 +184,9 @@ class ToolCallAccumulator {
       if (!fragment) continue;
       const index = typeof fragment['index'] === 'number' ? fragment['index'] : this.calls.size;
       const entry = this.calls.get(index) ?? { id: '', name: '', arguments: '' };
-      if (typeof fragment['id'] === 'string' && fragment['id']) entry.id = fragment['id'];
+      // Ids end up in audit logs: only short identifier-shaped ones are kept (ADR 0011).
+      if (typeof fragment['id'] === 'string' && CALL_ID.test(fragment['id']))
+        entry.id = fragment['id'];
       const fn = asRecord(fragment['function']);
       if (typeof fn?.['name'] === 'string') entry.name += fn['name'];
       if (typeof fn?.['arguments'] === 'string') entry.arguments += fn['arguments'];

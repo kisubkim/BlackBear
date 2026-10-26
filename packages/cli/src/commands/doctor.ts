@@ -1,11 +1,16 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { existsSync, readdirSync } from 'node:fs';
 import { isBlackbearError, toBlackbearError } from '@blackbear/shared';
+import { SessionStore } from '@blackbear/session';
+import { OtlpHttpExporter } from '@blackbear/telemetry';
+import { sessionDbPath } from '../session.js';
+import { cliVersion } from '../io.js';
 import type { BlackbearError } from '@blackbear/shared';
 import { ExitCode } from '../io.js';
 import type { Io } from '../io.js';
-import { createProvider, loadRuntime } from '../runtime.js';
+import { createProvider, loadRuntime, otlpHeaders } from '../runtime.js';
 import type { Runtime, RuntimeDeps } from '../runtime.js';
 import type { GlobalOptions } from '../args.js';
 import { SensitivePathMatcher } from '@blackbear/policy';
@@ -78,7 +83,8 @@ export async function doctor(
 
   if (runtime) {
     await runtimeChecks(runtime, deps, add);
-    add('OK', '로그 파일', runtime.logFile);
+    await storageChecks(runtime, add);
+    await outboundChecks(runtime, deps, add);
   }
 
   const width = Math.max(...checks.map((c) => displayWidth(c.name)));
@@ -92,6 +98,115 @@ export async function doctor(
   const warned = checks.filter((c) => c.status === 'WARN').length;
   if (!options.json) io.stdout.write(`\n실패 ${failed}건, 경고 ${warned}건\n`);
   return failed > 0 ? ExitCode.Failure : ExitCode.Ok;
+}
+
+/** Session database and log files (ADR 0011). Nothing is created or deleted here. */
+async function storageChecks(
+  runtime: Runtime,
+  add: (status: Status, name: string, detail: string) => void,
+): Promise<void> {
+  const { policy } = runtime;
+  if (!policy.session.persistence) {
+    add('OK', '세션 DB', '저장 안 함 (관리자 정책 session.persistence)');
+  } else {
+    const path = sessionDbPath(runtime);
+    if (!existsSync(path)) {
+      add('OK', '세션 DB', `${path} (아직 없음, 첫 대화를 저장할 때 만듦)`);
+    } else {
+      try {
+        const store = await SessionStore.open({ path, cwd: runtime.io.cwd });
+        try {
+          const c = store.check();
+          add(
+            c.ok ? 'OK' : 'FAIL',
+            '세션 DB',
+            `${path} - 세션 ${c.sessions}개 · 메시지 ${c.messages}개 · 보존 ${policy.session.retentionDays}일${c.ok ? '' : ' · 무결성 검사 실패'}`,
+          );
+        } finally {
+          store.close();
+        }
+      } catch (err) {
+        add('FAIL', '세션 DB', describe(toBlackbearError(err)));
+      }
+    }
+  }
+  let files = 0;
+  try {
+    files = readdirSync(runtime.logDir).filter((n) => /^blackbear-.*\.log$/.test(n)).length;
+  } catch {
+    // No folder yet: nothing has been logged.
+  }
+  const mb = Math.round(policy.logging.maxFileBytes / 1024 / 1024);
+  add(
+    'OK',
+    '로그',
+    `${runtime.logFile} - 파일 ${files}개 · 보존 ${policy.logging.retentionDays}일 · 파일당 최대 ${mb}MB`,
+  );
+}
+
+/**
+ * Services Blackbear itself talks to besides the model server: the telemetry
+ * collector (an empty export, no data) and the search server (its /config
+ * page; no search terms are sent).
+ */
+async function outboundChecks(
+  runtime: Runtime,
+  deps: RuntimeDeps,
+  add: (status: Status, name: string, detail: string) => void,
+): Promise<void> {
+  const { policy } = runtime;
+  const fetchImpl = deps.fetch ?? fetch;
+  const otlp = policy.telemetry.otlp;
+  if (!otlp) {
+    add(
+      'OK',
+      '텔레메트리',
+      '보내지 않음 (관리자 정책에 telemetry.otlp 없음 또는 사용자 설정으로 끔)',
+    );
+  } else {
+    const { headers, missing } = otlpHeaders(otlp, runtime.io.env);
+    if (missing.length > 0)
+      add('WARN', '수집기 인증', `환경 변수가 비어 있습니다: ${missing.join(', ')}`);
+    const result = await new OtlpHttpExporter({
+      tracesUrl: otlp.tracesUrl,
+      metricsUrl: otlp.metricsUrl,
+      headers,
+      serviceVersion: cliVersion(),
+      fetch: fetchImpl,
+    }).probe(AbortSignal.timeout(otlp.timeoutMs));
+    add(
+      result.ok ? 'OK' : 'FAIL',
+      '텔레메트리 수집기',
+      result.ok
+        ? `${otlp.endpoint} 연결됨 (이름·수·시간만 보냄)`
+        : `${otlp.endpoint} - ${result.status ? `HTTP ${result.status}` : result.error === 'timeout' ? '시간 초과' : '연결 실패'}`,
+    );
+  }
+  const search = policy.web.search;
+  if (!search) {
+    add('OK', '웹 검색', '관리자 정책에 없음 (web.search)');
+    return;
+  }
+  try {
+    const response = await fetchImpl(`${search.url}/config`, {
+      signal: AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+      redirect: 'error',
+    });
+    const body: unknown = response.ok ? await response.json().catch(() => null) : null;
+    if (body && typeof body === 'object') add('OK', '웹 검색', `SearXNG ${search.url} 연결됨`);
+    else
+      add(
+        'WARN',
+        '웹 검색',
+        `SearXNG ${search.url} - ${response.ok ? 'JSON 응답이 아님' : `HTTP ${response.status}`}`,
+      );
+  } catch {
+    add(
+      'WARN',
+      '웹 검색',
+      `SearXNG ${search.url}에 연결할 수 없습니다 (검색만 안 되고 나머지는 동작)`,
+    );
+  }
 }
 
 async function runtimeChecks(
