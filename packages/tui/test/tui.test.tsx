@@ -87,6 +87,8 @@ function setup(
     sandbox?: SandboxPort;
     saveMode?: (mode: AgentMode) => void;
     execute?: 'allow' | 'ask';
+    /** A search server in the admin policy (ADR 0009); nothing is contacted in these tests. */
+    web?: boolean;
   } = {},
 ) {
   const events = new EventDispatcher();
@@ -108,8 +110,10 @@ function setup(
           'list_dir',
           ...(options.writes ? ['read_file', 'edit_file', 'create_file'] : []),
           ...(options.exec ? ['run_command'] : []),
+          ...(options.web ? ['web_search', 'web_fetch'] : []),
         ],
       },
+      ...(options.web ? { web: { search: { url: 'http://127.0.0.1:9' } } } : {}),
       modes: {
         approval: {
           ...(options.askRead ? { read: 'ask' } : {}),
@@ -124,6 +128,23 @@ function setup(
     }),
     ...(options.writes || options.exec ? { mode: 'manual' as const } : {}),
     ...(options.exec ? { exec: options.exec } : {}),
+    ...(options.web
+      ? {
+          web: {
+            search: {
+              provider: 'searxng' as const,
+              url: 'http://127.0.0.1:9',
+              engines: [],
+              maxResults: 5,
+            },
+            fetch: { enabled: true, deny: [], maxBytes: 1000 },
+            urls: new Set<string>(),
+            addressAllowed: () => false,
+            ports: new Set(['']),
+            timeoutMs: 100,
+          },
+        }
+      : {}),
     approvals,
     events,
     maxIterations: 4,
@@ -437,6 +458,28 @@ describe('TUI', () => {
     const request = agent.conversation.messages.at(-2)?.content ?? '';
     expect(request).toContain('사용자 메모(반영하세요): 로그인은 보류');
     expect(screen()).toContain('› /save 로그인은 보류');
+    app.unmount();
+  });
+
+  it('turns web search on and off with /search and shows a globe while on', async () => {
+    const plain = setup();
+    plain.keys.send('/search on');
+    plain.keys.send(ENTER);
+    await waitFor(() => plain.screen().includes('관리자 정책에 웹 검색 서버가 없어'));
+    plain.app.unmount();
+
+    const { app, keys, agent, screen } = setup({ web: true });
+    const status = (): string => frame(app).split('\n').at(-2) ?? '';
+    expect(status()).not.toContain('\u{1F310}');
+    keys.send('/search on');
+    keys.send(ENTER);
+    await waitFor(() => agent.webSearch === 'on');
+    await waitFor(() => /^Plan \u{1F310} · mock-echo/u.test(status()));
+    await waitFor(() => screen().includes('웹 검색: 켜짐'));
+    keys.send('/search off');
+    keys.send(ENTER);
+    await waitFor(() => agent.webSearch === 'off');
+    await waitFor(() => !status().includes('\u{1F310}'));
     app.unmount();
   });
 

@@ -14,7 +14,7 @@ import type { AgentMode, ToolCategory } from './modes.js';
 export const APPROVAL_RULES = ['allow', 'ask', 'deny'] as const;
 
 /** Categories that have an approval rule (admin `modes.approval`, user `restrictions.approval`). */
-export const APPROVAL_CATEGORIES = ['read', 'write', 'commit', 'execute'] as const;
+export const APPROVAL_CATEGORIES = ['read', 'write', 'commit', 'execute', 'network'] as const;
 export type ApprovalRule = (typeof APPROVAL_RULES)[number];
 
 /** Strictness order used to combine rules: a later layer can only move right. */
@@ -113,6 +113,7 @@ const CATEGORY_LABEL: Record<(typeof APPROVAL_CATEGORIES)[number], string> = {
   write: '파일 쓰기',
   commit: '커밋',
   execute: '명령 실행',
+  network: '웹 검색',
 };
 
 export const MODE_OUTCOME_LABEL: Record<ModeOutcome, string> = {

@@ -10,7 +10,9 @@ export type ToolDeniedReason =
   | 'unknown_tool'
   | 'approval_policy'
   | 'approval_user'
-  | 'approval_non_interactive';
+  | 'approval_non_interactive'
+  /** Web tools while search is off for the session (/search). */
+  | 'web_off';
 import type { Usage } from '@blackbear/providers';
 
 export type TurnStatus = 'completed' | 'cancelled' | 'timeout' | 'max_iterations' | 'error';

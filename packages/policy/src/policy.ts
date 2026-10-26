@@ -7,6 +7,8 @@ import { BUILTIN_SENSITIVE_PATTERNS, filePatternIssue } from './files.js';
 import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
 import { EXECUTION_DISABLED, resolveExecution } from './execution.js';
+import { WEB_DISABLED, resolveWeb } from './web.js';
+import type { WebPolicy } from './web.js';
 import type { ExecutionPolicy } from './execution.js';
 import { AGENT_MODES } from './modes.js';
 import type { AgentMode } from './modes.js';
@@ -86,6 +88,8 @@ export interface EffectivePolicy {
   tools: { allowed: readonly string[] };
   /** Command execution and child-process network (ADR 0006). */
   execution: ExecutionPolicy;
+  /** Web search and page fetching (ADR 0009). */
+  web: WebPolicy;
   /** Sensitive-file patterns: built-in, then admin, then user additions. */
   files: { deny: readonly string[]; builtinCount: number };
   /** Approval rule per tool category (see approval.ts). */
@@ -208,8 +212,9 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       models: { allowed: [], profiles: {} },
       tools: { allowed: [] },
       execution: EXECUTION_DISABLED,
+      web: WEB_DISABLED,
       files: filePolicy([], user.config.restrictions.deniedFiles, notes),
-      approval: { read: 'deny', write: 'deny', commit: 'deny', execute: 'deny' },
+      approval: { read: 'deny', write: 'deny', commit: 'deny', execute: 'deny', network: 'deny' },
       modes: ['plan'],
       agent: { maxIterations: Math.min(user.config.agent.maxIterations, DEFAULT_MAX_ITERATIONS) },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
@@ -308,6 +313,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     },
     models: { allowed: '*' in profiles ? null : explicit, profiles },
     tools: { allowed: tools },
+    web: resolveWeb(policy.web, notes),
     execution: resolveExecution(
       {
         admin: {

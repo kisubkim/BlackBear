@@ -33,7 +33,12 @@ export type SecurityAuditEvent =
   | { type: 'endpoint.redirect_blocked'; host: string; status: number }
   | { type: 'model.denied'; model: string }
   | { type: 'tool.allowed'; tool: string; callId: string }
-  | { type: 'tool.denied'; tool: string; callId: string; reason: ToolDenyReason | 'unknown_tool' }
+  | {
+      type: 'tool.denied';
+      tool: string;
+      callId: string;
+      reason: ToolDenyReason | 'unknown_tool' | 'web_off';
+    }
   | { type: 'approval.requested'; tool: string; callId: string; category: ToolCategory }
   | {
       type: 'approval.resolved';
@@ -89,6 +94,17 @@ export type SecurityAuditEvent =
       outputBytes: number;
       commandHash: string;
     }
+  /** web_search: never the query (only a hash) and how many results came back. */
+  | { type: 'web.searched'; tool: string; callId: string; queryHash: string; results: number }
+  /** web_fetch: only the host, the HTTP status and the size, never the address path or content. */
+  | {
+      type: 'web.fetched';
+      tool: string;
+      callId: string;
+      host: string;
+      status: number;
+      bytes: number;
+    }
   | { type: 'secret.missing'; envName: string };
 
 /** Why a prepared write was not carried out. */
@@ -116,6 +132,8 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'file.undone': 'info',
   'git.committed': 'info',
   'exec.finished': 'info',
+  'web.searched': 'info',
+  'web.fetched': 'info',
   'secret.missing': 'warn',
 };
 

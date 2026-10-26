@@ -9,7 +9,7 @@ export type ToolTrust = 'builtin' | 'untrusted';
 
 /** Capabilities a tool declares. `shell.exec` is never grantable until OS enforcement exists. */
 export type ToolCapability =
-  'time.read' | 'fs.read' | 'fs.write' | 'git.read' | 'git.write' | 'shell.exec';
+  'time.read' | 'fs.read' | 'fs.write' | 'git.read' | 'git.write' | 'shell.exec' | 'web.access';
 
 export interface ToolPermissionSubject {
   name: string;
@@ -27,6 +27,7 @@ export interface ToolContextScope {
 export type ToolDenyReason =
   | 'shell_disabled'
   | 'isolation_unavailable'
+  | 'web_disabled'
   | 'untrusted_disabled'
   | 'not_allowlisted'
   | 'model_not_permitted'
@@ -53,6 +54,10 @@ export function evaluateToolPermission(
       return { allowed: false, reason: 'isolation_unavailable' };
     }
   }
+  // The web tools need a search server in the admin policy (ADR 0009).
+  if (tool.capabilities.includes('web.access') && policy.web.search === null) {
+    return { allowed: false, reason: 'web_disabled' };
+  }
   if (tool.trust !== 'builtin') return { allowed: false, reason: 'untrusted_disabled' };
   if (!policy.tools.allowed.includes(tool.name)) {
     return { allowed: false, reason: 'not_allowlisted' };
@@ -69,6 +74,7 @@ export function evaluateToolPermission(
 export const TOOL_REASON_TEXT: Record<ToolDenyReason, string> = {
   shell_disabled: '관리자 정책이 명령 실행을 허용하지 않습니다(execution.shell)',
   isolation_unavailable: '이 PC에서 쓸 수 있는 실행 위치(격리)가 없습니다',
+  web_disabled: '관리자 정책에 웹 검색 서버가 없습니다(web.search)',
   untrusted_disabled: '신뢰되지 않은 도구 실행은 비활성화되어 있습니다',
   not_allowlisted: '관리자 정책이 허용하지 않은 도구입니다',
   model_not_permitted: '이 모델의 보안 프로필이 허용하지 않은 도구입니다',

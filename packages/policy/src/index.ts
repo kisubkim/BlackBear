@@ -9,6 +9,7 @@ export * from './policy.js';
 export * from './permissions.js';
 export * from './approval.js';
 export * from './execution.js';
+export * from './web.js';
 export * from './files.js';
 export * from './audit.js';
 export * from './loader.js';

@@ -162,6 +162,7 @@ describe('write approval and modes (ADR 0007)', () => {
       write: 'allow',
       commit: 'allow',
       execute: 'allow',
+      network: 'allow',
     });
     expect(p.modes).toEqual(['plan', 'manual', 'auto-edit', 'auto']);
     // Without an admin policy nothing may be written at all, and only Plan is offered.
@@ -182,7 +183,12 @@ describe('write approval and modes (ADR 0007)', () => {
     const p = policyFrom(v2);
     expect(p.modes).toEqual(['plan', 'manual', 'auto-edit']);
     // v2 asked for writes, commits and commands unless the file said otherwise.
-    expect(p.approval).toEqual({ read: 'allow', write: 'ask', commit: 'ask', execute: 'ask' });
+    expect(p.approval).toMatchObject({
+      read: 'allow',
+      write: 'ask',
+      commit: 'ask',
+      execute: 'ask',
+    });
     expect(policyFrom({ schemaVersion: 2 }).modes).toEqual(['plan', 'manual']);
   });
 

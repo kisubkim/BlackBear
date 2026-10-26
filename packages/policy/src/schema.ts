@@ -121,6 +121,38 @@ const approvalRules = z
     write: z.enum(APPROVAL_RULES).default('allow'),
     commit: z.enum(APPROVAL_RULES).default('allow'),
     execute: z.enum(APPROVAL_RULES).default('allow'),
+    /** web_search, web_fetch (ADR 0009). */
+    network: z.enum(APPROVAL_RULES).default('allow'),
+  })
+  .strict();
+
+/**
+ * Web search and page fetching (ADR 0009). Without `search` the web tools are
+ * not offered at all.
+ */
+export const webSchema = z
+  .object({
+    search: z
+      .object({
+        provider: z.literal('searxng').default('searxng'),
+        /** SearXNG base URL, e.g. "http://127.0.0.1:18080" (its JSON format must be enabled). */
+        url: z.string().min(1).max(500),
+        /** Engines asked for (e.g. ["google"]); empty = the server's defaults. */
+        engines: z.array(z.string().min(1).max(40)).default([]),
+        maxResults: z.number().int().min(1).max(20).default(8),
+      })
+      .strict()
+      .optional(),
+    fetch: z
+      .object({
+        /** Opening pages from search results and from the user's own messages. */
+        enabled: z.boolean().default(true),
+        /** Domains (with subdomains) never fetched. */
+        deny: z.array(z.string().min(1).max(253)).default([]),
+        maxBytes: z.number().int().min(10_000).max(10_000_000).default(2_000_000),
+      })
+      .strict()
+      .default({}),
   })
   .strict();
 
@@ -156,6 +188,7 @@ export const AdminPolicySchema = z
       .default({}),
     files: filesSchema.default({}),
     execution: executionSchema.default({}),
+    web: webSchema.default({}),
     session: sessionSchema.default({}),
     agent: z
       .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
@@ -304,6 +337,7 @@ export const UserConfigSchema = z
             write: z.enum(APPROVAL_RULES).optional(),
             commit: z.enum(APPROVAL_RULES).optional(),
             execute: z.enum(APPROVAL_RULES).optional(),
+            network: z.enum(APPROVAL_RULES).optional(),
           })
           .strict()
           .default({}),

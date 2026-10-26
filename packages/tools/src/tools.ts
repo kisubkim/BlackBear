@@ -20,6 +20,8 @@ import { gitCommitTool } from './git-commit.js';
 import type { ChangeJournal } from './changes.js';
 import type { ExecRunner } from './exec/runner.js';
 import { runCommandTool } from './exec/run-command.js';
+import { webFetchTool, webSearchTool } from './web.js';
+import type { WebAccess } from './web.js';
 
 export interface ToolContext {
   signal: AbortSignal;
@@ -32,6 +34,8 @@ export interface ToolContext {
   changes?: ChangeJournal;
   /** Where run_command runs; absent when command execution is off or unavailable. */
   exec?: ExecRunner;
+  /** Web search and page fetching; absent while search is off (ADR 0009). */
+  web?: WebAccess;
 }
 
 /**
@@ -56,6 +60,12 @@ export interface PreparedCall {
     durationMs?: number;
     outputBytes?: number;
     commandHash?: string;
+    /** web_search: hash of the query and the number of results. */
+    queryHash?: string;
+    resultCount?: number;
+    /** web_fetch: host of the page and the HTTP status. */
+    webHost?: string;
+    httpStatus?: number;
   };
   /** Carries out the call after approval; returns text for the model. */
   run(): Promise<string>;
@@ -160,5 +170,7 @@ export function builtinTools(): Tool[] {
     createFileTool,
     gitCommitTool,
     runCommandTool,
+    webSearchTool,
+    webFetchTool,
   ];
 }

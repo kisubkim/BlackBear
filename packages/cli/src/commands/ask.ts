@@ -20,6 +20,8 @@ export function deniedText(reason: ToolDeniedReason): string {
       return APPROVAL_DENY_TEXT.user;
     case 'approval_non_interactive':
       return APPROVAL_DENY_TEXT.non_interactive;
+    case 'web_off':
+      return '웹 검색이 꺼져 있습니다(/search on)';
     default:
       return TOOL_REASON_TEXT[reason];
   }

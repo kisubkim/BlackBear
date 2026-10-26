@@ -94,6 +94,13 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
       value: agent.exec ? `${agent.exec.label} (${agent.exec.level})` : '꺼짐',
     },
     { label: '프로젝트 파일', value: projectFiles },
+    {
+      label: '웹 검색',
+      value:
+        agent.webSearch === 'unavailable'
+          ? '관리자 정책에 없음 (web.search)'
+          : `${agent.webSearch === 'on' ? '켜짐' : '꺼짐 - /search on'} · SearXNG ${policy.web.search?.url ?? ''}${policy.web.search?.engines.length ? ` (엔진 ${policy.web.search.engines.join(', ')})` : ''}${policy.web.fetch.enabled ? ' · 페이지 열기 가능' : ''}`,
+    },
     { label: '허용 엔드포인트', value: endpoints.length === 0 ? '없음' : endpoints.join('\n') },
     {
       label: '관리자 정책',

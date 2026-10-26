@@ -530,6 +530,47 @@ const SANDBOX_USAGE = [
   '  관리자 정책보다 넓힐 수는 없습니다. 바꾼 값은 사용자 설정에 저장됩니다.',
 ];
 
+const SEARCH_STATE_TEXT = {
+  on: '켜짐 - 모델이 웹을 검색하고 검색 결과·내가 준 주소의 페이지를 열 수 있음',
+  off: '꺼짐 - 외부로 나가는 검색·페이지 열기 없음',
+} as const;
+
+const search: SlashCommand<AppContext> = {
+  name: 'search',
+  args: '[on|off]',
+  description: '웹 검색 켜기·끄기 (켜지면 상태줄에 🌐)',
+  complete: (prefix) =>
+    (['on', 'off'] as const)
+      .filter((v) => v.startsWith(prefix))
+      .map((v) => ({ value: v, label: v, description: SEARCH_STATE_TEXT[v] })),
+  run: (args, ctx, io) => {
+    const state = ctx.agent.webSearch;
+    if (state === 'unavailable') {
+      io.print(
+        'error',
+        '관리자 정책에 웹 검색 서버가 없어 쓸 수 없습니다(web.search, ADR 0009). 도구 목록에 web_search·web_fetch도 있어야 합니다.',
+      );
+      return;
+    }
+    const arg = args.trim().toLowerCase();
+    if (arg === '') {
+      io.print('info', `웹 검색: ${SEARCH_STATE_TEXT[state]}  (/search on · /search off)`);
+      return;
+    }
+    if (arg !== 'on' && arg !== 'off') {
+      io.print('error', `알 수 없는 값입니다: ${args} (on, off)`);
+      return;
+    }
+    const now = ctx.agent.setWebSearch(arg === 'on');
+    io.print(
+      'info',
+      now === 'on'
+        ? `웹 검색: ${SEARCH_STATE_TEXT.on}. 검색어는 외부 검색 서버로 전송됩니다.`
+        : `웹 검색: ${SEARCH_STATE_TEXT.off}`,
+    );
+  },
+};
+
 const sandbox: SlashCommand<AppContext> = {
   name: 'sandbox',
   args: '[use|write|git|home|net|check] [값]',
@@ -852,6 +893,7 @@ const registry = new CommandRegistry<AppContext>([
   init,
   save,
   sandbox,
+  search,
   undo,
   changes,
   level,

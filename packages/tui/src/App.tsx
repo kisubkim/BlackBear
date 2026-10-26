@@ -161,6 +161,9 @@ export function compactCount(n: number): string {
   return `${k >= 100 ? Math.round(k) : Number(k.toFixed(1))}K`;
 }
 
+/** Shown after the mode while web search is on (a wide emoji: 2 columns). */
+export const WEB_MARK = String.fromCodePoint(0x1f310);
+
 /** The blank row and the activity line above the input. */
 const ACTIVITY_BLOCK_ROWS = 2;
 
@@ -501,6 +504,8 @@ function deniedText(reason: ToolDeniedReason): string {
       return APPROVAL_DENY_TEXT.user;
     case 'approval_non_interactive':
       return APPROVAL_DENY_TEXT.non_interactive;
+    case 'web_off':
+      return '웹 검색이 꺼져 있습니다(/search on)';
     default:
       return TOOL_REASON_TEXT[reason];
   }
@@ -1575,8 +1580,10 @@ export function App(props: AppProps) {
   const sep = ' · ';
   // Commands run without isolation: say so next to the mode, always.
   const unisolated = agent.exec?.level === 'L0' ? '격리 없음' : '';
+  // Web search on for this session (ADR 0009): the model may search and open pages.
+  const webOn = agent.webSearch === 'on' ? WEB_MARK : '';
   const leftFixed = textWidth(
-    `${MODE_LABEL[mode]}${unisolated ? `${sep}${unisolated}` : ''}${sep}${modelText} ${levelText}`,
+    `${MODE_LABEL[mode]}${webOn ? ` ${webOn}` : ''}${unisolated ? `${sep}${unisolated}` : ''}${sep}${modelText} ${levelText}`,
   );
   // Right end: alerts (when any), then the context fill level at the very end.
   const alertGap = '  ';
@@ -1702,6 +1709,7 @@ export function App(props: AppProps) {
         <Text color={MODE_COLOR[mode]} bold>
           {MODE_LABEL[mode]}
         </Text>
+        {webOn ? <Text color="blueBright">{` ${webOn}`}</Text> : null}
         {unisolated ? <Text dimColor>{sep}</Text> : null}
         {unisolated ? (
           <Text color="red" bold>

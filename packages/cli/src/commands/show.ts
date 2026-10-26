@@ -31,6 +31,7 @@ const CATEGORY_TEXT: Record<(typeof APPROVAL_CATEGORIES)[number], string> = {
   write: '파일 쓰기',
   commit: '커밋',
   execute: '명령 실행',
+  network: '웹 검색',
 };
 
 /** Categories of the built-in tools the admin policy allows (any model, any mode). */
@@ -61,6 +62,18 @@ export function modeLines(policy: EffectivePolicy): string[] {
         : `  거부  ${MODE_LABEL[m]} - 관리자 정책이 허용하지 않음(modes.allowed)`,
     ),
     '  ※ 모델 프로필의 최대 모드(maxMode)가 낮으면 그 모델에서는 더 좁아집니다. 비대화형 실행(ask 명령)은 "승인"을 거부로 처리합니다.',
+  ];
+}
+
+/** Web search as the admin policy sets it (ADR 0009). */
+export function webLines(policy: EffectivePolicy): string[] {
+  const { search, fetch } = policy.web;
+  if (!search) return ['  웹 검색: 없음 (관리자 정책 web.search)'];
+  return [
+    `  검색 서버: SearXNG ${search.url}${search.engines.length > 0 ? ` · 엔진 ${search.engines.join(', ')}` : ' · 엔진 서버 기본값'} · 결과 ${search.maxResults}개`,
+    `  페이지 열기: ${fetch.enabled ? `검색 결과·사용자 메시지의 주소만, 사내망 주소 제외, ${Math.round(fetch.maxBytes / 1000)}KB까지${fetch.deny.length > 0 ? `, 차단 ${fetch.deny.join(', ')}` : ''}` : '꺼짐'}`,
+    `  승인 규칙: ${RULE_TEXT[policy.approval.network ?? 'ask']} (모드대로 = 사용자가 /search on 하면 묻지 않음)`,
+    '  ※ 사용자가 세션마다 /search on 으로 켜야 동작합니다. 검색어는 외부 검색 서버로 전송됩니다.',
   ];
 }
 
@@ -184,6 +197,9 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     `  추가 ${policy.files.deny.length - policy.files.builtinCount}개: ${policy.files.deny.slice(policy.files.builtinCount).join(' ') || '(없음)'}`,
     '  ※ 경로 이름 기준 검사입니다(심볼릭 링크는 실제 경로도 검사). 하드 링크·복사본은 막지 못합니다.',
     '',
+    '[웹 검색 - ADR 0009]',
+    ...webLines(policy),
+    '',
     '[명령 실행 - ADR 0006]',
     ...executionLines(policy),
     `  비신뢰 도구: ${policy.execution.untrustedTools === 'disabled' ? '비활성화' : policy.execution.untrustedTools}`,
@@ -240,6 +256,9 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     '',
     '[명령 실행]',
     ...executionLines(policy),
+    '',
+    '[웹 검색]',
+    ...webLines(policy),
   ];
   const notes = policy.notes.filter((n) => n.kind !== 'admin_converted');
   if (notes.length > 0) lines.push('', '[참고]', ...notes.map((n) => `  - ${n.kind}: ${n.detail}`));

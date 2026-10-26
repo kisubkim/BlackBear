@@ -25,21 +25,23 @@ export type ToolCategory = 'read' | 'write' | 'commit' | 'execute' | 'network';
 
 /** Upper bound of tool categories per mode; Plan writes documents only (see isDocumentPath). */
 export const MODE_TOOL_CATEGORIES: Record<AgentMode, readonly ToolCategory[]> = {
-  plan: ['read', 'write'],
-  manual: ['read', 'write', 'commit', 'execute'],
-  'auto-edit': ['read', 'write', 'commit', 'execute'],
-  auto: ['read', 'write', 'commit', 'execute'],
+  plan: ['read', 'write', 'network'],
+  manual: ['read', 'write', 'commit', 'execute', 'network'],
+  'auto-edit': ['read', 'write', 'commit', 'execute', 'network'],
+  auto: ['read', 'write', 'commit', 'execute', 'network'],
 };
 
 /**
  * Categories that may run without a question in each mode, provided the
- * admin rule for the category is "allow".
+ * admin rule for the category is "allow". Web search (`network`) is turned on
+ * by the user per session (`/search on`, ADR 0009), which is the consent; an
+ * admin "ask" still makes every search ask.
  */
 const AUTO_CATEGORIES: Record<AgentMode, readonly ToolCategory[]> = {
-  plan: ['read'],
-  manual: ['read'],
-  'auto-edit': ['read', 'write'],
-  auto: ['read', 'write', 'commit', 'execute'],
+  plan: ['read', 'network'],
+  manual: ['read', 'network'],
+  'auto-edit': ['read', 'write', 'network'],
+  auto: ['read', 'write', 'commit', 'execute', 'network'],
 };
 
 export const MODE_LABEL: Record<AgentMode, string> = {

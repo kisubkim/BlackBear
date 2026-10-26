@@ -32,6 +32,7 @@ import type {
   ModelProfile,
   ToolCategory,
   ToolContextScope,
+  ToolDenyReason,
 } from '@blackbear/policy';
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
 import { charSize } from './context/conversation.js';
@@ -44,6 +45,7 @@ import {
   ensureProjectDirIgnored,
   inProjectDir,
   isProjectFilePath,
+  rememberUrls,
 } from '@blackbear/tools';
 import type {
   ChangeRecord,
@@ -53,6 +55,7 @@ import type {
   Tool,
   ToolContext,
   ToolRegistry,
+  WebAccess,
 } from '@blackbear/tools';
 import { MODE_INSTRUCTIONS } from './modes.js';
 import { projectSection } from './project.js';
@@ -67,6 +70,10 @@ export interface AgentOptions {
   changes?: ChangeJournal;
   /** Where run_command runs (ADR 0006); without one the tool is not offered. */
   exec?: ExecRunner | null;
+  /** Web search and page fetching (ADR 0009); null or omitted = not configured. */
+  web?: WebAccess | null;
+  /** Whether web search starts on (`/search` switches it). */
+  webSearch?: boolean;
   /** Reads the project files (ADR 0008) before every turn; omitted = none. */
   projectFiles?: () => Promise<ProjectFiles>;
   policy: EffectivePolicy;
@@ -133,6 +140,7 @@ export class Agent {
   private readonly journal: ChangeJournal;
   private execRunner: ExecRunner | null;
   private project: ProjectFiles = NO_PROJECT_FILES;
+  private webOn: boolean;
   private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
   private readonly files: SensitivePathMatcher;
@@ -148,6 +156,7 @@ export class Agent {
     this.requestedMode = options.mode ?? 'plan';
     this.journal = options.changes ?? new ChangeJournal();
     this.execRunner = options.exec ?? null;
+    this.webOn = (options.webSearch ?? false) && options.web != null;
     this.effort = options.reasoningEffort;
     this.approvals = new ApprovalEngine(
       options.policy.approval,
@@ -280,9 +289,30 @@ export class Agent {
     this.execRunner = runner;
   }
 
-  /** Tools needing a runner are not offered (or run) without one. */
+  /** Web search state: unavailable (no search server in the policy), off or on. */
+  get webSearch(): 'unavailable' | 'off' | 'on' {
+    if (!this.options.web) return 'unavailable';
+    return this.webOn ? 'on' : 'off';
+  }
+
+  /** Turns web search on or off for this session (`/search`); returns the state. */
+  setWebSearch(on: boolean): 'unavailable' | 'off' | 'on' {
+    this.webOn = on && this.options.web != null;
+    return this.webSearch;
+  }
+
+  /** Why a tool cannot be used right now (runner or search missing), or null. */
+  private unusable(tool: Tool): 'isolation_unavailable' | 'web_off' | null {
+    if (tool.capabilities.includes('shell.exec') && this.execRunner === null) {
+      return 'isolation_unavailable';
+    }
+    if (tool.capabilities.includes('web.access') && !this.webOn) return 'web_off';
+    return null;
+  }
+
+  /** Tools needing a runner or web search are not offered (or run) without them. */
   private usable(tool: Tool): boolean {
-    return !tool.capabilities.includes('shell.exec') || this.execRunner !== null;
+    return this.unusable(tool) === null;
   }
 
   /** Tool definitions offered to the model in the current mode. */
@@ -372,6 +402,8 @@ export class Agent {
     const { events } = this.options;
     // Files edited since the last turn (or by /save) are picked up here.
     await this.refreshProject();
+    // Addresses the user wrote may be opened with web_fetch (ADR 0009).
+    if (this.options.web) rememberUrls(this.options.web, input);
     const provider = this.provider;
     const opId = newOperationId('turn');
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);
@@ -567,10 +599,9 @@ export class Agent {
       return deny('unknown_tool', `오류 [${ErrorCode.ToolNotFound}]: 존재하지 않는 도구입니다.`);
     }
     const checked = tools.check(tool, policy, scope);
-    const decision: typeof checked =
-      checked.allowed && !this.usable(tool)
-        ? { allowed: false, reason: 'isolation_unavailable' }
-        : checked;
+    const missing = checked.allowed ? this.unusable(tool) : null;
+    const decision: { allowed: true } | { allowed: false; reason: ToolDenyReason | 'web_off' } =
+      missing !== null ? { allowed: false, reason: missing } : checked;
     if (!decision.allowed) {
       recordAudit(
         this.logger,
@@ -579,7 +610,9 @@ export class Agent {
       );
       return deny(
         decision.reason,
-        `오류 [${ErrorCode.PolicyToolDenied}]: 정책에 의해 이 도구 실행이 거부되었습니다.`,
+        decision.reason === 'web_off'
+          ? `오류 [${ErrorCode.PolicyToolDenied}]: 웹 검색이 꺼져 있습니다. 필요하면 사용자에게 /search on 을 안내하세요.`
+          : `오류 [${ErrorCode.PolicyToolDenied}]: 정책에 의해 이 도구 실행이 거부되었습니다.`,
       );
     }
 
@@ -608,6 +641,7 @@ export class Agent {
       opId,
       changes: this.journal,
       ...(this.execRunner ? { exec: this.execRunner } : {}),
+      ...(this.webOn && this.options.web ? { web: this.options.web } : {}),
     };
     const failed = (err: unknown): string => {
       if (signal.aborted) throw err;
@@ -808,6 +842,34 @@ export class Agent {
           durationMs: ran.durationMs ?? 0,
           outputBytes: ran.outputBytes ?? 0,
           commandHash: ran.commandHash,
+        },
+        opId,
+      );
+    }
+    const web = prepared?.outcome;
+    if (web?.queryHash !== undefined) {
+      recordAudit(
+        this.logger,
+        {
+          type: 'web.searched',
+          tool: call.name,
+          callId: call.id,
+          queryHash: web.queryHash,
+          results: web.resultCount ?? 0,
+        },
+        opId,
+      );
+    }
+    if (web?.webHost !== undefined) {
+      recordAudit(
+        this.logger,
+        {
+          type: 'web.fetched',
+          tool: call.name,
+          callId: call.id,
+          host: web.webHost,
+          status: web.httpStatus ?? 0,
+          bytes: web.outputBytes ?? 0,
         },
         opId,
       );
