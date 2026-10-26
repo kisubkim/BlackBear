@@ -12,7 +12,7 @@ export interface EditorViewProps {
   dimmed: boolean;
 }
 
-/** Pasted image markers (`[이미지 N]`, see App) are shown as chips. */
+/** Pasted image markers (`[이미지 N]`, see App) are shown in cyan. */
 const IMAGE_MARKER = /(\[이미지 \d+\])/;
 
 function Segment({ text, dimmed }: { text: string; dimmed: boolean }) {
@@ -21,7 +21,7 @@ function Segment({ text, dimmed }: { text: string; dimmed: boolean }) {
     <>
       {text.split(IMAGE_MARKER).map((part, i) =>
         i % 2 === 1 ? (
-          <Text key={i} backgroundColor="gray" color="cyanBright" dimColor={dimmed}>
+          <Text key={i} color="cyanBright" dimColor={dimmed}>
             {part}
           </Text>
         ) : (
