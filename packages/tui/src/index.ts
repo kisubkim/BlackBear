@@ -10,6 +10,7 @@ export * from './key-source.js';
 export * from './width.js';
 export * from './cursor.js';
 export * from './popup.js';
+export * from './session-browser.js';
 export * from './banner.js';
 export * from './transcript.js';
 export * from './approvals.js';

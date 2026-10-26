@@ -38,14 +38,22 @@ const frame = (app: { lastFrame(): string | undefined }): string => plain(app.la
 class FakeSessions implements SessionPort {
   currentId: string | undefined = undefined;
   started = 0;
+  /** More saved sessions, after the main one (newest first). */
+  extra: SessionSummary[] = [];
   constructor(private readonly saved: LoadedSession) {}
-  list(): SessionSummary[] {
-    return [this.saved.summary];
+  list(all = false): SessionSummary[] {
+    const every = [this.saved.summary, ...this.extra];
+    return all ? every : every.filter((s) => s.sameWorkspace);
   }
   resume(id: string): LoadedSession {
-    if (!this.saved.summary.id.startsWith(id)) throw new Error(`세션을 찾을 수 없습니다: ${id}`);
-    this.currentId = this.saved.summary.id;
-    return this.saved;
+    if (this.saved.summary.id.startsWith(id)) {
+      this.currentId = this.saved.summary.id;
+      return this.saved;
+    }
+    const other = this.extra.find((s) => s.id.startsWith(id));
+    if (!other) throw new Error(`세션을 찾을 수 없습니다: ${id}`);
+    this.currentId = other.id;
+    return { summary: other, messages: [{ role: 'user', content: `${other.title} 질문` }] };
   }
   startNew(): void {
     this.started++;
@@ -58,6 +66,21 @@ class FakeSessions implements SessionPort {
     this.currentId = 'fedcba987654';
     return previous;
   }
+}
+
+function session(id: string, title: string, sameWorkspace: boolean): SessionSummary {
+  return {
+    id,
+    title,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+    model: 'mock-echo',
+    mode: 'manual',
+    messageCount: 4,
+    cwdLabel: sameWorkspace ? 'work' : 'other',
+    sameWorkspace,
+    preview: `${title} 끝`,
+  };
 }
 
 const SAVED: LoadedSession = {
@@ -620,13 +643,69 @@ describe('TUI', () => {
   it('lists saved sessions to pick from after "/resume "', async () => {
     const { app, keys, sessions, screen } = setup();
     keys.send('/resume ');
-    await waitFor(() => frame(app).includes('마지막 질문: 예전 질문의 마지막'));
+    await waitFor(() => frame(app).includes('Ctrl+R 전체'));
     expect(frame(app)).not.toContain('abcdef12');
     expect(frame(app)).toContain('이전 대화');
     expect(frame(app)).toContain('Enter 선택');
     keys.send(ENTER);
     await waitFor(() => sessions.currentId === 'abcdef123456');
     await waitFor(() => screen().includes('예전 답변'));
+    app.unmount();
+  });
+
+  it('keeps the "/resume " list to the two latest sessions of this folder, one row each', async () => {
+    const { app, keys, sessions } = setup();
+    sessions.extra = [
+      session('111111aaaaaa', '둘째 대화', true),
+      session('222222bbbbbb', '셋째 대화', true),
+      session('333333cccccc', '다른 폴더 대화', false),
+    ];
+    keys.send('/resume ');
+    await waitFor(() => frame(app).includes('(1/2)'));
+    expect(frame(app)).toContain('이전 대화');
+    expect(frame(app)).toContain('둘째 대화');
+    expect(frame(app)).not.toContain('셋째 대화');
+    expect(frame(app)).not.toContain('다른 폴더 대화');
+    expect(frame(app)).not.toContain('마지막 질문');
+    app.unmount();
+  });
+
+  it('opens every session over the conversation area with Ctrl+R, filters and resumes', async () => {
+    const { app, keys, sessions } = setup();
+    sessions.extra = [
+      session('111111aaaaaa', '둘째 대화', true),
+      session('333333cccccc', '다른 폴더 대화', false),
+    ];
+    keys.send('/resume ');
+    await waitFor(() => frame(app).includes('Ctrl+R 전체'));
+    keys.send('\x12'); // Ctrl+R
+    await waitFor(() => frame(app).includes('이어갈 세션 · 3/3개'));
+    const rows = frame(app).split('\n');
+    // The list starts at the top of the screen and replaces the conversation and activity line.
+    expect(rows[0]).toContain('이어갈 세션');
+    expect(frame(app)).not.toContain('대기 중');
+    expect(frame(app)).toContain('다른 폴더 대화');
+    expect(frame(app)).toMatch(/› ★ .*이전 대화/);
+    expect(frame(app)).toContain('333333cc · 마지막 질문: 다른 폴더 대화 끝');
+    // Typing narrows the list instead of going into the input.
+    keys.send('다른');
+    await waitFor(() => frame(app).includes('1/3개 · ★ 이 작업 폴더 · 찾기: 다른'));
+    expect(frame(app)).not.toContain('둘째 대화');
+    // Esc clears the search first, then closes the list.
+    keys.send(ESC);
+    await waitFor(() => frame(app).includes('3/3개'));
+    keys.send(ESC);
+    await waitFor(() => frame(app).includes('대기 중'));
+    expect(frame(app)).not.toContain('이어갈 세션');
+    // Open again, move down twice and resume the session of another folder.
+    keys.send('\x12');
+    await waitFor(() => frame(app).includes('이어갈 세션'));
+    keys.send(`${ESC}[B`);
+    keys.send(`${ESC}[B`);
+    await waitFor(() => /› {2}.*다른 폴더 대화/.test(frame(app)));
+    keys.send(ENTER);
+    await waitFor(() => sessions.currentId === '333333cccccc');
+    await waitFor(() => frame(app).includes('이전 대화를 이어갑니다: 다른 폴더 대화'));
     app.unmount();
   });
 
@@ -702,7 +781,7 @@ describe('TUI', () => {
     keys.send(ENTER);
     await waitFor(() => screen().includes('입력하신 내용: 지금 대화'));
     keys.send('/resume ');
-    await waitFor(() => frame(app).includes('마지막 질문'));
+    await waitFor(() => frame(app).includes('Ctrl+R 전체'));
     keys.send(ENTER);
     await waitFor(() => sessions.currentId === 'abcdef123456');
     await waitFor(() => frame(app).includes('이전 대화를 이어갑니다'));
@@ -886,7 +965,9 @@ describe('TUI', () => {
     keys.send(ENTER);
     // Collapsed: the tool line says how many result lines there are and how to see them.
     await waitFor(() => /✓ list_dir packages .*결과 \d+줄 Ctrl\+O로 보기/.test(frame(app)));
-    expect(frame(app)).toContain('Ctrl+O 도구 결과 · F2 알림 · 휠/PgUp 스크롤 (펼치기)');
+    expect(frame(app)).toContain(
+      'Ctrl+O 도구 결과 · F2 알림 · Ctrl+R 세션 · 휠/PgUp 스크롤 (펼치기)',
+    );
     expect(frame(app)).not.toContain('    tui/');
     keys.send('\x0f');
     await waitFor(() => frame(app).includes('    tui/'));

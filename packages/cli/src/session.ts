@@ -150,8 +150,8 @@ export class SessionRecorder {
     this.id = undefined;
   }
 
-  list(all = false): SessionSummary[] {
-    return this.store.list({ scope: all ? 'all' : 'workspace', limit: 20 });
+  list(all = false, limit = 20): SessionSummary[] {
+    return this.store.list({ scope: all ? 'all' : 'workspace', limit });
   }
 }
 

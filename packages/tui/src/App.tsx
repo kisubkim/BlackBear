@@ -54,6 +54,14 @@ import { EditorView } from './EditorView.js';
 import { EDITOR_PREFIX_WIDTH, editorCursorPosition, wrapLikeInk, wrappedRows } from './cursor.js';
 import { moveSelection, popupRowCount, slashPopup } from './popup.js';
 import type { PopupItem, SlashPopup } from './popup.js';
+import {
+  SESSION_BROWSER_LIMIT,
+  browserPage,
+  browserRows,
+  filteredSessions,
+  moveBrowser,
+} from './session-browser.js';
+import type { BrowserRow, BrowserTone, SessionBrowserState } from './session-browser.js';
 import { GUTTER, TranscriptRows, lineRows, stickyPrompt, viewport } from './transcript.js';
 import type { DisplayRow, Line, LineKind, TableRow } from './transcript.js';
 import { compactCount, padToWidth, textWidth, truncateToWidth } from './width.js';
@@ -118,7 +126,8 @@ const yellowText = (text: string): string => `${ESC_CHAR}[33m${text}${ESC_CHAR}[
 const RESTORE_SHOWN = 20;
 const ALERTS_SHOWN = 8;
 /** Guidance under the status line (the input line itself stays empty; see EditorView). */
-const KEY_HINTS = 'Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 휠/PgUp 스크롤';
+const KEY_HINTS =
+  'Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · Ctrl+R 세션 · 휠/PgUp 스크롤';
 const QUEUE_SHOWN = 3;
 const STICKY_MAX_ROWS = 2;
 const WHEEL_ROWS = 3;
@@ -386,6 +395,15 @@ function PopupView({ popup, columns }: { popup: SlashPopup; columns: number }) {
   );
 }
 
+const BROWSER_STYLE: Record<BrowserTone, { color?: string; dimColor?: boolean; bold?: boolean }> = {
+  title: { color: 'cyanBright', bold: true },
+  rule: { dimColor: true },
+  item: {},
+  selected: { color: 'cyan', bold: true },
+  detail: { dimColor: true },
+  empty: { dimColor: true },
+};
+
 const DIFF_STYLE: Record<DiffTone, { color?: string; dimColor?: boolean }> = {
   added: { color: 'green' },
   removed: { color: 'red' },
@@ -638,6 +656,9 @@ interface ScreenMap {
   approvalChoicesTop: number;
   approvalPage: number;
   approvalMaxOffset: number;
+  /** Rows of the session list (Ctrl+R) from the top of the screen, or empty when closed. */
+  browserRows: readonly BrowserRow[];
+  browserHeight: number;
 }
 
 export function App(props: AppProps) {
@@ -702,7 +723,12 @@ export function App(props: AppProps) {
     approvalChoicesTop: 1,
     approvalPage: 1,
     approvalMaxOffset: 0,
+    browserRows: [],
+    browserHeight: 1,
   });
+  // Session list opened with Ctrl+R over the whole conversation area.
+  const [browser, setBrowser] = useState<SessionBrowserState | null>(null);
+  const browserRef = useRef<SessionBrowserState | null>(null);
   // Approval question waiting for an answer, the highlighted choice and the diff scroll.
   const [approval, setApproval] = useState<PendingApproval | null>(null);
   const [approvalSelected, setApprovalSelected] = useState(0);
@@ -762,6 +788,11 @@ export function App(props: AppProps) {
     },
     [alerts],
   );
+
+  const showBrowser = useCallback((next: SessionBrowserState | null) => {
+    browserRef.current = next;
+    setBrowser(next);
+  }, []);
 
   const setQueued = useCallback((next: string[]) => {
     queueRef.current = next;
@@ -1163,6 +1194,78 @@ export function App(props: AppProps) {
     refresh();
   }, [agent, push, refresh]);
 
+  /** Ctrl+R: every saved session, this workspace and others, in the conversation area. */
+  const openBrowser = useCallback(() => {
+    if (!sessions) {
+      push('info', '세션 저장이 꺼져 있습니다(정책·설정 또는 --ephemeral).');
+      return;
+    }
+    // Opened from the small `/resume ` list: that list is replaced, not reopened on close.
+    if (editorRef.current.text.startsWith('/resume')) edit(EMPTY_EDITOR);
+    showBrowser({ sessions: sessions.list(true, SESSION_BROWSER_LIMIT), filter: '', selected: 0 });
+  }, [edit, push, sessions, showBrowser]);
+
+  /** Resumes the session at `index` of the filtered list through /resume. */
+  const resumeFromBrowser = useCallback(
+    (state: SessionBrowserState, index: number) => {
+      const chosen = filteredSessions(state)[index];
+      if (!chosen) return;
+      showBrowser(null);
+      edit(setText(`/resume ${chosen.id}`));
+      submit();
+    },
+    [edit, showBrowser, submit],
+  );
+
+  /** Keys while the session list is open: they move, filter, open or close it. */
+  const handleBrowserKey = useCallback(
+    (key: Key, state: SessionBrowserState) => {
+      const page = browserPage(screenRef.current.browserHeight);
+      switch (key.type) {
+        case 'move':
+          if (key.to === 'up' || key.to === 'down') {
+            showBrowser(moveBrowser(state, key.to === 'up' ? -1 : 1));
+          } else if (key.to === 'home' || key.to === 'end') {
+            showBrowser(moveBrowser(state, key.to === 'home' ? -Infinity : Infinity));
+          }
+          return;
+        case 'page':
+          showBrowser(moveBrowser(state, key.direction === 'up' ? -page : page));
+          return;
+        case 'enter':
+          resumeFromBrowser(state, state.selected);
+          return;
+        case 'text':
+        case 'paste': {
+          // One line of search text; control characters and line breaks are dropped.
+          const typed = Array.from(key.text)
+            .filter((c) => (c.codePointAt(0) ?? 0) >= 0x20)
+            .join('');
+          if (typed !== '') showBrowser({ ...state, filter: state.filter + typed, selected: 0 });
+          return;
+        }
+        case 'backspace':
+          showBrowser({
+            ...state,
+            filter: Array.from(state.filter).slice(0, -1).join(''),
+            selected: 0,
+          });
+          return;
+        case 'escape':
+          if (state.filter !== '') showBrowser({ ...state, filter: '', selected: 0 });
+          else showBrowser(null);
+          return;
+        case 'ctrl':
+          if (key.key === 'r' || key.key === 'c') showBrowser(null);
+          else if (key.key === 'u') showBrowser({ ...state, filter: '', selected: 0 });
+          return;
+        default:
+          return;
+      }
+    },
+    [resumeFromBrowser, showBrowser],
+  );
+
   /** Scrolls the diff of the open approval question. */
   const scrollApproval = useCallback((delta: number) => {
     const max = screenRef.current.approvalMaxOffset;
@@ -1268,6 +1371,17 @@ export function App(props: AppProps) {
         scrollApproval(key.action === 'wheel-up' ? -WHEEL_ROWS : WHEEL_ROWS);
         return;
       }
+      // The session list: the wheel moves the selection, a click opens a session.
+      const openList = browserRef.current;
+      if (openList && !approvalRef.current.pending) {
+        if (key.action === 'wheel-up' || key.action === 'wheel-down') {
+          showBrowser(moveBrowser(openList, key.action === 'wheel-up' ? -1 : 1));
+        } else if (key.action === 'press') {
+          const index = screenRef.current.browserRows[key.y - 1]?.index;
+          if (index !== undefined) resumeFromBrowser(openList, index);
+        }
+        return;
+      }
       if (key.action === 'wheel-up') {
         scrollBy(-WHEEL_ROWS);
         return;
@@ -1318,13 +1432,26 @@ export function App(props: AppProps) {
         row += height;
       }
     },
-    [activate, scrollApproval, scrollBy, scrollTo, select, showAlerts],
+    [
+      activate,
+      resumeFromBrowser,
+      scrollApproval,
+      scrollBy,
+      scrollTo,
+      select,
+      showAlerts,
+      showBrowser,
+    ],
   );
 
   const handleKey = useCallback(
     (key: Key) => {
       if (key.type === 'mouse') {
         handleMouse(key);
+        return;
+      }
+      if (browserRef.current && !approvalRef.current.pending) {
+        handleBrowserKey(key, browserRef.current);
         return;
       }
       const pendingBody = approvalRef.current.pending
@@ -1342,6 +1469,10 @@ export function App(props: AppProps) {
       }
       if (approvalRef.current.pending) {
         handleApprovalKey(key, approvalRef.current.pending);
+        return;
+      }
+      if (key.type === 'ctrl' && key.key === 'r') {
+        openBrowser();
         return;
       }
       if (key.type === 'function' && key.n === 2) {
@@ -1467,6 +1598,7 @@ export function App(props: AppProps) {
       edit,
       exit,
       handleApprovalKey,
+      handleBrowserKey,
       handleMouse,
       handlePopupKey,
       scrollApproval,
@@ -1476,6 +1608,7 @@ export function App(props: AppProps) {
       commands,
       context,
       commandIo,
+      openBrowser,
     ],
   );
 
@@ -1521,8 +1654,10 @@ export function App(props: AppProps) {
   }
 
   // Only one list opens above the input: an approval question, the alerts, or the command list.
+  // The session list (Ctrl+R) takes the whole conversation area; an approval question still wins.
+  const browserOpen = browser !== null && !approval;
   const popup =
-    approval || alertsOpen || dismissedRef.current === editor.text
+    approval || alertsOpen || browserOpen || dismissedRef.current === editor.text
       ? null
       : slashPopup(commands, editor.text, selected, context);
   const queued = queueRows(queue, columns);
@@ -1545,7 +1680,7 @@ export function App(props: AppProps) {
   const hintRows = props.footer ? 0 : 1;
   // A blank row and the activity line sit between the conversation and the input;
   // the command list takes their place while it is open.
-  const listOpen = popup !== null;
+  const listOpen = popup !== null || browserOpen;
   const activityRows = listOpen ? 0 : ACTIVITY_BLOCK_ROWS;
   const bottomRows = queued.length + ACTIVITY_BLOCK_ROWS + 1 + inputRows + 1 + 1 + hintRows;
   let viewHeight = Math.max(1, height - bottomRows);
@@ -1554,7 +1689,7 @@ export function App(props: AppProps) {
   // Pin the prompt the visible answer belongs to when it has scrolled off the top.
   let header: string[] = [];
   let headerTop = 0;
-  const sticky = stickyPrompt(all, lines, view.top);
+  const sticky = browserOpen ? null : stickyPrompt(all, lines, view.top);
   if (sticky) {
     const candidate = stickyRows(sticky, columns);
     const shorter = viewport(
@@ -1577,9 +1712,13 @@ export function App(props: AppProps) {
   const approvalShape = approval ? approvalLayout(approval, viewHeight) : null;
   const popupRows = approvalShape
     ? approvalShape.total
-    : alertsOpen
-      ? alertRowCount(alerts)
-      : popupRowCount(popup);
+    : browserOpen
+      ? viewHeight + ACTIVITY_BLOCK_ROWS
+      : alertsOpen
+        ? alertRowCount(alerts)
+        : popupRowCount(popup);
+  const sessionRows =
+    browserOpen && browser ? browserRows(browser, popupRows, columns, sessions?.currentId) : [];
   const approvalMaxOffset = approvalShape
     ? Math.max(0, approvalShape.diffTotal - approvalShape.diffShown)
     : 0;
@@ -1650,6 +1789,8 @@ export function App(props: AppProps) {
     approvalChoicesTop: approvalShape?.choicesTop ?? 1,
     approvalPage: approvalShape?.diffShown ?? 1,
     approvalMaxOffset,
+    browserRows: sessionRows,
+    browserHeight: popupRows,
   };
 
   // Put the real terminal cursor where the editor cursor is, so the IME
@@ -1667,9 +1808,14 @@ export function App(props: AppProps) {
       approvalBody(approval.request).length > 0
         ? '↑↓ 선택 · Enter 확인 · 1/2/3 · 휠·PgUp/PgDn 내용 스크롤 · Esc 거부'
         : '↑↓ 선택 · Enter 확인 · 1/2/3 · 클릭 · Esc 거부';
+  } else if (browserOpen) {
+    hint =
+      '↑↓·휠 선택 · PgUp/PgDn 쪽 · 입력해서 찾기 · Enter·클릭 열기 · Esc 찾기 지움/닫기 · Ctrl+R 닫기';
   } else if (alertsOpen) hint = 'Esc·Enter·F2: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
   else if (popup) {
-    hint = `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기   (${popup.selected + 1}/${popup.items.length})`;
+    const more =
+      popup.kind === 'argument' && editor.text.startsWith('/resume ') ? ' · Ctrl+R 전체' : '';
+    hint = `↑↓ 선택 · Enter ${popup.kind === 'argument' ? '선택' : '실행'} · 클릭 · Tab 완성 · Esc 닫기${more}   (${popup.selected + 1}/${popup.items.length})`;
   } else if (view.below > 0) {
     hint = `↓ 아래 ${view.below}줄 · PgDn/휠로 내려가기`;
     hintTone = 'scroll';
@@ -1704,6 +1850,11 @@ export function App(props: AppProps) {
       ) : null}
       {!approval && alertsOpen ? <AlertsView alerts={alerts} columns={columns} /> : null}
       {popup ? <PopupView popup={popup} columns={columns} /> : null}
+      {sessionRows.map((row, i) => (
+        <Text key={`session-${i}`} wrap="truncate" {...BROWSER_STYLE[row.tone]}>
+          {row.text === '' ? ' ' : row.text}
+        </Text>
+      ))}
       {queued.map((q, i) => (
         <Text key={`queue-${i}`} color="yellow" dimColor wrap="truncate">
           {q}

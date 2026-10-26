@@ -11,6 +11,7 @@ import { REASONING_EFFORTS } from '@blackbear/providers';
 import type { ChatMessage, ReasoningEffort } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { CommandRegistry } from './commands.js';
+import { RESUME_POPUP_ITEMS, formatTime } from './session-browser.js';
 import { compactCount, padToWidth } from './width.js';
 import type { SlashCommand } from './commands.js';
 import type { TableRow } from './transcript.js';
@@ -18,7 +19,8 @@ import type { TableRow } from './transcript.js';
 /** Session operations the TUI needs; implemented by the CLI's SessionRecorder. */
 export interface SessionPort {
   readonly currentId: string | undefined;
-  list(all?: boolean): SessionSummary[];
+  /** Most recent first: this workspace, or all with `all`; at most `limit` (default 20). */
+  list(all?: boolean, limit?: number): SessionSummary[];
   resume(idOrPrefix: string): LoadedSession;
   startNew(): void;
   /**
@@ -185,12 +187,8 @@ export const KEY_HELP = [
   '  승인 질문         1 이번만 허용 · 2 이 세션 동안 허용(파일 쓰기는 같은 파일만) · 3/Esc 거부 (클릭 가능)',
   '                   파일 변경 diff는 휠·PgUp/PgDn으로 스크롤',
   '  F2               알림 목록 열기/닫기 (상태줄 오른쪽 알림 클릭, /alerts 도 같음)',
+  '  Ctrl+R           이어갈 세션 전체 목록 (대화 영역 전체, 입력해서 찾기·Enter 열기·Esc 닫기)',
 ].join('\n');
-
-function formatTime(d: Date): string {
-  const pad = (n: number): string => String(n).padStart(2, '0');
-  return `${d.getMonth() + 1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
 
 const help: SlashCommand<AppContext> = {
   name: 'help',
@@ -695,7 +693,10 @@ const sessions: SlashCommand<AppContext> = {
         ? [head, `      마지막 질문: ${s.preview}`]
         : [head];
     });
-    io.print('info', `세션 (이어가기: /resume 을 입력하고 목록에서 선택)\n${lines.join('\n')}`);
+    io.print(
+      'info',
+      `세션 (이어가기: /resume 을 입력하고 목록에서 선택, 전체 목록은 Ctrl+R)\n${lines.join('\n')}`,
+    );
   },
 };
 
@@ -703,16 +704,17 @@ const resume: SlashCommand<AppContext> = {
   name: 'resume',
   args: '<세션>',
   description: '저장된 세션 이어가기',
+  // Kept small: the latest sessions of this workspace, one row each. Ctrl+R shows all.
   complete: (prefix, ctx) =>
     (ctx.sessions?.list() ?? [])
       .filter(
         (s) => s.id.startsWith(prefix.toLowerCase()) || (prefix !== '' && s.title.includes(prefix)),
       )
+      .slice(0, RESUME_POPUP_ITEMS)
       .map((s) => ({
         value: s.id,
         label: s.title,
         description: `${formatTime(s.updatedAt)} · 메시지 ${s.messageCount}개`,
-        ...(s.preview && s.preview !== s.title ? { detail: `마지막 질문: ${s.preview}` } : {}),
       })),
   run: async (args, ctx, io) => {
     if (!ctx.sessions) {
@@ -720,7 +722,10 @@ const resume: SlashCommand<AppContext> = {
       return;
     }
     if (args === '') {
-      io.print('error', '/resume 뒤에 공백을 넣으면 고를 수 있는 세션 목록이 나옵니다.');
+      io.print(
+        'error',
+        '/resume 뒤에 공백을 넣으면 이 작업 폴더의 최근 세션이 나옵니다. 전체 목록은 Ctrl+R.',
+      );
       return;
     }
     let title: string;
