@@ -37,7 +37,8 @@
     "bundle": "npm run build && npm run notices && node tools/build/bundle.mjs",
     "package": "npm run bundle && node tools/build/package.mjs",
     "docs:screenshots": "node -e \"require('node:child_process').execSync('npx vitest run packages/tui/test/screenshots.test.tsx', { stdio: 'inherit', env: { ...process.env, BB_SCREENSHOTS: '1' } })\"",
-    "test:install": "node tools/build/test/run-install-tests.mjs"
+    "test:install": "node tools/build/test/run-install-tests.mjs",
+    "package:msi": "npm run package && node tools/build/msi.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

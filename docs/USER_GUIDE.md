@@ -25,11 +25,14 @@
 
 ### 설치
 
-| 환경        | 방법                                                                                                     |
-| ----------- | -------------------------------------------------------------------------------------------------------- |
-| Windows x64 | 배포 zip을 풀고 `install.cmd` 실행(관리자 권한 불필요). Node.js가 들어 있어 따로 설치하지 않아도 됩니다. |
-| Linux x64   | tar.gz를 풀고 `./install.sh` (glibc 2.28 이상)                                                           |
-| 개발용      | 저장소에서 `npm install && npm run build` 후 `node packages/cli/dist/bin.js`                             |
+| 환경                  | 방법                                                                                                     |
+| --------------------- | -------------------------------------------------------------------------------------------------------- |
+| Windows (한 줄)       | PowerShell에서 `irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 \| iex`    |
+| Windows (MSI, 관리자) | `msiexec /i Blackbear-<버전>-x64.msi` (회사 배포 도구로 설치되는 경우가 많습니다)                        |
+| Windows x64           | 배포 zip을 풀고 `install.cmd` 실행(관리자 권한 불필요). Node.js가 들어 있어 따로 설치하지 않아도 됩니다. |
+| Linux (한 줄)         | `curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh \| sh`              |
+| Linux x64             | tar.gz를 풀고 `./install.sh` (glibc 2.28 이상)                                                           |
+| 개발용                | 저장소에서 `npm install && npm run build` 후 `node packages/cli/dist/bin.js`                             |
 
 설치하면 `blackbear` 명령이 생깁니다. 다른 프로그램과 이름이 겹치지 않으면 짧은 이름 `bb`도 쓸 수 있습니다.
 

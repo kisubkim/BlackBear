@@ -21,7 +21,7 @@
 
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
@@ -272,6 +272,22 @@ const winName = `Blackbear-${version}-win-x64`;
 const linuxNameOut = `Blackbear-${version}-linux-x64`;
 writeFileSync(join(release, `${winName}.zip`), zip(prefix(win, winName)));
 writeFileSync(join(release, `${linuxNameOut}.tar.gz`), tarGz(prefix(linux, linuxNameOut)));
+// Staging folder for the MSI (`npm run package:msi`, ADR 0014): the Windows files
+// without the per-user install scripts; "bb" in its own folder so the MSI can leave it out.
+const stage = join(release, 'msi-stage');
+rmSync(stage, { recursive: true, force: true });
+const perUser = new Set(['install.cmd', 'install.ps1', 'uninstall.cmd', 'uninstall.ps1', 'bb.cmd']);
+for (const entry of win.filter((e) => !perUser.has(e.path))) {
+  const target = join(stage, 'app', entry.path);
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, entry.data);
+}
+mkdirSync(join(stage, 'bb'), { recursive: true });
+writeFileSync(
+  join(stage, 'bb', 'bb.cmd'),
+  windowsText('@echo off\nrem Short command for Blackbear (MSI).\n"%~dp0..\\blackbear.cmd" %*\n'),
+);
+
 // Checksums to publish with the release (`sha256sum -c` / Get-FileHash).
 const releaseSums = [`${winName}.zip`, `${linuxNameOut}.tar.gz`]
   .map(

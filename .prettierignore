@@ -7,3 +7,4 @@ package-lock.json
 BLACKBEAR.md
 .blackbear
 docs/images
+tools/build/msi

@@ -6,6 +6,16 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-27 · MSI, 한 줄 설치, 전체 구조·배포 가이드 문서 (ADR 0014)
+
+- 사람의 요청: MSI 설치 프로그램, 한 줄 설치 준비(저장소는 나중에 공개), 처음 진행하는 사람을 위한 전체 구조 문서, 서버 설정부터 PC 확인까지 정리.
+- 결정: WiX 5.0.2 고정(6 이상은 공식 바이너리에 유지보수 비용 계약), 사용자 정의 동작 없음(MSI에 WiX 바이너리 없음), PATH 맨 끝 추가로 기존 bb 보호, 정책 폴더 SDDL. 한 줄 설치는 GitHub 릴리스 또는 사내 미러, 체크섬 불일치 시 거부.
+- 구현: `tools/build/msi/Blackbear.wxs`, `tools/build/msi.mjs`(`npm run package:msi`), `dotnet-tools.json`, `install/get.ps1`·`get.sh`, `tools/build/test/install-msi.ps1`(관리자용), `docs/OVERVIEW.md`, `docs/DEPLOYMENT_GUIDE.md`.
+- 확인: MSI 테이블·관리자 설치 추출, 로컬 미러로 한 줄 설치(Windows·WSL)와 체크섬 거부. 실제 MSI 설치는 관리자 권한 필요(점검 목록).
+- 의존성 변경: 빌드 도구 WiX 5.0.2(MS-RL, dotnet 도구, 배포물에 포함 안 됨).
+
+---
+
 ## 2026-10-27 · Phase 8 패키징·배포 (ADR 0013)
 
 - 사람의 요청: Phase 7 병합 후 Phase 8 진행, 끝까지 간 뒤 수정해 나가기.

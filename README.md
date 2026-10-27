@@ -21,19 +21,34 @@
 
 ## 문서
 
-| 문서                                           | 내용                                                                                                                                                         |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| [사용 설명서](docs/USER_GUIDE.md)              | 설치, 화면, 명령, 모드, 첨부, 검색, 세션 사용법 (화면 예시 포함)                                                                                             |
-| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                                                 |
-| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                                              |
-| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                                         |
-| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                                       |
-| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                                             |
-| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                                             |
-| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                                                 |
-| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                                      |
-| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                                            |
-| [ADR](docs/ADR/)                               | 결정 기록 0001~0013: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성, 기업 정책, 패키징 |
+| 문서                                           | 내용                                                                                                                                                                         |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [전체 구조](docs/OVERVIEW.md)                  | 처음 보는 사람을 위한 구성도, 동작 흐름, 저장 위치, 문서 지도                                                                                                                |
+| [배포 가이드](docs/DEPLOYMENT_GUIDE.md)        | LLM 서버·네트워크·검색·수집기·정책·PC 설치·확인 체크리스트                                                                                                                   |
+| [사용 설명서](docs/USER_GUIDE.md)              |                                                                                                                                                                              | 설치, 화면, 명령, 모드, 첨부, 검색, 세션 사용법 (화면 예시 포함) |
+| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                                                                 |
+| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                                                              |
+| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                                                         |
+| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                                                       |
+| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                                                             |
+| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                                                             |
+| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                                                                 |
+| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                                                      |
+| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                                                            |
+| [ADR](docs/ADR/)                               | 결정 기록 0001~0014: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성, 기업 정책, 패키징, MSI·한 줄 설치 |
+
+## 설치
+
+| 방법                 | 명령                                                                                        | 대상                              |
+| -------------------- | ------------------------------------------------------------------------------------------- | --------------------------------- |
+| 한 줄 설치 (Windows) | `irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 \| iex`      | 사용자 단위, 관리자 권한 불필요   |
+| 한 줄 설치 (Linux)   | `curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh \| sh` | 사용자 단위                       |
+| MSI (Windows)        | `msiexec /i Blackbear-<버전>-x64.msi /qn [POLICYDIR=<정책 폴더>]`                           | PC 전체(관리자), 사내 배포 도구용 |
+| 압축 파일            | 아래 "배포 파일로 설치"                                                                     | 사용자 단위                       |
+
+- 한 줄 설치는 체크섬(`SHA256SUMS.txt`)이 맞을 때만 설치합니다. 저장소가 공개되기 전이나 폐쇄망에서는 `BLACKBEAR_DOWNLOAD_BASE=<사내 미러 주소>`로 사내 웹 폴더(파일, `SHA256SUMS.txt`, `latest.txt`)에서 받습니다.
+- MSI는 `C:\Program Files\Blackbear`에 설치하고 시스템 PATH에 추가합니다. `POLICYDIR`의 정책은 관리자만 쓸 수 있는 `C:\ProgramData\Blackbear`로 복사합니다([ADR 0014](docs/ADR/0014-msi-and-one-line-install.md)).
+- 설치 후 새 터미널에서 `blackbear` 또는 `bb`로 실행합니다. 서버 설정부터 확인까지의 전체 순서는 [배포 가이드](docs/DEPLOYMENT_GUIDE.md)를 보세요.
 
 ## 배포 파일로 설치 (사용자)
 
@@ -51,7 +66,7 @@ Node.js를 따로 설치할 필요가 없습니다. 배포 파일에 Node.js 실
 - 압축 안에 `sbom.cdx.json`(CycloneDX SBOM), `THIRD_PARTY_NOTICES.txt`, 사용 설명서가 들어 있고, 릴리스의 `SHA256SUMS.txt`로 내려받은 파일을 확인할 수 있습니다. 코드 서명은 아직 하지 않았습니다.
 - 제거: 설치 폴더의 `uninstall.cmd` / `uninstall.sh` (설정·세션·로그 `~/.blackbear`는 남김).
 
-배포 파일 만들기(개발자): `npm run package` → `dist/release/`(두 압축 파일과 `SHA256SUMS.txt`). `npm run test:install`은 만든 패키지로 설치→doctor→대화→`bb` 충돌→제거 시나리오를 Windows(임시 프로필)와 WSL에서 돌립니다. 처음 한 번 Node.js 공식 배포본을 내려받아 체크섬(SHASUMS256)을 확인하고 `.cache/node/`에 보관합니다. 번들만 필요하면 `npm run bundle`(`dist/release/blackbear.mjs`, Node 22.13+로 `node blackbear.mjs` 실행).
+배포 파일 만들기(개발자): `npm run package` → `dist/release/`(두 압축 파일과 `SHA256SUMS.txt`), Windows에서 `npm run package:msi`는 MSI까지(WiX 5.0.2, `dotnet tool restore`로 받음, .NET SDK 필요). `npm run test:install`은 만든 패키지로 설치→doctor→대화→`bb` 충돌→제거 시나리오를 Windows(임시 프로필)와 WSL에서 돌립니다. 처음 한 번 Node.js 공식 배포본을 내려받아 체크섬(SHASUMS256)을 확인하고 `.cache/node/`에 보관합니다. 번들만 필요하면 `npm run bundle`(`dist/release/blackbear.mjs`, Node 22.13+로 `node blackbear.mjs` 실행).
 
 ## 요구 사항 (개발)
 
