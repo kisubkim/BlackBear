@@ -429,7 +429,21 @@ const server: SlashCommand<AppContext> = {
   args: '[이름 | add <주소> | remove <이름>]',
   description: 'LLM 서버 연결 목록 / 추가 / 전환',
   complete: (prefix, ctx) => {
-    if (!ctx.servers || prefix.includes(' ')) return [];
+    if (!ctx.servers) return [];
+    // "/server remove <name>": the saved connections to delete.
+    const removing = /^(?:remove|rm) (\S*)$/.exec(prefix);
+    if (removing) {
+      const typed = removing[1] ?? '';
+      return ctx.servers
+        .list()
+        .filter((s) => s.name.startsWith(typed))
+        .map((s) => ({
+          value: `remove ${s.name}`,
+          label: s.current ? `${s.name} (현재)` : s.name,
+          description: `삭제 · ${describeServer(s)}`,
+        }));
+    }
+    if (prefix.includes(' ')) return [];
     const saved = ctx.servers
       .list()
       .filter((s) => s.name.startsWith(prefix))
@@ -443,6 +457,13 @@ const server: SlashCommand<AppContext> = {
         value: 'add',
         label: 'add <주소> [이름]',
         description: '새 서버 등록 (주소를 이어서 입력)',
+        next: true,
+      },
+      {
+        value: 'remove',
+        label: 'remove <이름>',
+        description: '저장된 연결 삭제 (목록에서 고르기)',
+        next: true,
       },
       { value: 'list', label: 'list', description: '저장된 연결 목록과 사용법' },
     ].filter((c) => c.value.startsWith(prefix));
@@ -877,10 +898,12 @@ const LEVEL_TEXT: Record<ReasoningEffort | 'default', string> = {
   high: '깊게 생각 (느림)',
 };
 
-const level: SlashCommand<AppContext> = {
-  name: 'level',
+const effort: SlashCommand<AppContext> = {
+  name: 'effort',
+  // The earlier name, kept so typed habits keep working.
+  aliases: ['level'],
   args: '[수준]',
-  description: '추론 수준 보기 / 바꾸기 (지원하는 모델만 반영)',
+  description: '추론 수준(effort) 보기 / 바꾸기 (low · medium · high, 지원하는 모델만 반영)',
   complete: (prefix, ctx) =>
     (['default', ...REASONING_EFFORTS] as const)
       .filter((l) => l.startsWith(prefix))
@@ -895,12 +918,12 @@ const level: SlashCommand<AppContext> = {
   run: (args, ctx, io) => {
     const value = args.toLowerCase();
     if (value === '') {
-      io.print('info', `추론 수준: ${ctx.agent.reasoningEffort ?? 'default'}`);
+      io.print('info', `추론 수준(effort): ${ctx.agent.reasoningEffort ?? 'default'}`);
       return;
     }
     if (value === 'default') {
       ctx.agent.setReasoningEffort(undefined);
-      io.print('info', `추론 수준: ${LEVEL_TEXT.default}`);
+      io.print('info', `추론 수준(effort): ${LEVEL_TEXT.default}`);
       return;
     }
     const effort = REASONING_EFFORTS.find((e) => e === value);
@@ -911,7 +934,7 @@ const level: SlashCommand<AppContext> = {
     ctx.agent.setReasoningEffort(effort);
     io.print(
       'info',
-      `추론 수준: ${effort} (${LEVEL_TEXT[effort]}). 이 설정을 지원하지 않는 모델은 무시하거나 오류를 낼 수 있습니다.`,
+      `추론 수준(effort): ${effort} (${LEVEL_TEXT[effort]}). 이 설정을 지원하지 않는 모델은 무시하거나 오류를 낼 수 있습니다.`,
     );
   },
 };
@@ -958,7 +981,7 @@ const registry = new CommandRegistry<AppContext>([
   search,
   undo,
   changes,
-  level,
+  effort,
   sessions,
   resume,
   raw,

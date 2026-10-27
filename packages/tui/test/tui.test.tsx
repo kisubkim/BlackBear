@@ -676,8 +676,11 @@ describe('TUI', () => {
     await waitFor(() =>
       frame(app).includes('입력하신 내용: 이 화면 봐 [이미지 1] [파일: src/app.ts]'),
     );
-    const sent = agent.conversation.messages.find((m) => m.role === 'user');
+    // The image went to the model with that turn, and was not kept afterwards.
+    const request = (agent.llm as MockProvider).requests[0];
+    const sent = request?.messages.find((m) => m.role === 'user');
     expect(sent).toMatchObject({ images: [{ mime: 'image/png', data: 'iVBORw0KGgo=' }] });
+    expect(agent.conversation.messages.find((m) => m.role === 'user')).not.toHaveProperty('images');
     // The file goes after the text; the screen showed its size and the refused file.
     expect(sent?.content).toContain('<첨부 파일: src/app.ts>');
     expect(sent?.content).toContain('export const a = 1;');
@@ -1053,7 +1056,7 @@ describe('TUI', () => {
     keys.send('첫 질문은 이것');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('입력하신 내용: 첫 질문은 이것'));
-    keys.send('/level high');
+    keys.send('/effort high');
     keys.send(ENTER);
     await waitFor(() => agent.reasoningEffort === 'high');
     await waitFor(() => (frame(app).split('\n').at(-2) ?? '').includes('mock-echo high'));
@@ -1468,6 +1471,36 @@ describe('TUI: /server', () => {
     keys.send(ENTER);
     await waitFor(() => calls.includes('remove lab'));
     expect(calls).toEqual(['add http://127.0.0.1:11434 lab', 'use gpu', 'use old', 'remove lab']);
+    app.unmount();
+  });
+
+  it('offers the saved connections to remove after "/server remove "', async () => {
+    const { port, calls } = fakeServers();
+    const { app, keys } = setup({ servers: port });
+    keys.send('/server ');
+    await waitFor(() => frame(app).includes('remove <이름>'));
+    // Picking "remove" fills the input and opens the list of connections.
+    keys.send('rem');
+    await waitFor(() => frame(app).includes('(1/1)'));
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('삭제 ·'));
+    expect(frame(app)).toContain('› /server remove');
+    expect(frame(app)).toContain('gpu (현재)');
+    keys.send(ENTER);
+    await waitFor(() => calls.includes('remove gpu'));
+    app.unmount();
+  });
+
+  it('sets the reasoning effort with /effort, and still with the old /level', async () => {
+    const { app, keys, agent } = setup();
+    keys.send('/effort ');
+    await waitFor(() => frame(app).includes('default'));
+    expect(frame(app)).toContain('high');
+    keys.send(ESC);
+    keys.send('\x15'); // Ctrl+U
+    keys.send('/level low');
+    keys.send(ENTER);
+    await waitFor(() => agent.reasoningEffort === 'low');
     app.unmount();
   });
 });

@@ -71,8 +71,8 @@ function argumentItems<Ctx>(
     label: choice.label,
     description: choice.description ?? '',
     ...(choice.detail ? { detail: choice.detail } : {}),
-    fill: `/${command.name} ${choice.value}`,
-    run: `/${command.name} ${choice.value}`,
+    fill: `/${command.name} ${choice.value}${choice.next ? ' ' : ''}`,
+    run: choice.next ? null : `/${command.name} ${choice.value}`,
   }));
 }
 
@@ -86,7 +86,8 @@ export function slashPopup<Ctx>(
   let kind: SlashPopup['kind'];
   let items: PopupItem[];
   const command = /^\/(\S*)$/.exec(text);
-  const argument = /^\/(\S+) (\S*)$/.exec(text);
+  // The argument may have several words ("/server remove v"); each command decides.
+  const argument = /^\/(\S+) (.*)$/.exec(text);
   if (command) {
     kind = 'command';
     items = commandItems(registry, (command[1] ?? '').toLowerCase());

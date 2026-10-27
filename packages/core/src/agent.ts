@@ -552,6 +552,9 @@ export class Agent {
             : base;
         events.emit({ type: 'error', opId, code: error.code, message });
       }
+      // Pasted images went with this turn only; keeping them would hold up to
+      // megabytes each and resend them with every later request.
+      if (images.length > 0) this.conversation.dropImages();
       events.emit({ type: 'turn_end', opId, status, iterations, usage });
       this.logger.log(status === 'completed' ? 'info' : 'warn', 'agent.turn_end', {
         opId,

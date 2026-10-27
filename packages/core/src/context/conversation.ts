@@ -80,6 +80,22 @@ export class Conversation {
   }
 
   /**
+   * Removes pasted images from the history (their `[이미지 N]` marker stays in
+   * the text). Called when a turn ends: an image is sent with its own turn
+   * only, so it is not kept in memory or sent again with every later request.
+   */
+  dropImages(): number {
+    let dropped = 0;
+    this.history.forEach((m, i) => {
+      if (m.role === 'user' && m.images && m.images.length > 0) {
+        dropped += m.images.length;
+        this.history[i] = { role: 'user', content: m.content };
+      }
+    });
+    return dropped;
+  }
+
+  /**
    * Messages to send, trimmed to `budget` (in `measure` units). Trimming cuts
    * only at user-message boundaries so assistant tool calls are never separated
    * from their tool results; the latest user turn is always kept.

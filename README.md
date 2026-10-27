@@ -120,7 +120,7 @@ Mock 프로바이더는 네트워크를 쓰지 않고 입력을 되돌려 줍니
 Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 휠/PgUp 스크롤
 ```
 
-- 상태줄: 모드(Plan 파랑 · 수동 초록 · 편집 자동 노랑 · 자동 빨강) · 모델 · 추론 수준(`/level`, `기본`은 서버 기본값) · 작업 폴더 · 대화 제목(첫 질문), 오른쪽에 알림과 **맨 오른쪽에 context 사용량**. 그 아래 줄은 상황에 맞는 안내입니다.
+- 상태줄: 모드(Plan 파랑 · 수동 초록 · 편집 자동 노랑 · 자동 빨강) · 모델 · 추론 수준(`/effort`, `기본`은 서버 기본값) · 작업 폴더 · 대화 제목(첫 질문), 오른쪽에 알림과 **맨 오른쪽에 context 사용량**. 그 아래 줄은 상황에 맞는 안내입니다.
 - context 사용량 `context 21% (3.4K/16.4K)`: 다음 요청에 들어갈 시스템 지시·대화·도구 설명의 추정 토큰 수 / `contextTokens`. 서버가 알려 주는 실제 사용량으로 계속 보정합니다. 70% 이상 노랑, 90% 이상 빨강이며 `/status`에 자세히 나옵니다.
 - 작업 상태 줄은 항상 입력창 바로 위에 있습니다. 일하는 동안에는 "연어 낚는 중…" 같은 문구 위로 밝은 빛이 왼쪽에서 오른쪽으로 지나갑니다. 시간은 이번 실행에서 Blackbear가 일한 시간의 **누적**이며 메시지마다 0으로 돌아가지 않습니다. 쉬는 동안에는 마지막 작업이 끝난 시각도 함께 보입니다(`✧ 대기 중 · 누적 작업 1분 05초 · 마지막 작업 완료 14:32:05`).
 - 입력창에는 안내 문구를 두지 않습니다. 터미널은 조합 중인 한글을 프로그램에 보내지 않고 커서 위치에 직접 그리기 때문에, 안내 문구가 있으면 조합 중 글자와 겹쳐 보입니다. 안내는 상태줄 아래 줄에 있습니다.
@@ -426,7 +426,7 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 7 2027-
 - `agent.mode`: 시작할 때의 모드(기본 `manual`). 관리자 정책이 허용하지 않는 모드면 허용되는 가장 가까운 모드로 낮춥니다. 실행 옵션 `--mode <모드>`도 같습니다. 예전 `agent.approvalMode`는 `agent.mode`로 합쳐 읽습니다. `--resume`으로 연 세션도 이 모드로 시작합니다.
 - `timeoutMs`: 비스트리밍은 요청 전체, 스트리밍은 첫 응답까지와 청크 사이 최대 대기 시간입니다.
 - `contextTokens`: 서버의 컨텍스트 길이(vLLM `--max-model-len`). 지정하면 토큰 예산으로 오래된 대화를 잘라냅니다. 토큰 수는 근사치로 시작해 서버가 알려 주는 `usage.prompt_tokens`로 보정합니다. 지정하지 않으면 문자 수(`agent.maxContextChars`) 기준입니다.
-- `reasoningEffort`: 추론 수준(`low`/`medium`/`high`)을 `reasoning_effort`로 보냅니다. 지원하는 모델(예: vLLM의 gpt-oss)에서만 의미가 있고, 빼면 아무것도 보내지 않습니다(서버 기본값). TUI에서 `/level`로 바꿀 수 있습니다.
+- `reasoningEffort`: 추론 수준(`low`/`medium`/`high`)을 `reasoning_effort`로 보냅니다. 지원하는 모델(예: vLLM의 gpt-oss)에서만 의미가 있고, 빼면 아무것도 보내지 않습니다(서버 기본값). TUI에서 `/effort`로 바꿀 수 있습니다(예전 이름 `/level`도 됨).
 - `toolCalling`: 서버가 도구 호출을 지원하도록 띄운 경우에만 `true`로 하세요(아래 "LLM 서버별 연결"). 지원하지 않는 서버·모델에서는 HTTP 400이 나며, 화면에 서버 메시지가 함께 표시됩니다.
 - API 키는 설정 파일에 넣을 수 없습니다. 키를 담은 **환경 변수 이름**만 `apiKeyEnv`에 적습니다.
 - 사용자 설정은 정책을 **좁히기만** 할 수 있습니다: `restrictions.allowedEndpoints`(관리자 허용 범위 안의 항목만 유효), `restrictions.disabledTools`, `restrictions.deniedFiles`(민감 파일 추가), `restrictions.approval.read`·`restrictions.approval.write`(더 엄격하게만, 예: `"ask"`), 더 낮은 `agent.maxIterations`·`session.retentionDays`.

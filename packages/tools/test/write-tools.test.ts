@@ -365,4 +365,25 @@ describe('undo', () => {
     expect(read('src/app.ts')).toBe(original);
     expect(sha256(read('src/app.ts'))).toBe(sha256(original));
   });
+
+  it('lets go of the oldest in-memory originals past the memory limit', async () => {
+    const memoryJournal = new ChangeJournal({ maxMemoryBytes: 3_000 });
+    const local = { ...ctx, changes: memoryJournal };
+    // Each original is a little over a third of the limit, so the third edit drops the first.
+    const big = 'x'.repeat(1_010);
+    for (const [i, name] of ['big1.txt', 'big2.txt', 'big3.txt'].entries()) {
+      writeFileSync(join(root, name), `${big}${i}\n`);
+      await editFileTool.execute(
+        { path: name, old_string: `${i}\n`, new_string: `${i}!\n` },
+        local,
+      );
+    }
+    // The two latest changes can still be undone; the first lost its original.
+    await memoryJournal.undoLast();
+    await memoryJournal.undoLast();
+    await expect(memoryJournal.undoLast()).rejects.toMatchObject({
+      code: ErrorCode.UndoRefused,
+      message: '백업을 찾을 수 없습니다.',
+    });
+  });
 });

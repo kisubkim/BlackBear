@@ -49,9 +49,11 @@ export type ChangeState = 'current' | 'modified' | 'missing' | 'undone';
 export interface ChangeJournalOptions {
   /**
    * Folder for backups of the originals (created on first use, owner-only).
-   * Without one, originals are kept in memory for the life of the process.
+   * Without one, originals are kept in memory, up to `maxMemoryBytes`.
    */
   backupDir?: string | undefined;
+  /** Memory limit for originals without a backup folder (default MAX_MEMORY_BACKUP_BYTES). */
+  maxMemoryBytes?: number;
 }
 
 async function currentHash(absolute: string): Promise<string | null> {
@@ -84,11 +86,15 @@ export async function writeAtomic(absolute: string, data: Buffer): Promise<void>
   }
 }
 
+/** Most memory the in-memory backups (no backup folder) may take. */
+export const MAX_MEMORY_BACKUP_BYTES = 32 * 1024 * 1024;
+
 export class ChangeJournal {
   private readonly reads = new Map<string, string>();
   private readonly records: ChangeRecord[] = [];
   /** Originals kept in memory when there is no backup folder. */
   private readonly memory = new Map<number, Buffer>();
+  private memoryBytes = 0;
   private seq = 0;
 
   constructor(private readonly options: ChangeJournalOptions = {}) {}
@@ -192,6 +198,18 @@ export class ChangeJournal {
     const path = this.backupPath(seq);
     if (!path) {
       this.memory.set(seq, original);
+      this.memoryBytes += original.length;
+      // Without a backup folder (--ephemeral) the originals live in memory: the
+      // oldest are let go past the limit, and only those changes cannot be undone.
+      for (const [old, data] of this.memory) {
+        if (
+          this.memoryBytes <= (this.options.maxMemoryBytes ?? MAX_MEMORY_BACKUP_BYTES) ||
+          old === seq
+        )
+          break;
+        this.memory.delete(old);
+        this.memoryBytes -= data.length;
+      }
       return;
     }
     await mkdir(dirname(path), { recursive: true, mode: 0o700 });

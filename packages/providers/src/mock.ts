@@ -29,6 +29,9 @@ export interface MockProviderOptions {
  * message mentions time ("시간"/"time") and `current_time` is offered, it
  * first calls that tool, to demonstrate tool events.
  */
+/** Requests the mock remembers (tests look at the first few). */
+const MAX_KEPT_REQUESTS = 200;
+
 export class MockProvider implements LlmProvider {
   readonly id = 'mock';
   readonly label = 'mock (네트워크 없음)';
@@ -49,6 +52,8 @@ export class MockProvider implements LlmProvider {
 
   async *streamChat(request: ChatRequest, signal?: AbortSignal): AsyncGenerator<ProviderChunk> {
     this.requests.push(request);
+    // Long --mock sessions: only the latest requests are kept for inspection.
+    if (this.requests.length > MAX_KEPT_REQUESTS) this.requests.shift();
     const turn = this.script.shift() ?? this.echo(request);
     const words = turn.text ? turn.text.split(/(?<=\s)/) : [];
     for (const word of words) {

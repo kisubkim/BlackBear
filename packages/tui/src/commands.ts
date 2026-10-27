@@ -45,6 +45,11 @@ export interface ArgChoice {
   description?: string;
   /** Optional second, dimmed line (e.g. a session's last question). */
   detail?: string;
+  /**
+   * A sub-command that needs more input (e.g. "/server remove"): Enter fills
+   * it with a trailing space, which opens its own list, instead of running it.
+   */
+  next?: boolean;
 }
 
 export interface ParsedCommand {

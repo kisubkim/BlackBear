@@ -203,7 +203,7 @@ CREATE TABLE messages (session_id TEXT REFERENCES sessions(id) ON DELETE CASCADE
 - 키와 마우스(SGR 1006)는 `KeyParser`가 해석합니다. 마우스 좌표는 렌더 직후 기록한 화면 배치(`ScreenMap`)로 목록 항목에 대응시킵니다.
 - 종료 시 대체 화면을 벗어난 뒤 대화를 일반 화면에 출력해 터미널 스크롤백에 남깁니다.
 
-슬래시 명령(구현): `/help` `/status` `/new`(`/clear`) `/model` `/mode` `/level` `/sessions` `/resume` `/raw` `/alerts` `/exit`(`/quit`).
+슬래시 명령(구현): `/help` `/status` `/new`(`/clear`) `/model` `/mode` `/effort`(`/level`) `/sessions` `/resume` `/raw` `/alerts` `/exit`(`/quit`).
 
 ## 9. 오류 처리
 
