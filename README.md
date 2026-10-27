@@ -21,19 +21,19 @@
 
 ## 문서
 
-| 문서                                           | 내용                                                                                                                                                 |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [사용 설명서](docs/USER_GUIDE.md)              | 설치, 화면, 명령, 모드, 첨부, 검색, 세션 사용법 (화면 예시 포함)                                                                                     |
-| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                                         |
-| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                                      |
-| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                                 |
-| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                               |
-| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                                     |
-| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                                     |
-| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                                         |
-| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                              |
-| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                                    |
-| [ADR](docs/ADR/)                               | 결정 기록 0001~0012: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성, 기업 정책 |
+| 문서                                           | 내용                                                                                                                                                         |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [사용 설명서](docs/USER_GUIDE.md)              | 설치, 화면, 명령, 모드, 첨부, 검색, 세션 사용법 (화면 예시 포함)                                                                                             |
+| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                                                 |
+| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                                              |
+| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                                         |
+| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                                       |
+| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                                             |
+| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                                             |
+| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                                                 |
+| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                                      |
+| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                                            |
+| [ADR](docs/ADR/)                               | 결정 기록 0001~0013: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성, 기업 정책, 패키징 |
 
 ## 배포 파일로 설치 (사용자)
 
@@ -47,9 +47,11 @@ Node.js를 따로 설치할 필요가 없습니다. 배포 파일에 Node.js 실
 - 설치하지 않고 압축을 푼 폴더에서 `blackbear.cmd` / `./blackbear`로 바로 실행해도 됩니다.
 - `bb` 단축 명령은 같은 이름의 다른 명령(예: babashka)이 없을 때만 등록합니다.
 - 설치 후 관리자 정책(`policy.json`)을 두고 `blackbear doctor`로 점검하세요. 자세한 내용은 배포 파일 안의 `README-설치.txt`.
+- **관리자 정책 배포**(관리자, [ADR 0013](docs/ADR/0013-packaging.md)): 압축 안의 `install-policy.cmd <policy.json> [policy-signing.json]`(관리자 권한, `%ProgramData%\Blackbear`를 관리자만 쓰고 사용자는 읽기만 하게 만듦) / `sudo ./install-policy.sh ...`(`/etc/blackbear`, root 0644). 이렇게 둔 정책은 `doctor`에서 "관리형"으로 나옵니다.
+- 압축 안에 `sbom.cdx.json`(CycloneDX SBOM), `THIRD_PARTY_NOTICES.txt`, 사용 설명서가 들어 있고, 릴리스의 `SHA256SUMS.txt`로 내려받은 파일을 확인할 수 있습니다. 코드 서명은 아직 하지 않았습니다.
 - 제거: 설치 폴더의 `uninstall.cmd` / `uninstall.sh` (설정·세션·로그 `~/.blackbear`는 남김).
 
-배포 파일 만들기(개발자): `npm run package` → `dist/release/`. 처음 한 번 Node.js 공식 배포본을 내려받아 체크섬(SHASUMS256)을 확인하고 `.cache/node/`에 보관합니다. 번들만 필요하면 `npm run bundle`(`dist/release/blackbear.mjs`, Node 22.13+로 `node blackbear.mjs` 실행).
+배포 파일 만들기(개발자): `npm run package` → `dist/release/`(두 압축 파일과 `SHA256SUMS.txt`). `npm run test:install`은 만든 패키지로 설치→doctor→대화→`bb` 충돌→제거 시나리오를 Windows(임시 프로필)와 WSL에서 돌립니다. 처음 한 번 Node.js 공식 배포본을 내려받아 체크섬(SHASUMS256)을 확인하고 `.cache/node/`에 보관합니다. 번들만 필요하면 `npm run bundle`(`dist/release/blackbear.mjs`, Node 22.13+로 `node blackbear.mjs` 실행).
 
 ## 요구 사항 (개발)
 

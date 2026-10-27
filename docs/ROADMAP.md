@@ -161,6 +161,8 @@
 
 완료 기준: 깨끗한 VM(Windows 11, Ubuntu, WSL)에서 설치→`doctor`→대화→제거 시나리오 통과, `bb` 충돌 시 미등록 테스트.
 
+구현(2026-10-27, [ADR 0013](ADR/0013-packaging.md)): 정책 배포 스크립트(`install-policy.cmd`·`.sh`, 관리자만 쓰기), 압축에 CycloneDX SBOM·설명서, 릴리스 `SHA256SUMS.txt`, `install.ps1 -NoPath`, 설치 시나리오 자동 테스트(`npm run test:install`: Windows 임시 프로필·WSL, `bb` 충돌 미등록 포함). 남은 것: 깨끗한 VM 확인, 관리자 권한 정책 배포 확인, 코드 서명(인증서 필요), SEA(보류).
+
 1차 구현(2026-10-24, Phase 7 전 사내 시험용):
 
 - `npm run package`: esbuild 단일 번들 + Node.js 공식 런타임(체크섬 검증) + 실행·설치·제거 스크립트 → Windows x64 zip, Linux x64 tar.gz. 사용자 단위 설치(관리자 권한 없음), `bb` 충돌 시 미등록.

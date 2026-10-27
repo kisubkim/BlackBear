@@ -6,6 +6,16 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-27 · Phase 8 패키징·배포 (ADR 0013)
+
+- 사람의 요청: Phase 7 병합 후 Phase 8 진행, 끝까지 간 뒤 수정해 나가기.
+- 결정(AI 제안): 프로그램은 사용자 단위, 정책은 관리자 스크립트로 따로 배포(MSI 없음). 코드 서명은 인증서가 없어 절차만, 대신 SHA256SUMS. SEA 계속 보류.
+- 구현: `install-policy.ps1/.cmd/.sh`, SBOM(`sbom.cdx.json`)·설명서 동봉, `SHA256SUMS.txt`, `install.ps1 -NoPath`, 제거 시 PATH는 필요할 때만 수정, `npm run test:install`(Windows 임시 프로필, WSL).
+- 확인: 개발 PC와 WSL에서 설치→doctor→대화→bb 충돌→제거(+ root로 정책 배포 권한) 통과.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-10-27 · Phase 7 기업 정책 (ADR 0012)
 
 - 사람의 요청: 다음 단계(Phase 7) 진행.

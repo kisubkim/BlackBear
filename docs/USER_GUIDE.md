@@ -42,7 +42,7 @@
 | Windows | `C:\ProgramData\Blackbear\policy.json` |
 | Linux   | `/etc/blackbear/policy.json`           |
 
-시험용으로는 시스템 정책이 없는 PC에서 환경 변수 `BLACKBEAR_ADMIN_POLICY=<정책 파일 경로>`로 지정할 수 있습니다. 정책 형식은 [README](../README.md#1-관리자-정책)를 참고하세요.
+관리자는 압축 안의 `install-policy.cmd`(Windows, 관리자 권한) 또는 `sudo ./install-policy.sh`(Linux)로 정책을 배포합니다. 이 방법으로 두면 사용자가 정책을 바꿀 수 없고 `doctor`에 "관리형"으로 나옵니다. 시험용으로는 시스템 정책이 없는 PC에서 환경 변수 `BLACKBEAR_ADMIN_POLICY=<정책 파일 경로>`로 지정할 수 있습니다. 정책 형식은 [README](../README.md#1-관리자-정책)를 참고하세요.
 
 ### 서버 연결과 점검
 

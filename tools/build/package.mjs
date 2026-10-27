@@ -8,6 +8,10 @@
  *
  *   dist/release/Blackbear-<version>-win-x64.zip
  *   dist/release/Blackbear-<version>-linux-x64.tar.gz
+ *   dist/release/SHA256SUMS.txt          (checksums of the two archives)
+ *
+ * Both carry the CycloneDX SBOM of the shipped dependencies (sbom.cdx.json),
+ * the third-party notices and the admin policy deployment scripts (ADR 0012).
  *
  * Node.js downloads are verified against the release's SHASUMS256.txt and
  * cached in `.cache/node/`. Archives are written by this script (zip and tar
@@ -21,6 +25,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateRawSync, gunzipSync, gzipSync } from 'node:zlib';
+import { generateSbom } from '../compliance/dist/sbom.js';
 
 /** Runtime shipped in the packages (Node.js LTS). */
 const NODE_VERSION = '24.22.1';
@@ -117,6 +122,11 @@ const common = [
   { path: 'blackbear.mjs', data: readFileSync(join(release, 'blackbear.mjs')) },
   { path: 'COPYRIGHT', data: readFileSync(join(release, 'COPYRIGHT')) },
   { path: 'THIRD_PARTY_NOTICES.txt', data: readFileSync(join(release, 'THIRD_PARTY_NOTICES.txt')) },
+  // Production dependencies only: what is inside the bundle.
+  {
+    path: 'sbom.cdx.json',
+    data: Buffer.from(`${JSON.stringify(generateSbom(root, true), null, 2)}\n`),
+  },
   { path: 'node/LICENSE', data: nodeLicense.data },
   ...readdirSync(join(root, 'examples'))
     .filter((f) => f.endsWith('.json'))
@@ -141,7 +151,11 @@ const win = [
     data: windowsText(text(join(templates, 'win', f))),
   })),
   { path: 'bb.cmd', data: windowsText(text(join(templates, 'win', 'blackbear.cmd'))) },
-  ...['install.ps1', 'uninstall.ps1'].map((f) => ({
+  {
+    path: 'install-policy.cmd',
+    data: windowsText(text(join(templates, 'win', 'install-policy.cmd'))),
+  },
+  ...['install.ps1', 'uninstall.ps1', 'install-policy.ps1'].map((f) => ({
     path: f,
     data: windowsText(text(join(templates, 'win', f)), true),
   })),
@@ -151,7 +165,7 @@ const linux = [
   ...common,
   { path: 'README-설치.txt', data: Buffer.from(guide, 'utf8') },
   { path: 'node/node', data: nodeLinux.data, mode: 0o755 },
-  ...['blackbear', 'install.sh', 'uninstall.sh'].map((f) => ({
+  ...['blackbear', 'install.sh', 'uninstall.sh', 'install-policy.sh'].map((f) => ({
     path: f,
     data: Buffer.from(text(join(templates, 'linux', f)).replace(/\r\n/g, '\n'), 'utf8'),
     mode: 0o755,
@@ -258,6 +272,16 @@ const winName = `Blackbear-${version}-win-x64`;
 const linuxNameOut = `Blackbear-${version}-linux-x64`;
 writeFileSync(join(release, `${winName}.zip`), zip(prefix(win, winName)));
 writeFileSync(join(release, `${linuxNameOut}.tar.gz`), tarGz(prefix(linux, linuxNameOut)));
+// Checksums to publish with the release (`sha256sum -c` / Get-FileHash).
+const releaseSums = [`${winName}.zip`, `${linuxNameOut}.tar.gz`]
+  .map(
+    (f) =>
+      `${createHash('sha256')
+        .update(readFileSync(join(release, f)))
+        .digest('hex')}  ${f}`,
+  )
+  .join('\n');
+writeFileSync(join(release, 'SHA256SUMS.txt'), `${releaseSums}\n`);
 process.stdout.write(
   `dist/release/${winName}.zip\ndist/release/${linuxNameOut}.tar.gz\n(Node.js v${NODE_VERSION} 포함)\n`,
 );

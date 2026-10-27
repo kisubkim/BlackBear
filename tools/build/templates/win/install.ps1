@@ -7,7 +7,9 @@
 # User data in %USERPROFILE%\.blackbear (settings, sessions, logs) is never removed.
 
 param(
-  [string]$Dir = (Join-Path $env:LOCALAPPDATA 'Programs\Blackbear')
+  [string]$Dir = (Join-Path $env:LOCALAPPDATA 'Programs\Blackbear'),
+  # Leave the user PATH alone (managed deployments, install tests).
+  [switch]$NoPath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -29,8 +31,8 @@ if (Test-Path $Dir) {
   New-Item -ItemType Directory -Force $Dir | Out-Null
 }
 
-$items = @('blackbear.mjs', 'blackbear.cmd', 'bb.cmd', 'node', 'examples', 'COPYRIGHT',
-  'THIRD_PARTY_NOTICES.txt', 'uninstall.ps1', 'uninstall.cmd', 'README-설치.txt')
+$items = @('blackbear.mjs', 'blackbear.cmd', 'bb.cmd', 'node', 'examples', 'docs', 'COPYRIGHT',
+  'THIRD_PARTY_NOTICES.txt', 'sbom.cdx.json', 'uninstall.ps1', 'uninstall.cmd', 'README-설치.txt')
 foreach ($item in $items) {
   Copy-Item -Recurse -Force (Join-Path $src $item) $Dir
 }
@@ -40,7 +42,7 @@ Get-ChildItem -Recurse -File $Dir | Unblock-File
 # User PATH
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $parts = @(($userPath -split ';') | Where-Object { $_ -ne '' })
-if ($parts -notcontains $Dir) {
+if (-not $NoPath -and $parts -notcontains $Dir) {
   [Environment]::SetEnvironmentVariable('Path', (($parts + $Dir) -join ';'), 'User')
   Write-Host "사용자 PATH에 추가했습니다: $Dir"
 }
@@ -70,5 +72,5 @@ Write-Host '  blackbear doctor     점검(정책, 설정, 서버 연결)'
 Write-Host '  blackbear            대화 시작'
 Write-Host ''
 Write-Host '관리자 정책이 없으면 모든 서버가 거부됩니다(기본 거부). 받은 정책 파일을 다음 중 하나로 적용하세요:'
-Write-Host '  - C:\ProgramData\Blackbear\policy.json 에 복사 (관리자 권한 필요, 정식)'
+Write-Host '  - 관리자 권한으로 install-policy.cmd <policy.json> [policy-signing.json] (정식, 폴더 권한까지 설정)'
 Write-Host '  - setx BLACKBEAR_ADMIN_POLICY "<정책 파일 경로>" (시스템 정책이 없을 때만, 시험용)'

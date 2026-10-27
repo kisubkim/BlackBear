@@ -12,8 +12,11 @@ if (-not (Test-Path (Join-Path $Dir 'blackbear.mjs'))) {
 }
 
 $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-$parts = @(($userPath -split ';') | Where-Object { $_ -ne '' -and $_ -ne $Dir })
-[Environment]::SetEnvironmentVariable('Path', ($parts -join ';'), 'User')
+$parts = @(($userPath -split ';') | Where-Object { $_ -ne '' })
+# Only rewritten when Blackbear is in it (installed without -NoPath).
+if ($parts -contains $Dir) {
+  [Environment]::SetEnvironmentVariable('Path', (($parts | Where-Object { $_ -ne $Dir }) -join ';'), 'User')
+}
 
 Set-Location $env:TEMP
 # uninstall.cmd is still running from this folder: remove everything else now and

@@ -32,6 +32,11 @@ Node.js 실행 파일(v{{NODE_VERSION}})이 함께 들어 있어 따로 설치�
    Linux   : ~/.local/share/blackbear/uninstall.sh
    설정·세션·로그(~/.blackbear)는 지우지 않습니다.
 
+관리자 정책 배포(관리자): Windows는 관리자 권한으로 install-policy.cmd <policy.json> [policy-signing.json],
+  Linux는 sudo ./install-policy.sh <policy.json> [policy-signing.json]. 사용자가 바꿀 수 없는 위치에 둡니다.
+
+SBOM: sbom.cdx.json (CycloneDX, 포함된 의존성 목록)
+
 사용 설명서: docs/USER_GUIDE.md (화면 예시는 docs/images, Markdown 미리보기에서 보기 좋음)
 
 저작권과 제3자 라이선스: COPYRIGHT, THIRD_PARTY_NOTICES.txt, node/LICENSE

@@ -63,7 +63,17 @@
 | 감사 로그 전송         | `telemetry.otlp.auditLogs: true` → 수집기에 logs가 들어오는지, 속성에 경로·질문이 없는지                                         | 사내 수집기         |
 | 동시 실행 체인         | 흑곰 두 개를 동시에 쓰고 `audit verify` → 이상 없음                                                                              | —                   |
 
-## 7. 그 밖에
+## 7. 설치·배포 (Phase 8)
+
+| 항목                | 확인할 것                                                                                                                                          | 필요한 환경         |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| 깨끗한 VM           | Windows 11·Ubuntu 새 VM에서 압축 풀기 → 설치 → `doctor` → 실제 서버와 대화 → 제거 (`npm run test:install`은 개발 PC·WSL에서만 통과)                | VM                  |
+| 정책 배포 (Windows) | 관리자 권한으로 `install-policy.cmd policy.json` → 일반 사용자 `doctor`에서 "정책 위치 권한 [OK] 관리형", 일반 사용자가 policy.json을 고칠 수 없음 | Windows 관리자 권한 |
+| 정책 배포 (Linux)   | `sudo ./install-policy.sh policy.json` → `/etc/blackbear` root 0644, `doctor` 관리형                                                               | Linux + sudo        |
+| 코드 서명           | 사내 인증서로 스크립트 서명 절차 정하기(ADR 0013 §3)                                                                                               | 코드 서명 인증서    |
+| 체크섬              | 릴리스의 `SHA256SUMS.txt`로 내려받은 파일 확인                                                                                                     | —                   |
+
+## 8. 그 밖에
 
 - Windows Terminal 외 터미널(VS Code 통합 터미널, conhost)에서 Alt+V·Ctrl+R 키가 전달되는지.
 - 배포 패키지(`npm run package`)로 설치한 상태에서 위 항목 중 핵심(대화, 도구, 검색, 첨부)이 동작하는지.

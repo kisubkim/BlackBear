@@ -19,7 +19,7 @@ if [ -d "$DIR" ] && [ -n "$(ls -A "$DIR")" ] && [ ! -f "$DIR/blackbear.mjs" ]; t
 fi
 rm -rf "$DIR"
 mkdir -p "$DIR" "$BIN"
-for item in blackbear.mjs blackbear node examples COPYRIGHT THIRD_PARTY_NOTICES.txt uninstall.sh README-설치.txt; do
+for item in blackbear.mjs blackbear node examples docs COPYRIGHT THIRD_PARTY_NOTICES.txt sbom.cdx.json uninstall.sh README-설치.txt; do
   cp -R "$SRC/$item" "$DIR/"
 done
 chmod 755 "$DIR/blackbear" "$DIR/node/node" "$DIR/uninstall.sh"
@@ -55,5 +55,5 @@ echo "  blackbear doctor     점검(정책, 설정, 서버 연결)"
 echo "  blackbear            대화 시작"
 echo ""
 echo "관리자 정책이 없으면 모든 서버가 거부됩니다(기본 거부). 받은 정책 파일을 다음 중 하나로 적용하세요:"
-echo "  - /etc/blackbear/policy.json 에 복사 (root 필요, 정식)"
+echo "  - sudo ./install-policy.sh <policy.json> [policy-signing.json] (정식, root 소유 0644로 배포)"
 echo "  - export BLACKBEAR_ADMIN_POLICY=<정책 파일 경로> (시스템 정책이 없을 때만, 시험용)"
