@@ -79,7 +79,7 @@ export function effortEditorRows(
     });
   };
   EFFORT_LEVELS.forEach((level, i) => item(i, state.levels.has(level), level, EFFORT_TEXT[level]));
-  item(EFFORT_LEVELS.length, state.numbers, '1~100', '숫자로 지정 (DeepSeek V4.1 등)');
+  item(EFFORT_LEVELS.length, state.numbers, '1~100', '숫자로 지정');
   if (state.view.spec.note) {
     rows.push({ text: truncateToWidth(`  참고: ${state.view.spec.note}`, width), tone: 'note' });
   }
