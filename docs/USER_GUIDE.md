@@ -83,7 +83,7 @@ blackbear                                # 대화 화면 실행
 ![도구를 쓰며 답하는 모습](images/03-chat-tools.svg)
 
 - 도구 줄의 "결과 N줄 Ctrl+O로 보기"는 모델이 본 내용입니다. **Ctrl+O**로 펼치고 접습니다.
-- 답은 Markdown 서식(제목·목록·표·코드)으로 보입니다. `/raw`로 원문을 볼 수 있습니다.
+- 답은 Markdown 서식(제목·목록·표·코드)으로 보입니다. `/markdown off`로 원문을 볼 수 있습니다.
 - 작업 중에 입력하면 대기열에 쌓였다가 차례로 보내집니다. **Esc**는 진행 중인 답을 멈춥니다.
 
 ---
@@ -110,7 +110,7 @@ blackbear                                # 대화 화면 실행
 | `/save [메모]`                | 작업 상태와 세션 기록 저장                                                                                         |
 | `/compact [남길 내용]`        | 이전 대화를 요약해 context 줄이기                                                                                  |
 | `/resume` · `/sessions`       | 세션 이어 가기 · 세션 목록                                                                                         |
-| `/raw`                        | 답을 Markdown 원문으로 보기                                                                                        |
+| `/markdown [on\|off]`         | 답변을 서식(on)이나 Markdown 원문(off)으로 보기 (예전 이름 `/raw`)                                                 |
 | `/alerts`                     | 알림 목록(F2와 같음)                                                                                               |
 | `/exit`                       | 종료                                                                                                               |
 

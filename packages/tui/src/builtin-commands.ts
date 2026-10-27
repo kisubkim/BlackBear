@@ -187,6 +187,8 @@ export interface AppContext {
   statusRows(): readonly TableRow[];
   /** Switches answers between Markdown rendering and raw text; returns the new state. */
   toggleMarkdown(): boolean;
+  /** Whether answers are shown formatted now. */
+  markdownOn(): boolean;
   /** Opens the alert list above the input. */
   openAlerts(): void;
 }
@@ -1045,12 +1047,39 @@ const effort: SlashCommand<AppContext> = {
   },
 };
 
-const raw: SlashCommand<AppContext> = {
-  name: 'raw',
-  description: '답변을 Markdown 원문으로 보기 / 다시 서식으로 보기',
-  run: (_args, ctx, io) => {
-    const on = ctx.toggleMarkdown();
-    io.print('info', on ? '답변을 서식(Markdown)으로 표시합니다.' : '답변을 원문으로 표시합니다.');
+const markdown: SlashCommand<AppContext> = {
+  name: 'markdown',
+  // The earlier name, kept so typed habits keep working.
+  aliases: ['raw'],
+  args: '[on|off]',
+  description: '답변을 서식(on) / Markdown 원문(off)으로 보기',
+  complete: (prefix, ctx) => {
+    const on = ctx.markdownOn();
+    return [
+      {
+        value: 'on',
+        label: 'on',
+        description: `서식으로 보기 (제목·목록·표·코드)${on ? ' · 현재' : ''}`,
+      },
+      {
+        value: 'off',
+        label: 'off',
+        description: `원문으로 보기 (Markdown 기호 그대로)${on ? '' : ' · 현재'}`,
+      },
+    ].filter((c) => c.value.startsWith(prefix.toLowerCase()));
+  },
+  run: (args, ctx, io) => {
+    const value = args.trim().toLowerCase();
+    if (value !== '' && value !== 'on' && value !== 'off') {
+      io.print('error', `on 또는 off 입니다: ${args}`);
+      return;
+    }
+    const want = value === '' ? !ctx.markdownOn() : value === 'on';
+    if (want !== ctx.markdownOn()) ctx.toggleMarkdown();
+    io.print(
+      'info',
+      want ? '답변을 서식(Markdown)으로 표시합니다.' : '답변을 원문으로 표시합니다.',
+    );
   },
 };
 
@@ -1090,7 +1119,7 @@ const registry = new CommandRegistry<AppContext>([
   effort,
   sessions,
   resume,
-  raw,
+  markdown,
   alerts,
   exit,
 ]);

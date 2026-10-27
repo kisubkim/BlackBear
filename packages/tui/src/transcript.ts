@@ -143,7 +143,7 @@ export const DIFF_COLLAPSED_ROWS = 12;
 export interface RowOptions {
   /** Show tool result previews under tool lines (Ctrl+O). */
   expanded?: boolean;
-  /** Render assistant messages as Markdown (`ui.markdown`, /raw toggles it). */
+  /** Render assistant messages as Markdown (`ui.markdown`, /markdown toggles it). */
   markdown?: boolean;
 }
 

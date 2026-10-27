@@ -401,7 +401,7 @@ export const UserConfigSchema = z
         mouse: z.boolean().default(true),
         /** Print the conversation to the normal screen when the TUI exits. */
         printTranscriptOnExit: z.boolean().default(true),
-        /** Show answers formatted as Markdown (headings, lists, tables, code); /raw switches it. */
+        /** Show answers formatted as Markdown (headings, lists, tables, code); /markdown switches it. */
         markdown: z.boolean().default(true),
         /** Show the state in the terminal (tab) title: a spinner while working. */
         terminalTitle: z.boolean().default(true),

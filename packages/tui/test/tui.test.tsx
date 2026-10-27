@@ -1035,17 +1035,29 @@ describe('TUI', () => {
     app.unmount();
   });
 
-  it('formats answers as Markdown and shows the raw text after /raw', async () => {
+  it('formats answers as Markdown and shows the raw text after /markdown off', async () => {
     const { app, keys } = setup({ script: [{ text: '## 요약\n- **굵은** 항목\n- `코드`' }] });
     keys.send('정리해줘');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('• 굵은 항목'));
     expect(frame(app)).toContain('✦ 요약');
     expect(frame(app)).not.toContain('**');
-    keys.send('/raw');
+    keys.send('/markdown ');
+    await waitFor(
+      () =>
+        frame(app).includes('on · 현재') ||
+        frame(app).includes('서식으로 보기 (제목·목록·표·코드) · 현재'),
+    );
+    keys.send(ESC);
+    keys.send('');
+    keys.send('/markdown off');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('- **굵은** 항목'));
     expect(frame(app)).toContain('## 요약');
+    // The old name still works.
+    keys.send('/raw on');
+    keys.send(ENTER);
+    await waitFor(() => !frame(app).includes('- **굵은** 항목'));
     app.unmount();
   });
 

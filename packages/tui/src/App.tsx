@@ -141,7 +141,7 @@ export interface AppProps {
   alerts?: AlertCenter;
   /** Working folder shown in the status line. */
   workspace?: string;
-  /** Render answers as Markdown (`ui.markdown`); /raw switches it. */
+  /** Render answers as Markdown (`ui.markdown`); /markdown switches it. */
   markdown?: boolean;
   /**
    * The screen's last row (see footer.ts). Given by the terminal front end;
@@ -1169,6 +1169,7 @@ export function App(props: AppProps) {
         setLines(next);
         scrollToEnd();
       },
+      markdownOn: () => markdownRef.current,
       toggleMarkdown: () => {
         markdownRef.current = !markdownRef.current;
         setMarkdown(markdownRef.current);
