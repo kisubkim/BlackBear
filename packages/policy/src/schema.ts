@@ -302,6 +302,17 @@ export const CONNECTION_NAME = /^[\p{L}\p{N}][\p{L}\p{N}._-]{0,39}$/u;
  * A saved LLM server connection. Saving one never widens the policy: the
  * endpoint and model are checked against the admin policy every time it is used.
  */
+const EFFORT_LEVEL_VALUES = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
+/** A reasoning effort: a level name or a number 1-100 (see providers/efforts.ts). */
+const effortValue = z.union([z.enum(EFFORT_LEVEL_VALUES), z.number().int().min(1).max(100)]);
+const effortSpecSchema = z
+  .object({
+    levels: z.array(z.enum(EFFORT_LEVEL_VALUES)).max(EFFORT_LEVEL_VALUES.length),
+    numbers: z.boolean().default(false),
+  })
+  .strict();
+export type EffortSpecConfig = z.infer<typeof effortSpecSchema>;
+
 const connectionSchema = z
   .object({
     server: z.enum(LLM_SERVERS).default('openai-compatible'),
@@ -310,6 +321,11 @@ const connectionSchema = z
     apiKeyEnv: z.string().regex(ENV_NAME, '환경 변수 이름 형식이어야 합니다').optional(),
     toolCalling: z.boolean().default(false),
     contextTokens: z.number().int().min(512).optional(),
+    /**
+     * Reasoning effort levels per model id ("*" = every model of this server),
+     * overriding the built-in presets (`/effort edit` writes these).
+     */
+    efforts: z.record(z.string().min(1).max(200), effortSpecSchema).optional(),
   })
   .strict();
 
@@ -344,7 +360,7 @@ export const UserConfigSchema = z
         temperature: z.number().min(0).max(2).optional(),
         maxTokens: z.number().int().min(1).optional(),
         /** Reasoning effort for models that support it (e.g. gpt-oss on vLLM); omitted = server default. */
-        reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
+        reasoningEffort: effortValue.optional(),
         /** Server context window in tokens; enables token budgeting. */
         contextTokens: z.number().int().min(512).optional(),
       })

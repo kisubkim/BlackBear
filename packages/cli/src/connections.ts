@@ -1,6 +1,9 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { DEFAULT_EFFORTS, presetEfforts } from '@blackbear/providers';
+import type { EffortSpec } from '@blackbear/providers';
+import type { EffortView } from '@blackbear/tui';
 import type { Agent } from '@blackbear/core';
 import {
   CONNECTION_NAME,
@@ -307,6 +310,65 @@ export class ConnectionManager {
       const provider = raw['provider'] as Record<string, unknown> | undefined;
       if (provider?.['connection'] === name) delete provider['connection'];
     });
+  }
+
+  /**
+   * Effort levels `model` takes (`/effort`): the connection setting for that
+   * model, else its "*" entry, else the preset for the model name, else the
+   * common levels.
+   */
+  effortView(model: string): EffortView {
+    const name = this.currentName ?? null;
+    const saved = name === null ? undefined : this.saved[name]?.efforts;
+    const own = saved?.[model] ?? saved?.['*'];
+    if (own) {
+      const preset = presetEfforts(model);
+      return {
+        model,
+        connection: name,
+        spec: {
+          levels: [...own.levels],
+          numbers: own.numbers,
+          ...(preset?.note ? { note: preset.note } : {}),
+        },
+        source: 'connection',
+      };
+    }
+    const preset = presetEfforts(model);
+    if (preset) return { model, connection: name, spec: preset, source: 'preset' };
+    return { model, connection: name, spec: DEFAULT_EFFORTS, source: 'default' };
+  }
+
+  /** Saves the effort levels of `model` with the connection in use; null removes them. */
+  setEfforts(model: string, spec: Pick<EffortSpec, 'levels' | 'numbers'> | null): EffortView {
+    const name = this.currentName;
+    if (name === undefined || !this.saved[name]) {
+      throw new BlackbearError(
+        ErrorCode.CliUsage,
+        '저장된 연결이 아니라 저장할 수 없습니다. /server add 로 연결을 저장하세요.',
+      );
+    }
+    this.save((raw) => {
+      const connections = (raw['connections'] ?? {}) as Record<string, Record<string, unknown>>;
+      const entry = connections[name];
+      if (!entry) return;
+      const efforts = Object.fromEntries(
+        Object.entries((entry['efforts'] ?? {}) as Record<string, unknown>).filter(
+          ([key]) => key !== model,
+        ),
+      );
+      if (spec !== null) efforts[model] = { levels: [...spec.levels], numbers: spec.numbers };
+      if (Object.keys(efforts).length === 0) delete entry['efforts'];
+      else entry['efforts'] = efforts;
+    });
+    this.runtime.logger.info('connection.efforts_saved', {
+      data: {
+        levels: spec?.levels.length ?? 0,
+        numbers: spec?.numbers ?? false,
+        reset: spec === null,
+      },
+    });
+    return this.effortView(model);
   }
 
   /** `/model`: the choice becomes the default for this connection and the next start. */

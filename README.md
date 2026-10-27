@@ -426,7 +426,12 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 7 2027-
 - `agent.mode`: 시작할 때의 모드(기본 `manual`). 관리자 정책이 허용하지 않는 모드면 허용되는 가장 가까운 모드로 낮춥니다. 실행 옵션 `--mode <모드>`도 같습니다. 예전 `agent.approvalMode`는 `agent.mode`로 합쳐 읽습니다. `--resume`으로 연 세션도 이 모드로 시작합니다.
 - `timeoutMs`: 비스트리밍은 요청 전체, 스트리밍은 첫 응답까지와 청크 사이 최대 대기 시간입니다.
 - `contextTokens`: 서버의 컨텍스트 길이(vLLM `--max-model-len`). 지정하면 토큰 예산으로 오래된 대화를 잘라냅니다. 토큰 수는 근사치로 시작해 서버가 알려 주는 `usage.prompt_tokens`로 보정합니다. 지정하지 않으면 문자 수(`agent.maxContextChars`) 기준입니다.
-- `reasoningEffort`: 추론 수준(`low`/`medium`/`high`)을 `reasoning_effort`로 보냅니다. 지원하는 모델(예: vLLM의 gpt-oss)에서만 의미가 있고, 빼면 아무것도 보내지 않습니다(서버 기본값). TUI에서 `/effort`로 바꿀 수 있습니다(예전 이름 `/level`도 됨).
+- `reasoningEffort`: 시작할 때의 추론 수준. 이름(`none` `minimal` `low` `medium` `high` `xhigh` `max`)은 `reasoning_effort`로, 숫자 1~100은 `chat_template_kwargs.reasoning_effort`로 보냅니다. 빼면 아무것도 보내지 않습니다(서버 기본값). TUI에서 `/effort`로 바꿉니다(예전 이름 `/level`도 됨).
+- **모델마다 받는 수준이 다릅니다.** `/effort` 목록에는 지금 모델이 받는 것만 나오고, 받지 않는 값은 보내지 않습니다. 정하는 순서:
+  1. 연결 설정 `connections.<이름>.efforts["<모델 ID>"]`(또는 `"*"` = 그 서버의 모든 모델): `{ "levels": ["none", "low", "high", "xhigh", "max"], "numbers": true }`. TUI의 `/effort edit`(Space로 켜기/끄기, Enter 저장, Delete 기본값으로)가 이 값을 씁니다.
+  2. 알려진 모델 기본값: DeepSeek V4.1(`none` `low` `high` `xhigh` `max` + 숫자, `medium` 거부), gemma4(`none`은 생각 끔, 나머지는 켜기만, 숫자 거부), gpt-oss(`low` `medium` `high`).
+  3. 그 밖의 모델: `low` `medium` `high`.
+- 모델이나 서버를 바꿨을 때 지금 수준을 새 모델이 받지 않으면 서버 기본값으로 돌리고 알려 줍니다.
 - `toolCalling`: 서버가 도구 호출을 지원하도록 띄운 경우에만 `true`로 하세요(아래 "LLM 서버별 연결"). 지원하지 않는 서버·모델에서는 HTTP 400이 나며, 화면에 서버 메시지가 함께 표시됩니다.
 - API 키는 설정 파일에 넣을 수 없습니다. 키를 담은 **환경 변수 이름**만 `apiKeyEnv`에 적습니다.
 - 사용자 설정은 정책을 **좁히기만** 할 수 있습니다: `restrictions.allowedEndpoints`(관리자 허용 범위 안의 항목만 유효), `restrictions.disabledTools`, `restrictions.deniedFiles`(민감 파일 추가), `restrictions.approval.read`·`restrictions.approval.write`(더 엄격하게만, 예: `"ask"`), 더 낮은 `agent.maxIterations`·`session.retentionDays`.

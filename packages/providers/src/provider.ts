@@ -3,8 +3,7 @@
 
 import type { ChatMessage, ToolCall, ToolSpec } from './messages.js';
 
-export const REASONING_EFFORTS = ['low', 'medium', 'high'] as const;
-export type ReasoningEffort = (typeof REASONING_EFFORTS)[number];
+import type { ReasoningEffort } from './efforts.js';
 
 export interface ChatRequest {
   model: string;
@@ -13,7 +12,7 @@ export interface ChatRequest {
   tools?: readonly ToolSpec[];
   temperature?: number;
   maxTokens?: number;
-  /** Reasoning effort for models that support it (sent as `reasoning_effort`). */
+  /** Reasoning effort: a level goes as `reasoning_effort`, a number in `chat_template_kwargs` (efforts.ts). */
   reasoningEffort?: ReasoningEffort;
 }
 

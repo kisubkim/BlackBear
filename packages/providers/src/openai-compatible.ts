@@ -413,7 +413,13 @@ export class OpenAICompatibleProvider implements LlmProvider {
     if (this.options.stream) body['stream_options'] = { include_usage: true };
     if (request.temperature !== undefined) body['temperature'] = request.temperature;
     if (request.maxTokens !== undefined) body['max_tokens'] = request.maxTokens;
-    if (request.reasoningEffort !== undefined) body['reasoning_effort'] = request.reasoningEffort;
+    // A named level is the OpenAI field; a number (DeepSeek V4.1 on vLLM) goes to
+    // the chat template, as the OpenAI field takes names only.
+    if (typeof request.reasoningEffort === 'number') {
+      body['chat_template_kwargs'] = { reasoning_effort: request.reasoningEffort };
+    } else if (request.reasoningEffort !== undefined) {
+      body['reasoning_effort'] = request.reasoningEffort;
+    }
     if (this.options.toolCalling && request.tools && request.tools.length > 0) {
       body['tools'] = request.tools.map((t) => ({
         type: 'function',

@@ -250,6 +250,10 @@ export async function runInteractive(
       sessions={session.recorder}
       models={createModelPort(runtime, session.agent, connections)}
       servers={serverPort(connections)}
+      efforts={{
+        current: () => connections.effortView(session.agent.model),
+        save: (spec) => connections.setEfforts(session.agent.model, spec),
+      }}
       sandbox={createSandboxPort(runtime, session.agent)}
       saveMode={(mode) => saveStartMode(runtime, mode)}
       clipboard={createClipboardPort(io.cwd, runtime.policy, logger, process.platform, io.env)}

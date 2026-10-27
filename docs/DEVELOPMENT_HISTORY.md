@@ -6,6 +6,17 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-28 · 모델별 추론 수준(/effort), /server remove 목록, 메모리 누수 점검
+
+- 사람의 요청: /server remove 선택 목록, /level을 effort로, 추론 수준이 모델에 따라 달라지게(DeepSeek V4.1 Flash 1017, gemma4), efforts 값을 고치는 TUI, 메모리 누수 최대한 검사.
+- 조사: DeepSeek V4.1 Flash는 1~100 숫자와 이름(vLLM low=25·high=50·xhigh=75·max=100, API는 low=50·high=75), medium·minimal 거부. 이 PC의 Ollama 0.40.11 + gemma4는 none만 생각을 끄고 나머지는 차이 없음, 숫자는 400.
+- 결정: 연결 설정(모델별) → 알려진 모델 기본값 → 일반 기본값 순. Ollama `/api/show`는 정책이 허용한 `/v1` 밖이라 쓰지 않음. 숫자는 `chat_template_kwargs`로.
+- 구현: `providers/efforts.ts`, 연결 `efforts` 설정, `/effort`(목록·거부·edit), `effort-editor.ts`(체크 목록), 모델·서버 전환 시 받지 않는 수준 해제. 인자 목록이 여러 단어에서도 열림(`/server remove <이름>`).
+- 메모리: `npm run perf:leak`(에이전트 1,500턴·TUI·텔레메트리), 이미지는 보낸 턴에만, 되돌리기 메모리 백업 32MB, 모의 모델 요청 200개, 웹 허용 주소 2,000개 상한.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-10-27 · MSI, 한 줄 설치, 전체 구조·배포 가이드 문서 (ADR 0014)
 
 - 사람의 요청: MSI 설치 프로그램, 한 줄 설치 준비(저장소는 나중에 공개), 처음 진행하는 사람을 위한 전체 구조 문서, 서버 설정부터 PC 확인까지 정리.

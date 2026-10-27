@@ -24,6 +24,7 @@ import {
 import type {
   ActiveTurn,
   ClipboardPort,
+  EffortPort,
   ModelPort,
   SandboxPort,
   ServerPort,
@@ -126,6 +127,7 @@ function setup(
     execute?: 'allow' | 'ask';
     /** Clipboard for Alt+V. */
     clipboard?: ClipboardPort | null;
+    efforts?: EffortPort;
     /** A search server in the admin policy (ADR 0009); nothing is contacted in these tests. */
     web?: boolean;
   } = {},
@@ -243,6 +245,7 @@ function setup(
       {...(options.sandbox ? { sandbox: options.sandbox } : {})}
       {...(options.saveMode ? { saveMode: options.saveMode } : {})}
       {...(options.clipboard !== undefined ? { clipboard: options.clipboard } : {})}
+      {...(options.efforts ? { efforts: options.efforts } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -1488,6 +1491,72 @@ describe('TUI: /server', () => {
     expect(frame(app)).toContain('gpu (현재)');
     keys.send(ENTER);
     await waitFor(() => calls.includes('remove gpu'));
+    app.unmount();
+  });
+
+  it('offers the effort levels of the model in use and refuses others', async () => {
+    const saved: unknown[] = [];
+    const efforts: EffortPort = {
+      current: () => ({
+        model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+        connection: 'deepseek',
+        spec: { levels: ['none', 'low', 'high', 'xhigh', 'max'], numbers: true, note: 'vLLM 기준' },
+        source: 'preset',
+      }),
+      save: (spec) => {
+        saved.push(spec);
+        return {
+          model: 'deepseek-ai/DeepSeek-V4.1-Flash-1017',
+          connection: 'deepseek',
+          spec: { levels: spec?.levels ?? [], numbers: spec?.numbers ?? false },
+          source: 'connection',
+        };
+      },
+    };
+    const { app, keys, agent, screen } = setup({ efforts });
+    keys.send('/effort ');
+    await waitFor(() => frame(app).includes('xhigh'));
+    // default, the five levels, 1~100 and edit.
+    expect(frame(app)).toContain('(1/8)');
+    expect(frame(app)).not.toMatch(/^\s*›?\s*medium /m);
+    keys.send(ESC);
+    keys.send('\x15');
+    keys.send('/effort medium');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('medium을(를) 받지 않습니다'));
+    keys.send('/effort 80');
+    keys.send(ENTER);
+    await waitFor(() => agent.reasoningEffort === 80);
+
+    // The editor: Space toggles "none" off, Enter saves; 80 is still allowed (numbers stay on).
+    keys.send('/effort edit');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('추론 수준 목록'));
+    expect(frame(app)).toContain('[x] none');
+    expect(frame(app)).toContain('[ ] medium');
+    keys.send(' ');
+    await waitFor(() => frame(app).includes('[ ] none'));
+    keys.send(ENTER);
+    await waitFor(() => saved.length === 1);
+    expect(saved[0]).toEqual({ levels: ['low', 'high', 'xhigh', 'max'], numbers: true });
+    await waitFor(() => screen().includes('추론 수준 목록: low · high · xhigh · max'));
+    expect(agent.reasoningEffort).toBe(80);
+
+    // Turning numbers off drops the number in use; Delete goes back to the preset.
+    keys.send('/effort edit');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('추론 수준 목록'));
+    keys.send(`${ESC}[A`); // up from the first item wraps to "1~100"
+    keys.send(' ');
+    keys.send(ENTER);
+    await waitFor(() => saved.length === 2);
+    await waitFor(() => agent.reasoningEffort === undefined);
+    keys.send('/effort edit');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('추론 수준 목록'));
+    keys.send(`${ESC}[3~`); // Delete
+    await waitFor(() => saved.length === 3);
+    expect(saved[2]).toBeNull();
     app.unmount();
   });
 

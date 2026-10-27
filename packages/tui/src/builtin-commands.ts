@@ -7,13 +7,13 @@ import { PROJECT_INSTRUCTIONS_FILE, PROJECT_STATUS_FILE } from '@blackbear/tools
 import type { ProjectFiles } from '@blackbear/tools';
 import type { AgentMode, Isolation } from '@blackbear/policy';
 import { AGENT_MODES, MODE_LABEL, isAgentMode, modeRank } from '@blackbear/policy';
-import { REASONING_EFFORTS } from '@blackbear/providers';
-import type { ChatMessage, ReasoningEffort } from '@blackbear/providers';
+import { DEFAULT_EFFORTS, EFFORT_LEVELS, effortAllowed, parseEffort } from '@blackbear/providers';
+import type { ChatMessage, EffortLevel, EffortSpec } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { CommandRegistry } from './commands.js';
 import { RESUME_POPUP_ITEMS, formatTime } from './session-browser.js';
 import { compactCount, padToWidth } from './width.js';
-import type { SlashCommand } from './commands.js';
+import type { CommandIo, SlashCommand } from './commands.js';
 import type { TableRow } from './transcript.js';
 
 /** Session operations the TUI needs; implemented by the CLI's SessionRecorder. */
@@ -105,6 +105,22 @@ export function parseServerAdd(
  * Saved connections. The implementation checks every address and model
  * against the admin policy; methods throw with a message for the person.
  */
+/** Reasoning effort levels of the model in use (`/effort`); where they came from. */
+export interface EffortView {
+  model: string;
+  /** Saved connection the levels are stored with; null when they cannot be saved. */
+  connection: string | null;
+  spec: EffortSpec;
+  /** connection = set by the user, preset = known model, default = common levels. */
+  source: 'connection' | 'preset' | 'default';
+}
+
+export interface EffortPort {
+  current(): EffortView;
+  /** Saves the levels for the model in use; null removes the setting (back to preset/default). */
+  save(spec: Pick<EffortSpec, 'levels' | 'numbers'> | null): EffortView;
+}
+
 export interface ServerPort {
   list(): ServerEntry[];
   /** Looks at the server, saves it and switches to it; returns what was found. */
@@ -152,6 +168,10 @@ export interface AppContext {
   sessions: SessionPort | null;
   models: ModelPort;
   servers: ServerPort | null;
+  /** Effort levels per model (`/effort`, `/effort edit`); null = the common levels, not saved. */
+  efforts: EffortPort | null;
+  /** Opens the editor for the effort levels of the model in use. */
+  openEffortEditor(): void;
   /** Fetches the model list again (after switching servers). */
   reloadModels(): void;
   /** Prints a restored conversation into the scrollback. */
@@ -259,6 +279,7 @@ const model: SlashCommand<AppContext> = {
     }
     const { id, connection } = parseModelArg(args);
     const result = await ctx.models.select(id, connection);
+    if (result.ok) checkEffort(ctx, io);
     if (!result.ok) {
       io.print('error', result.reason);
       return;
@@ -519,6 +540,7 @@ const server: SlashCommand<AppContext> = {
       const summary = await servers.use(sub);
       ctx.reloadModels();
       io.print('info', summary);
+      checkEffort(ctx, io);
     } catch (err) {
       io.print('error', err instanceof Error ? err.message : String(err));
     }
@@ -891,50 +913,134 @@ const save: SlashCommand<AppContext> = {
   },
 };
 
-const LEVEL_TEXT: Record<ReasoningEffort | 'default', string> = {
+export const EFFORT_TEXT: Record<EffortLevel | 'default', string> = {
   default: '서버 기본값 (보내지 않음)',
+  none: '생각 끔',
+  minimal: '최소',
   low: '빠르게, 짧게 생각',
   medium: '보통',
   high: '깊게 생각 (느림)',
+  xhigh: '아주 깊게',
+  max: '최대',
 };
+
+const EFFORT_SOURCE_TEXT: Record<EffortView['source'], string> = {
+  connection: '연결 설정',
+  preset: '알려진 모델 기본값',
+  default: '일반 기본값',
+};
+
+function effortView(ctx: AppContext): EffortView {
+  return (
+    ctx.efforts?.current() ?? {
+      model: ctx.agent.model,
+      connection: null,
+      spec: DEFAULT_EFFORTS,
+      source: 'default',
+    }
+  );
+}
+
+export function effortSummary(spec: EffortSpec): string {
+  const parts = [...spec.levels, ...(spec.numbers ? ['1~100'] : [])];
+  return parts.length === 0 ? '추론 수준 없음' : parts.join(' · ');
+}
+
+/**
+ * After a model or server switch: an effort the new model does not take is
+ * dropped (back to the server default) rather than sent and refused.
+ */
+export function checkEffort(ctx: AppContext, io: CommandIo): void {
+  const current = ctx.agent.reasoningEffort;
+  if (current === undefined) return;
+  const view = effortView(ctx);
+  if (effortAllowed(current, view.spec)) return;
+  ctx.agent.setReasoningEffort(undefined);
+  io.print(
+    'info',
+    `${view.model}은(는) 추론 수준 ${current}을(를) 받지 않아 서버 기본값으로 돌렸습니다 (가능: ${effortSummary(view.spec)}).`,
+  );
+}
 
 const effort: SlashCommand<AppContext> = {
   name: 'effort',
   // The earlier name, kept so typed habits keep working.
   aliases: ['level'],
-  args: '[수준]',
-  description: '추론 수준(effort) 보기 / 바꾸기 (low · medium · high, 지원하는 모델만 반영)',
-  complete: (prefix, ctx) =>
-    (['default', ...REASONING_EFFORTS] as const)
-      .filter((l) => l.startsWith(prefix))
-      .map((l) => ({
+  args: '[수준 | 1~100 | edit]',
+  description: '추론 수준(effort) 보기 / 바꾸기, edit로 이 모델이 받는 수준 고치기',
+  complete: (prefix, ctx) => {
+    const view = effortView(ctx);
+    const now = ctx.agent.reasoningEffort ?? 'default';
+    const choices = [
+      ...(['default', ...view.spec.levels] as const).map((l) => ({
         value: l,
         label: l,
-        description:
-          (ctx.agent.reasoningEffort ?? 'default') === l
-            ? `${LEVEL_TEXT[l]} · 현재`
-            : LEVEL_TEXT[l],
+        description: now === l ? `${EFFORT_TEXT[l]} · 현재` : EFFORT_TEXT[l],
       })),
+      ...(view.spec.numbers
+        ? [
+            {
+              value: '50',
+              label: '1~100',
+              description:
+                typeof now === 'number'
+                  ? `숫자로 지정 · 현재 ${now}`
+                  : '숫자로 지정 (예: /effort 80)',
+            },
+          ]
+        : []),
+      {
+        value: 'edit',
+        label: 'edit',
+        description: `이 모델이 받는 수준 고치기 (${effortSummary(view.spec)})`,
+      },
+    ];
+    return choices.filter((c) => c.value.startsWith(prefix.toLowerCase()));
+  },
   run: (args, ctx, io) => {
-    const value = args.toLowerCase();
+    const value = args.trim().toLowerCase();
+    const view = effortView(ctx);
     if (value === '') {
-      io.print('info', `추론 수준(effort): ${ctx.agent.reasoningEffort ?? 'default'}`);
+      io.print(
+        'info',
+        [
+          `추론 수준(effort): ${ctx.agent.reasoningEffort ?? 'default'}`,
+          `${view.model}이(가) 받는 수준: ${effortSummary(view.spec)} (${EFFORT_SOURCE_TEXT[view.source]})`,
+          ...(view.spec.note ? [`  ${view.spec.note}`] : []),
+          '고치려면 /effort edit',
+        ].join('\n'),
+      );
+      return;
+    }
+    if (value === 'edit') {
+      ctx.openEffortEditor();
       return;
     }
     if (value === 'default') {
       ctx.agent.setReasoningEffort(undefined);
-      io.print('info', `추론 수준(effort): ${LEVEL_TEXT.default}`);
+      io.print('info', `추론 수준(effort): ${EFFORT_TEXT.default}`);
       return;
     }
-    const effort = REASONING_EFFORTS.find((e) => e === value);
-    if (!effort) {
-      io.print('error', `알 수 없는 수준입니다: ${args} (low, medium, high, default)`);
+    const parsed = parseEffort(value);
+    if (parsed === null) {
+      io.print(
+        'error',
+        `알 수 없는 수준입니다: ${args} (${[...EFFORT_LEVELS, '1~100', 'default'].join(', ')})`,
+      );
       return;
     }
-    ctx.agent.setReasoningEffort(effort);
+    if (!effortAllowed(parsed, view.spec)) {
+      io.print(
+        'error',
+        `${view.model}은(는) ${parsed}을(를) 받지 않습니다 (가능: ${effortSummary(view.spec)}). 모델이 받는데 목록에 없으면 /effort edit 로 추가하세요.`,
+      );
+      return;
+    }
+    ctx.agent.setReasoningEffort(parsed);
+    const text = typeof parsed === 'number' ? `숫자 ${parsed}` : EFFORT_TEXT[parsed];
     io.print(
       'info',
-      `추론 수준(effort): ${effort} (${LEVEL_TEXT[effort]}). 이 설정을 지원하지 않는 모델은 무시하거나 오류를 낼 수 있습니다.`,
+      `추론 수준(effort): ${parsed} (${text})${view.spec.note ? `\n  ${view.spec.note}` : ''}`,
     );
   },
 };

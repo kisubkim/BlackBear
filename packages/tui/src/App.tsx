@@ -26,6 +26,7 @@ import type {
   ModelChoice,
   ModelPort,
   SandboxPort,
+  EffortPort,
   ServerPort,
   SessionPort,
 } from './builtin-commands.js';
@@ -64,6 +65,15 @@ import {
   moveBrowser,
 } from './session-browser.js';
 import type { BrowserRow, BrowserTone, SessionBrowserState } from './session-browser.js';
+import {
+  editedLevels,
+  effortEditorRows,
+  moveEffortEditor,
+  openEffortEditor,
+  toggleEffortEditor,
+} from './effort-editor.js';
+import type { EffortEditorState, EffortEditorTone } from './effort-editor.js';
+import { effortSummary } from './builtin-commands.js';
 import { GUTTER, TranscriptRows, lineRows, stickyPrompt, viewport } from './transcript.js';
 import type { DisplayRow, Line, LineKind, TableRow } from './transcript.js';
 import { compactCount, padToWidth, textWidth, truncateToWidth } from './width.js';
@@ -110,6 +120,8 @@ export interface AppProps {
   models: ModelPort;
   /** Saved LLM server connections (`/server`); null where switching servers is not offered. */
   servers?: ServerPort | null;
+  /** Effort levels per model (`/effort edit`); null where nothing is saved. */
+  efforts?: EffortPort | null;
   /** Command execution settings (`/sandbox`). */
   sandbox?: SandboxPort | null;
   /** Clipboard images for Alt+V; null where it is not supported. */
@@ -429,6 +441,16 @@ const BROWSER_STYLE: Record<BrowserTone, { color?: string; dimColor?: boolean; b
   selected: { color: 'cyan', bold: true },
   detail: { dimColor: true },
   empty: { dimColor: true },
+};
+
+const EFFORT_STYLE: Record<
+  EffortEditorTone,
+  { color?: string; dimColor?: boolean; bold?: boolean }
+> = {
+  title: { color: 'cyanBright', bold: true },
+  item: {},
+  selected: { color: 'cyan', bold: true },
+  note: { dimColor: true },
 };
 
 const DIFF_STYLE: Record<DiffTone, { color?: string; dimColor?: boolean }> = {
@@ -761,6 +783,13 @@ export function App(props: AppProps) {
   // Session list opened with Ctrl+R over the whole conversation area.
   const [browser, setBrowser] = useState<SessionBrowserState | null>(null);
   const browserRef = useRef<SessionBrowserState | null>(null);
+  // `/effort edit`: the checklist of levels the model in use takes.
+  const [effortEdit, setEffortEdit] = useState<EffortEditorState | null>(null);
+  const effortEditRef = useRef<EffortEditorState | null>(null);
+  const showEffortEdit = useCallback((next: EffortEditorState | null) => {
+    effortEditRef.current = next;
+    setEffortEdit(next);
+  }, []);
   // Approval question waiting for an answer, the highlighted choice and the diff scroll.
   const [approval, setApproval] = useState<PendingApproval | null>(null);
   const [approvalSelected, setApprovalSelected] = useState(0);
@@ -1119,6 +1148,15 @@ export function App(props: AppProps) {
       sessions,
       models,
       servers: props.servers ?? null,
+      efforts: props.efforts ?? null,
+      openEffortEditor: () => {
+        const view = props.efforts?.current();
+        if (!view) {
+          push('info', '이 실행에서는 추론 수준 목록을 저장할 수 없습니다.');
+          return;
+        }
+        showEffortEdit(openEffortEditor(view));
+      },
       sandbox: props.sandbox ?? null,
       saveMode: props.saveMode ?? null,
       modelChoices,
@@ -1143,6 +1181,9 @@ export function App(props: AppProps) {
       sessions,
       models,
       props.servers,
+      props.efforts,
+      push,
+      showEffortEdit,
       props.sandbox,
       props.saveMode,
       modelChoices,
@@ -1306,6 +1347,66 @@ export function App(props: AppProps) {
         ),
     );
   }, [agent, edit, props.clipboard, push]);
+
+  /** Keys while `/effort edit` is open: move, toggle, save, back to the preset, close. */
+  const handleEffortKey = useCallback(
+    (key: Key, state: EffortEditorState) => {
+      const save = (spec: Parameters<EffortPort['save']>[0]): void => {
+        try {
+          const view = props.efforts?.save(spec);
+          showEffortEdit(null);
+          if (!view) return;
+          push(
+            'info',
+            `${view.model} 추론 수준 목록: ${effortSummary(view.spec)} (${spec ? '연결 설정에 저장' : '기본값으로 돌림'})`,
+          );
+          // An effort the model no longer takes goes back to the server default.
+          const now = agent.reasoningEffort;
+          if (
+            now !== undefined &&
+            !(typeof now === 'number' ? view.spec.numbers : view.spec.levels.includes(now))
+          ) {
+            agent.setReasoningEffort(undefined);
+            push('info', `추론 수준 ${now}은(는) 목록에 없어 서버 기본값으로 돌렸습니다.`);
+          }
+          refresh();
+        } catch (err) {
+          push('error', err instanceof Error ? err.message : String(err));
+        }
+      };
+      switch (key.type) {
+        case 'move':
+          if (key.to === 'up' || key.to === 'down')
+            showEffortEdit(moveEffortEditor(state, key.to === 'up' ? -1 : 1));
+          return;
+        case 'text':
+          if (key.text === ' ') showEffortEdit(toggleEffortEditor(state));
+          return;
+        case 'enter':
+          if (state.view.connection === null) {
+            push(
+              'error',
+              '저장된 연결이 아니라 저장할 수 없습니다. /server add 로 연결을 저장하세요.',
+            );
+            return;
+          }
+          save({ levels: editedLevels(state), numbers: state.numbers });
+          return;
+        case 'delete':
+          if (state.view.connection !== null) save(null);
+          return;
+        case 'escape':
+          showEffortEdit(null);
+          return;
+        case 'ctrl':
+          if (key.key === 'c') showEffortEdit(null);
+          return;
+        default:
+          return;
+      }
+    },
+    [agent, props.efforts, push, refresh, showEffortEdit],
+  );
 
   /** Ctrl+R: every saved session, this workspace and others, in the conversation area. */
   const openBrowser = useCallback(() => {
@@ -1567,6 +1668,10 @@ export function App(props: AppProps) {
         handleBrowserKey(key, browserRef.current);
         return;
       }
+      if (effortEditRef.current && !approvalRef.current.pending) {
+        handleEffortKey(key, effortEditRef.current);
+        return;
+      }
       const pendingBody = approvalRef.current.pending
         ? approvalBody(approvalRef.current.pending.request)
         : [];
@@ -1725,6 +1830,7 @@ export function App(props: AppProps) {
       context,
       commandIo,
       openBrowser,
+      handleEffortKey,
       pasteImage,
     ],
   );
@@ -1773,8 +1879,10 @@ export function App(props: AppProps) {
   // Only one list opens above the input: an approval question, the alerts, or the command list.
   // The session list (Ctrl+R) takes the whole conversation area; an approval question still wins.
   const browserOpen = browser !== null && !approval;
+  const effortOpen = effortEdit !== null && !approval && !browserOpen;
+  const effortRows = effortOpen && effortEdit ? effortEditorRows(effortEdit, columns) : [];
   const popup =
-    approval || alertsOpen || browserOpen || dismissedRef.current === editor.text
+    approval || alertsOpen || browserOpen || effortOpen || dismissedRef.current === editor.text
       ? null
       : slashPopup(commands, editor.text, selected, context);
   const queued = queueRows(queue, columns);
@@ -1797,7 +1905,7 @@ export function App(props: AppProps) {
   const hintRows = props.footer ? 0 : 1;
   // A blank row and the activity line sit between the conversation and the input;
   // the command list takes their place while it is open.
-  const listOpen = popup !== null || browserOpen;
+  const listOpen = popup !== null || browserOpen || effortOpen;
   const activityRows = listOpen ? 0 : ACTIVITY_BLOCK_ROWS;
   const bottomRows = queued.length + ACTIVITY_BLOCK_ROWS + 1 + inputRows + 1 + 1 + hintRows;
   let viewHeight = Math.max(1, height - bottomRows);
@@ -1831,9 +1939,11 @@ export function App(props: AppProps) {
     ? approvalShape.total
     : browserOpen
       ? viewHeight + ACTIVITY_BLOCK_ROWS
-      : alertsOpen
-        ? alertRowCount(alerts)
-        : popupRowCount(popup);
+      : effortOpen
+        ? effortRows.length
+        : alertsOpen
+          ? alertRowCount(alerts)
+          : popupRowCount(popup);
   const sessionRows =
     browserOpen && browser ? browserRows(browser, popupRows, columns, sessions?.currentId) : [];
   const approvalMaxOffset = approvalShape
@@ -1928,6 +2038,8 @@ export function App(props: AppProps) {
   } else if (browserOpen) {
     hint =
       '↑↓·휠 선택 · PgUp/PgDn 쪽 · 입력해서 찾기 · Enter·클릭 열기 · Esc 찾기 지움/닫기 · Ctrl+R 닫기';
+  } else if (effortOpen) {
+    hint = '↑↓ 선택 · Space 켜기/끄기 · Enter 저장 · Delete 기본값으로 · Esc 닫기';
   } else if (alertsOpen) hint = 'Esc·Enter·F2: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
   else if (popup) {
     const more =
@@ -1967,6 +2079,11 @@ export function App(props: AppProps) {
       ) : null}
       {!approval && alertsOpen ? <AlertsView alerts={alerts} columns={columns} /> : null}
       {popup ? <PopupView popup={popup} columns={columns} /> : null}
+      {effortRows.map((row, i) => (
+        <Text key={`effort-${i}`} wrap="truncate" {...EFFORT_STYLE[row.tone]}>
+          {row.text}
+        </Text>
+      ))}
       {sessionRows.map((row, i) => (
         <Text key={`session-${i}`} wrap="truncate" {...BROWSER_STYLE[row.tone]}>
           {row.text === '' ? ' ' : row.text}
