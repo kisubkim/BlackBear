@@ -140,6 +140,8 @@ export const telemetrySchema = z
         timeoutMs: z.number().int().min(500).max(30_000).default(5_000),
         /** How often collected metrics and finished spans are sent. */
         intervalMs: z.number().int().min(5_000).max(3_600_000).default(60_000),
+        /** Also send the audit records (OTLP logs) so a copy exists outside the PC (ADR 0012). */
+        auditLogs: z.boolean().default(false),
       })
       .strict()
       .optional(),

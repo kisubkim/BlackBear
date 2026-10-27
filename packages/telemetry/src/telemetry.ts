@@ -4,6 +4,7 @@
 import { randomBytes } from 'node:crypto';
 import { attributeKey, sanitizeAttributes } from './attributes.js';
 import type { Attributes } from './attributes.js';
+import type { LogRecord } from './logger.js';
 
 /**
  * Traces and metrics (ADR 0011). Metrics are always aggregated in memory, so
@@ -76,6 +77,8 @@ export interface TelemetryBatch {
   timeMs: number;
   spans: SpanData[];
   metrics: MetricData[];
+  /** Audit records to forward (ADR 0012); empty unless the admin turned it on. */
+  logs: LogRecord[];
 }
 
 export interface ExportResult {
@@ -96,7 +99,7 @@ export interface TelemetryOptions {
   intervalMs?: number;
   now?: () => number;
   /** Called after every export attempt (for a log line with the outcome only). */
-  onExport?: (result: ExportResult, sent: { spans: number; metrics: number }) => void;
+  onExport?: (result: ExportResult, sent: { spans: number; metrics: number; logs: number }) => void;
 }
 
 /** Finished spans waiting for export are capped; more are counted and dropped. */
@@ -161,11 +164,13 @@ export class Telemetry {
   private readonly counters = new Map<MetricName, Map<string, CounterPoint>>();
   private readonly histograms = new Map<MetricName, Map<string, HistogramPoint>>();
   private pending: SpanData[] = [];
+  private pendingLogs: LogRecord[] = [];
   private timer: ReturnType<typeof setInterval> | undefined;
   private exporting: Promise<void> | null = null;
   /** Attributes refused by the allowlist, and spans dropped over the cap. */
   droppedAttributes = 0;
   droppedSpans = 0;
+  droppedLogs = 0;
 
   constructor(options: TelemetryOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -219,6 +224,16 @@ export class Telemetry {
       return;
     }
     this.pending.push(span);
+  }
+
+  /** Queues an audit record for the collector (only with an exporter). */
+  audit(record: LogRecord): void {
+    if (!this.exporter) return;
+    if (this.pendingLogs.length >= MAX_PENDING_SPANS) {
+      this.droppedLogs++;
+      return;
+    }
+    this.pendingLogs.push(record);
   }
 
   count(name: MetricName, value = 1, attributes: Readonly<Record<string, unknown>> = {}): void {
@@ -318,20 +333,22 @@ export class Telemetry {
     }
     const spans = this.pending;
     const metrics = this.metrics();
-    if (spans.length === 0 && metrics.length === 0) return;
+    const logs = this.pendingLogs;
+    if (spans.length === 0 && metrics.length === 0 && logs.length === 0) return;
     this.pending = [];
+    this.pendingLogs = [];
     const exporter = this.exporter;
     this.exporting = (async () => {
       let result: ExportResult;
       try {
         result = await exporter.export(
-          { startMs: this.startMs, timeMs: this.now(), spans, metrics },
+          { startMs: this.startMs, timeMs: this.now(), spans, metrics, logs },
           AbortSignal.timeout(timeoutMs),
         );
       } catch {
         result = { ok: false, error: 'exception' };
       }
-      this.onExport?.(result, { spans: spans.length, metrics: metrics.length });
+      this.onExport?.(result, { spans: spans.length, metrics: metrics.length, logs: logs.length });
     })();
     try {
       await this.exporting;

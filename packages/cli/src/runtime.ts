@@ -5,12 +5,14 @@ import { join, resolve } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import {
   Logger,
+  lastAuditHash,
   OtlpHttpExporter,
   RotatingFileSink,
   Telemetry,
   pruneLogFiles,
 } from '@blackbear/telemetry';
 import { cliVersion } from './io.js';
+import { windowsPolicyTrust } from '@blackbear/tools';
 import {
   ENDPOINT_REASON_TEXT,
   defaultUserConfigPath,
@@ -26,6 +28,7 @@ import type {
   AdminPolicyLoad,
   EffectivePolicy,
   OtlpPolicy,
+  TrustCheck,
   UserConfig,
   UserConfigLoad,
 } from '@blackbear/policy';
@@ -50,6 +53,8 @@ export interface Runtime {
 export interface RuntimeDeps {
   /** Test hook: replaces the OS-managed admin policy location. */
   systemPolicyPath?: string;
+  /** Test hook: who may change the policy files (default: Windows ACLs, POSIX owner/mode). */
+  policyTrust?: TrustCheck;
   fetch?: typeof fetch;
 }
 
@@ -80,6 +85,14 @@ function logDirPath(config: UserConfig, io: Io): string {
  */
 export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = {}): Runtime {
   const admin = loadAdminPolicy({
+    // Who may change the policy (ADR 0012): ACLs on Windows, owner/mode elsewhere.
+    // A test location (systemPolicyPath) is not ACL-checked unless the test gives a check.
+    ...(deps.policyTrust
+      ? { trust: deps.policyTrust }
+      : process.platform === 'win32' && deps.systemPolicyPath === undefined
+        ? { trust: windowsPolicyTrust }
+        : {}),
+    statePath: join(userHomeDir(io.env), 'policy-state.json'),
     env: io.env,
     ...(deps.systemPolicyPath === undefined ? {} : { systemPath: deps.systemPolicyPath }),
   });
@@ -92,7 +105,12 @@ export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = 
   // One file per day, a new part when it is full; files past the retention are deleted (ADR 0011).
   const sink = new RotatingFileSink({ dir: logDir, maxBytes: policy.logging.maxFileBytes });
   const logFile = sink.path;
-  const logger = new Logger({ level: config.logging.level, sink });
+  // Audit records continue the hash chain of the earlier runs (ADR 0012).
+  const logger = new Logger({
+    level: config.logging.level,
+    sink,
+    lastAuditHash: lastAuditHash(logDir),
+  });
   const pruned = pruneLogFiles(logDir, policy.logging.retentionDays);
   if (pruned.deleted > 0 || pruned.failed > 0) {
     logger.info('logs.pruned', {
@@ -102,6 +120,23 @@ export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = 
 
   if (admin.overrideIgnored) {
     recordAudit(logger, { type: 'policy.override_ignored', reason: 'system_policy_present' });
+  }
+  if (admin.signatureFailure) {
+    recordAudit(logger, { type: 'policy.signature_invalid', reason: admin.signatureFailure });
+  }
+  if (admin.source.signed) {
+    recordAudit(logger, {
+      type: 'policy.signed',
+      kid: admin.source.signed.kid,
+      policyVersion: admin.source.signed.policyVersion,
+    });
+  }
+  if (admin.trust?.level === 'unmanaged') {
+    recordAudit(logger, {
+      type: 'policy.unmanaged',
+      reasonCount: admin.trust.reasons.length,
+      override: admin.source.override === true,
+    });
   }
   if (admin.source.status === 'invalid') {
     recordAudit(logger, {
@@ -253,10 +288,11 @@ export function createTelemetry(runtime: Runtime, deps: RuntimeDeps = {}): Telem
     host: url.hostname,
     port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)),
   });
-  return new Telemetry({
+  const telemetry = new Telemetry({
     exporter: new OtlpHttpExporter({
       tracesUrl: otlp.tracesUrl,
       metricsUrl: otlp.metricsUrl,
+      logsUrl: otlp.logsUrl,
       headers,
       serviceVersion: cliVersion(),
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
@@ -268,4 +304,7 @@ export function createTelemetry(runtime: Runtime, deps: RuntimeDeps = {}): Telem
       });
     },
   });
+  // A copy of every audit record outside the PC (ADR 0012), when the admin asks for it.
+  if (otlp.auditLogs) logger.forwardAudit((record) => telemetry.audit(record));
+  return telemetry;
 }

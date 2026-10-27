@@ -27,6 +27,9 @@ export interface OtlpPolicy {
   /** OTLP/HTTP paths under the endpoint. */
   tracesUrl: string;
   metricsUrl: string;
+  logsUrl: string;
+  /** Send audit records too (ADR 0012). */
+  auditLogs: boolean;
   /** Header name → environment variable holding its value. */
   headersEnv: Readonly<Record<string, string>>;
   timeoutMs: number;
@@ -71,6 +74,7 @@ export interface TelemetryInput {
         headersEnv: Record<string, string>;
         timeoutMs: number;
         intervalMs: number;
+        auditLogs?: boolean | undefined;
       }
     | undefined;
 }
@@ -118,6 +122,8 @@ export function resolveTelemetry(
       endpoint,
       tracesUrl: `${endpoint}/v1/traces`,
       metricsUrl: `${endpoint}/v1/metrics`,
+      logsUrl: `${endpoint}/v1/logs`,
+      auditLogs: otlp.auditLogs ?? false,
       headersEnv: { ...otlp.headersEnv },
       timeoutMs: otlp.timeoutMs,
       intervalMs: otlp.intervalMs,

@@ -51,6 +51,8 @@ export interface PolicySource {
   override?: boolean;
   /** Schema version of the loaded file (older versions are converted to the current one). */
   schemaVersion?: 1 | 2 | 3;
+  /** Set for a signed policy that passed verification (ADR 0012). */
+  signed?: { kid: string; policyVersion: number; expiresAt: string };
 }
 
 export type PolicyNoteKind =

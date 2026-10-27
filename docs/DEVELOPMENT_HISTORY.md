@@ -6,6 +6,15 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-27 · Phase 7 기업 정책 (ADR 0012)
+
+- 사람의 요청: 다음 단계(Phase 7) 진행.
+- 결정(AI 제안): 비관리형 정책은 막지 않고 적용하되 표시(막으면 사용 불가). 서명은 JWS flattened JSON + Ed25519(node:crypto, 의존성 없음), 공개 키는 정책 폴더의 `policy-signing.json`. 롤백은 관리자 하한 + 로컬 최고 버전. 감사 체인은 동시 실행 프로세스를 위해 갈라짐 허용. MCP 허용 목록은 MCP 기능과 함께.
+- 구현: `policy/trust.ts`·`signing.ts`·`remote.ts`, `tools/exec/policy-acl.ts`(PowerShell Get-Acl, SID), 로더 연결, `policy keygen`·`sign`·`audit verify`, doctor·policy show·/status·시작 알림, Logger 해시 체인, OTLP logs 전송(`telemetry.otlp.auditLogs`).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-10-27 · 사용 설명서와 0.2.0 릴리스
 
 - 사람의 요청: 사용법 문서 작성(캡처 이미지 포함), main 병합·push·릴리스.

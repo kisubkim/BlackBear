@@ -52,7 +52,18 @@
 | WSL              | —      | WSL 안에서 흑곰 실행, Windows 캡처 → Alt+V, 탐색기 파일 → Linux 경로로 변환                      | WSL + Node.js               |
 | Linux 데스크톱   | —      | Wayland(`wl-paste`)·X11(`xclip`)에서 이미지·파일 붙여넣기, 명령이 없을 때 "명령이 없습니다" 안내 | Linux 데스크톱              |
 
-## 6. 그 밖에
+## 6. 기업 정책 (Phase 7)
+
+| 항목                   | 확인할 것                                                                                                                        | 필요한 환경         |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Windows 정책 위치 권한 | `C:\ProgramData\Blackbear`를 관리자로 만들고 Users 읽기만 → `doctor`가 "관리형", 기본 권한(사용자 생성 가능) 그대로면 "비관리형" | Windows 관리자 권한 |
+| Linux 정책 위치 권한   | `/etc/blackbear/policy.json` root 소유 0644 → 관리형, 0666이면 비관리형                                                          | Linux + Node.js     |
+| 서명 정책 배포         | `policy keygen` → `policy sign` → policy.json·policy-signing.json 배포 → `doctor` 서명 확인, 파일 한 글자 수정 시 기본 거부      | —                   |
+| 만료 경고              | 만료 14일 이내로 서명 → 시작 알림과 doctor 경고                                                                                  | —                   |
+| 감사 로그 전송         | `telemetry.otlp.auditLogs: true` → 수집기에 logs가 들어오는지, 속성에 경로·질문이 없는지                                         | 사내 수집기         |
+| 동시 실행 체인         | 흑곰 두 개를 동시에 쓰고 `audit verify` → 이상 없음                                                                              | —                   |
+
+## 7. 그 밖에
 
 - Windows Terminal 외 터미널(VS Code 통합 터미널, conhost)에서 Alt+V·Ctrl+R 키가 전달되는지.
 - 배포 패키지(`npm run package`)로 설치한 상태에서 위 항목 중 핵심(대화, 도구, 검색, 첨부)이 동작하는지.

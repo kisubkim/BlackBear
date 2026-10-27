@@ -39,6 +39,9 @@ export type Command =
   | { name: 'config-show' }
   | { name: 'policy-show' }
   | { name: 'policy-check'; file: string }
+  | { name: 'policy-keygen'; folder: string; kid?: string }
+  | { name: 'policy-sign'; args: string[] }
+  | { name: 'audit-verify' }
   | { name: 'ask'; prompt: string }
   | { name: 'sessions-list' }
   | { name: 'sessions-delete'; id?: string }
@@ -56,6 +59,7 @@ export const COMMAND_TOPICS = [
   'server',
   'config',
   'policy',
+  'audit',
   'ask',
   'sessions',
 ] as const;
@@ -167,10 +171,24 @@ export function parseCli(argv: readonly string[]): ParseResult {
           return fail('검사할 정책 파일이 필요합니다: blackbear policy check <파일>');
         return noExtra(3, { name: 'policy-check', file });
       }
+      if (sub === 'keygen') {
+        const folder = rest[0];
+        if (folder === undefined)
+          return fail('키를 만들 폴더가 필요합니다: blackbear policy keygen <폴더> [키 ID]');
+        return noExtra(4, { name: 'policy-keygen', folder, ...(rest[1] ? { kid: rest[1] } : {}) });
+      }
+      if (sub === 'sign') return noExtra(7, { name: 'policy-sign', args: rest });
       return fail(
         sub === undefined
-          ? 'policy 하위 명령이 필요합니다: show, check'
+          ? 'policy 하위 명령이 필요합니다: show, check, keygen, sign'
           : `알 수 없는 policy 하위 명령: ${sub}`,
+      );
+    case 'audit':
+      if (sub === 'verify') return noExtra(2, { name: 'audit-verify' });
+      return fail(
+        sub === undefined
+          ? 'audit 하위 명령이 필요합니다: verify'
+          : `알 수 없는 audit 하위 명령: ${sub}`,
       );
     case 'sessions':
       if (sub === 'list') return noExtra(2, { name: 'sessions-list' });

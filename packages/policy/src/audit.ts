@@ -3,6 +3,7 @@
 
 import { createHash } from 'node:crypto';
 import type { Logger, WritableLevel } from '@blackbear/telemetry';
+import type { SignatureFailure } from './signing.js';
 import type { EndpointDenyReason } from './endpoint.js';
 import type { SourceStatus } from './policy.js';
 import type { ApprovalOutcome, ApprovalScope } from './approval.js';
@@ -28,6 +29,11 @@ export type SecurityAuditEvent =
     }
   | { type: 'policy.invalid'; source: 'admin' | 'user'; issueCount: number }
   | { type: 'policy.override_ignored'; reason: 'system_policy_present' }
+  /** The policy could be changed by a user (ADR 0012); applied but without a guarantee. */
+  | { type: 'policy.unmanaged'; reasonCount: number; override: boolean }
+  /** A signed policy was refused: default deny (ADR 0012). */
+  | { type: 'policy.signature_invalid'; reason: SignatureFailure }
+  | { type: 'policy.signed'; kid: string; policyVersion: number }
   | { type: 'endpoint.allowed'; scheme: string; host: string; port: number }
   | { type: 'endpoint.denied'; reason: EndpointDenyReason; host?: string; port?: number }
   | { type: 'endpoint.redirect_blocked'; host: string; status: number }
@@ -132,6 +138,9 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'policy.loaded': 'info',
   'policy.invalid': 'error',
   'policy.override_ignored': 'warn',
+  'policy.unmanaged': 'warn',
+  'policy.signature_invalid': 'error',
+  'policy.signed': 'info',
   'endpoint.allowed': 'info',
   'endpoint.denied': 'warn',
   'endpoint.redirect_blocked': 'warn',

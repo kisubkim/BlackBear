@@ -36,7 +36,7 @@ function batch(): TelemetryBatch {
   span.end('error', { 'bb.iterations': 2, 'bb.tool.ok': false });
   t.count('bb.llm.tokens', 42, { 'bb.token.type': 'completion' });
   t.record('bb.turn.duration', 250);
-  return { startMs: 1_700_000_000_000, timeMs: now, spans: [], metrics: t.metrics() };
+  return { startMs: 1_700_000_000_000, timeMs: now, spans: [], metrics: t.metrics(), logs: [] };
 }
 
 const options = {

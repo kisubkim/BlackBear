@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { resolve } from 'node:path';
+import { signatureText, trustText } from '../policy-text.js';
 import { searchServiceLabel } from '@blackbear/tools';
 import {
   ADMIN_SCHEMA_VERSION,
@@ -182,6 +183,10 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     '',
     `관리자 정책: ${src.admin.path} (${STATUS_TEXT[src.admin.status]}${src.admin.schemaVersion ? `, schemaVersion ${src.admin.schemaVersion}` : ''}${src.admin.override ? ', 개발용 BLACKBEAR_ADMIN_POLICY 경로' : ''})`,
     ...admin.issues.map((i) => `  ! ${i.path}: ${i.message}`),
+    ...trustText(admin)
+      .split('\n')
+      .map((l, i) => (i === 0 ? `  위치 권한: ${l}` : `    ${l}`)),
+    ...(admin.source.status === 'loaded' ? [`  서명: ${signatureText(admin).text}`] : []),
     `사용자 설정: ${src.user.path} (${STATUS_TEXT[src.user.status]})`,
     '',
     '[네트워크]',

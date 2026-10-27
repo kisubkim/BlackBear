@@ -31,6 +31,8 @@ describe('telemetry policy (ADR 0011)', () => {
       endpoint: 'https://otel.corp.local:4318',
       tracesUrl: 'https://otel.corp.local:4318/v1/traces',
       metricsUrl: 'https://otel.corp.local:4318/v1/metrics',
+      logsUrl: 'https://otel.corp.local:4318/v1/logs',
+      auditLogs: false,
       headersEnv: { authorization: 'OTEL_TOKEN' },
       timeoutMs: 5_000,
       intervalMs: 60_000,

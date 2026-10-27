@@ -148,12 +148,12 @@ Phase 6에서 추가한 항목([ADR 0011](ADR/0011-observability.md)): `logging.
 
 ### 3.4 관리자 정책 신뢰 조건
 
-현재 구현은 시스템 경로에 파일이 있으면 신뢰합니다. 이는 다음 조건에서만 타당합니다.
+구현(Phase 7, [ADR 0012](ADR/0012-enterprise-policy.md)): 로드할 때 정책 파일과 폴더의 권한을 검사해 관리형·비관리형을 판정하고(Windows ACL·SID, POSIX 소유자·모드), 비관리형이면 적용하되 "보안 보장 없음"을 표시합니다. 서명 정책은 아래와 같이 구현했습니다. 조건은 다음과 같습니다.
 
 - Windows: `%ProgramData%`는 기본 ACL상 일반 사용자가 하위 폴더·파일을 **만들 수 있습니다.** 설치 프로그램이 `%ProgramData%\Blackbear`를 미리 만들고 `Administrators/SYSTEM` 쓰기, `Users` 읽기만 허용해야 합니다. Blackbear는 로드 시 소유자·ACL을 검사해 조건 불충족이면 "비관리형"으로 표시합니다(Phase 7).
 - Linux: `/etc/blackbear/policy.json`은 root 소유, 0644 이하.
 - 비관리형(조건 불충족·개발용 `BLACKBEAR_ADMIN_POLICY`)에서는 정책을 사용자가 바꿀 수 있으므로 **보안 보장이 없다고 표시**합니다.
-- 서명 정책(향후): Ed25519 서명(JWS), 설치 시 고정한 공개 키, `issuedAt`/`expiresAt`, 단조 증가 `version`(롤백 방지). 서명 검증 실패 = 무효 = 기본 거부.
+- 서명 정책(구현): Ed25519 서명(JWS flattened JSON), 정책 폴더의 `policy-signing.json`에 고정한 공개 키, `issuedAt`/`expiresAt`, 단조 증가 `policyVersion`(관리자 하한 `minPolicyVersion` + PC에서 본 최고 버전으로 롤백 방지). 서명 검증 실패 = 무효 = 기본 거부. 감사 로그는 해시 체인(`audit verify`)과 수집기 전송(`telemetry.otlp.auditLogs`).
 
 ## 4. 승인 엔진
 

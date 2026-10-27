@@ -24,7 +24,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function setup(script: MockTurn[]) {
+function setup(script: MockTurn[], forwardAudit = false) {
   const root = mkdtempSync(join(tmpdir(), 'bb-telemetry-'));
   dirs.push(root);
   writeFileSync(join(root, `${MARKER}-notes.txt`), `내용 ${MARKER} api_key=${MARKER}\n`);
@@ -42,10 +42,14 @@ function setup(script: MockTurn[]) {
     exporter: new OtlpHttpExporter({
       tracesUrl: 'https://otel.test/v1/traces',
       metricsUrl: 'https://otel.test/v1/metrics',
+      logsUrl: 'https://otel.test/v1/logs',
       serviceVersion: '0.0.0',
       fetch: fakeFetch,
     }),
   });
+  const logger = new Logger({ level: 'debug', sink });
+  // Audit records forwarded to the collector too (ADR 0012).
+  if (forwardAudit) logger.forwardAudit((r) => telemetry.audit(r));
   const events = new EventDispatcher();
   const registry = new ToolRegistry(builtinTools());
   const agent = new Agent(new Conversation(`system ${MARKER}`), {
@@ -58,7 +62,7 @@ function setup(script: MockTurn[]) {
       tools: { allowed: ['read_file', 'list_dir'] },
     }),
     events,
-    logger: new Logger({ level: 'debug', sink }),
+    logger,
     maxIterations: 4,
     turnTimeoutMs: 5_000,
     maxContextChars: 100_000,
@@ -105,23 +109,26 @@ describe('agent telemetry (ADR 0011)', () => {
   });
 
   it('never lets prompts, file contents, paths, answers or errors leave in logs, spans or metrics', async () => {
-    const { agent, telemetry, sink, bodies } = setup([
-      {
-        text: `답변에도 ${MARKER} 를 넣습니다 `,
-        toolCalls: [
-          { name: 'read_file', arguments: { path: `${MARKER}-notes.txt` } },
-          { name: 'list_dir', arguments: { path: '.' } },
-          { name: `${MARKER}_tool`, arguments: { value: MARKER } },
-        ],
-      },
-      { text: `요약: ${MARKER}` },
-      {
-        text: `중간 ${MARKER} `,
-        error: new BlackbearError(ErrorCode.ProviderServerError, `서버 오류 ${MARKER}`, {
-          hint: MARKER,
-        }),
-      },
-    ]);
+    const { agent, telemetry, sink, bodies } = setup(
+      [
+        {
+          text: `답변에도 ${MARKER} 를 넣습니다 `,
+          toolCalls: [
+            { name: 'read_file', arguments: { path: `${MARKER}-notes.txt` } },
+            { name: 'list_dir', arguments: { path: '.' } },
+            { name: `${MARKER}_tool`, arguments: { value: MARKER } },
+          ],
+        },
+        { text: `요약: ${MARKER}` },
+        {
+          text: `중간 ${MARKER} `,
+          error: new BlackbearError(ErrorCode.ProviderServerError, `서버 오류 ${MARKER}`, {
+            hint: MARKER,
+          }),
+        },
+      ],
+      true,
+    );
     await agent.runTurn(`이 파일 ${MARKER}-notes.txt 를 읽어줘 ${MARKER}`);
     await agent.runTurn(`다시 ${MARKER}`);
     agent.conversation.append({ role: 'user', content: MARKER });
@@ -130,6 +137,8 @@ describe('agent telemetry (ADR 0011)', () => {
     // The data did flow: the model saw the marker, and something was exported.
     expect(JSON.stringify(agent.conversation.messages)).toContain(MARKER);
     expect(bodies.length).toBeGreaterThan(0);
+    // Audit records went out as OTLP logs too.
+    expect(bodies.some((b) => b.includes('resourceLogs'))).toBe(true);
     expect(telemetry.summary().turns).toBe(2);
 
     const everything = [

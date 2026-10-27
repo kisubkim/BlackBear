@@ -4,7 +4,8 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { isBlackbearError, toBlackbearError } from '@blackbear/shared';
 import { SessionStore } from '@blackbear/session';
-import { OtlpHttpExporter } from '@blackbear/telemetry';
+import { OtlpHttpExporter, verifyAuditChain } from '@blackbear/telemetry';
+import { signatureText, trustText } from '../policy-text.js';
 import { sessionDbPath } from '../session.js';
 import { cliVersion } from '../io.js';
 import type { BlackbearError } from '@blackbear/shared';
@@ -246,6 +247,25 @@ async function runtimeChecks(
       `유효하지 않음 (${admin.source.path}) - 기본 거부로 동작. ${admin.issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`,
     );
   }
+  if (admin.trust) {
+    add(
+      admin.trust.level === 'managed' ? 'OK' : 'WARN',
+      '정책 위치 권한',
+      trustText(admin).replaceAll('\n', ' '),
+    );
+  }
+  if (admin.source.status === 'loaded') {
+    const sig = signatureText(admin);
+    add(sig.warn ? 'WARN' : 'OK', '정책 서명', sig.text);
+  }
+  const chain = verifyAuditChain(runtime.logDir);
+  add(
+    chain.breaks.length === 0 ? 'OK' : 'FAIL',
+    '감사 로그 체인',
+    chain.breaks.length === 0
+      ? `이상 없음 (감사 기록 ${chain.records}개)`
+      : `이상 ${chain.breaks.length}건 - blackbear audit verify 로 위치 확인`,
+  );
   if (admin.overrideIgnored)
     add('WARN', '정책 오버라이드', '시스템 정책이 있어 BLACKBEAR_ADMIN_POLICY를 무시했습니다');
 

@@ -11,6 +11,7 @@ import type {
   TelemetryBatch,
   TelemetryExporter,
 } from './telemetry.js';
+import type { LogRecord } from './logger.js';
 
 /**
  * OTLP/HTTP with JSON bodies (`/v1/traces`, `/v1/metrics`), written in-house
@@ -23,6 +24,8 @@ import type {
 export interface OtlpExporterOptions {
   tracesUrl: string;
   metricsUrl: string;
+  /** OTLP logs, for audit records (ADR 0012). */
+  logsUrl?: string;
   /** Extra headers (e.g. an access token read from an environment variable). */
   headers?: Readonly<Record<string, string>>;
   serviceVersion: string;
@@ -142,6 +145,53 @@ export function otlpMetrics(
   };
 }
 
+const SEVERITY: Record<string, { n: number; text: string }> = {
+  debug: { n: 5, text: 'DEBUG' },
+  info: { n: 9, text: 'INFO' },
+  warn: { n: 13, text: 'WARN' },
+  error: { n: 17, text: 'ERROR' },
+};
+
+/** Audit records as OTLP logs: the event as body, scalar data fields and the chain as attributes. */
+export function otlpLogs(records: readonly LogRecord[], version: string): unknown {
+  return {
+    resourceLogs: [
+      {
+        resource: resource(version),
+        scopeLogs: [
+          {
+            scope: { name: 'blackbear.audit', version },
+            logRecords: records.map((r) => {
+              const attrs: { key: string; value: OtlpValue }[] = [];
+              const add = (key: string, v: unknown): void => {
+                if (
+                  typeof v === 'string' ||
+                  typeof v === 'boolean' ||
+                  (typeof v === 'number' && Number.isFinite(v))
+                )
+                  attrs.push({ key, value: value(v) });
+              };
+              for (const [k, v] of Object.entries((r.data ?? {}) as Record<string, unknown>))
+                add(`bb.audit.${k}`, v);
+              add('bb.op_id', r.opId);
+              add('bb.audit.prev', r.prev);
+              add('bb.audit.hash', r.hash);
+              const sev = SEVERITY[r.level] ?? { n: 9, text: 'INFO' };
+              return {
+                timeUnixNano: nanos(Date.parse(r.ts)),
+                severityNumber: sev.n,
+                severityText: sev.text,
+                body: { stringValue: r.event },
+                attributes: attrs,
+              };
+            }),
+          },
+        ],
+      },
+    ],
+  };
+}
+
 export class OtlpHttpExporter implements TelemetryExporter {
   private readonly fetchImpl: typeof fetch;
 
@@ -159,6 +209,9 @@ export class OtlpHttpExporter implements TelemetryExporter {
         this.options.metricsUrl,
         otlpMetrics(batch.metrics, batch.startMs, batch.timeMs, version),
       ]);
+    }
+    if (batch.logs.length > 0 && this.options.logsUrl) {
+      requests.push([this.options.logsUrl, otlpLogs(batch.logs, version)]);
     }
     for (const [url, body] of requests) {
       const result = await this.post(url, body, signal);

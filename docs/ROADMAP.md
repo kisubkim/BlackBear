@@ -151,6 +151,8 @@
 
 완료 기준: 서명 불일치·만료·롤백 시 기본 거부 테스트, 쓰기 가능한 정책 위치 감지 테스트.
 
+구현(2026-10-27, [ADR 0012](ADR/0012-enterprise-policy.md)): 정책 위치 권한 검사(Windows ACL·POSIX), 서명된 정책(Ed25519 JWS, `policy keygen`·`sign`, 만료·롤백 거부), 감사 로그 해시 체인(`audit verify`)과 OTLP logs 전송, 원격 정책 서버 인터페이스(`RemotePolicySource`). MCP 허용 목록은 MCP 기능과 함께(미구현 기능의 설정을 미리 두지 않음).
+
 ## Phase 8 - 패키징·배포
 
 - 설치 산출물(Windows: 설치 프로그램 + 정책 폴더 ACL, Linux: 패키지/tarball). Node 단일 실행 파일(SEA) 검토

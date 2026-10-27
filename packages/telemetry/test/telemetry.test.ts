@@ -104,7 +104,7 @@ describe('Telemetry', () => {
     expect(turnSpan?.traceId).toMatch(/^[0-9a-f]{32}$/);
     expect(toolSpan?.spanId).toMatch(/^[0-9a-f]{16}$/);
     expect(t.droppedAttributes).toBe(1);
-    expect(sent).toEqual([{ spans: 2, metrics: 1 }]);
+    expect(sent).toEqual([{ spans: 2, metrics: 1, logs: 0 }]);
     // Spans go once; cumulative metrics go again on the next flush.
     await t.shutdown();
     expect(exporter.batches[1]?.spans).toEqual([]);

@@ -17,6 +17,16 @@ import { UserConfigSchema, describeIssues } from './schema.js';
 import { parseAdminPolicy } from './policy-file.js';
 import type { AdminPolicy, SchemaIssue, UserConfig } from './schema.js';
 import type { PolicySource } from './policy.js';
+import {
+  SIGNATURE_FAILURE_TEXT,
+  SIGNING_FILE,
+  signingConfigSchema,
+  isSignedPolicy,
+  verifySignedPolicy,
+} from './signing.js';
+import type { SignatureFailure, SigningConfig } from './signing.js';
+import { UNCHECKED, posixTrust } from './trust.js';
+import type { PolicyTrust, TrustCheck } from './trust.js';
 
 /** Environment variable for a developer/test admin policy; honored only when no system policy exists. */
 export const ADMIN_POLICY_OVERRIDE_ENV = 'BLACKBEAR_ADMIN_POLICY';
@@ -70,11 +80,45 @@ export interface AdminPolicyLoad {
   issues: SchemaIssue[];
   /** Set when the override env var was present but ignored. */
   overrideIgnored: boolean;
+  /** Whether only administrators can change the policy (ADR 0012); absent without a file. */
+  trust?: PolicyTrust;
+  /** Why a signed policy was refused (the policy is then invalid: default deny). */
+  signatureFailure?: SignatureFailure;
 }
 
 export interface AdminPolicyLoadOptions {
   env?: Env;
   systemPath?: string;
+  /** Checks who may change the policy files; default: POSIX owner/mode, unchecked on Windows. */
+  trust?: TrustCheck;
+  /** Highest signed policy version seen per key (rollback protection); omitted = not kept. */
+  statePath?: string;
+  now?: Date;
+}
+
+/** Highest policy version seen per signing key, kept between runs. */
+function readSeen(path: string | undefined): Record<string, number> {
+  if (!path || !existsSync(path)) return {};
+  try {
+    const raw = JSON.parse(readFileSync(path, 'utf8')) as { versions?: Record<string, unknown> };
+    const out: Record<string, number> = {};
+    for (const [k, v] of Object.entries(raw.versions ?? {})) {
+      if (typeof v === 'number' && Number.isSafeInteger(v)) out[k] = v;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function writeSeen(path: string | undefined, seen: Record<string, number>): void {
+  if (!path) return;
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${JSON.stringify({ versions: seen }, null, 2)}\n`, { mode: 0o600 });
+  } catch {
+    // Rollback protection then rests on the admin floor and expiry only.
+  }
 }
 
 /**
@@ -105,17 +149,77 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
       overrideIgnored,
     };
   }
+  const signingPath = join(dirname(path), SIGNING_FILE);
+  const signing = existsSync(signingPath);
+  const check = options.trust ?? (process.platform === 'win32' ? () => UNCHECKED : posixTrust);
+  const checked = check(signing ? [path, signingPath] : [path]);
+  // The developer override is never managed, whatever its file permissions.
+  const trust: PolicyTrust = override
+    ? {
+        level: 'unmanaged',
+        reasons: [`${ADMIN_POLICY_OVERRIDE_ENV}로 지정한 개발용 정책`, ...checked.reasons],
+      }
+    : checked;
+  const invalid = (
+    message: string,
+    where: string,
+    failure?: SignatureFailure,
+  ): AdminPolicyLoad => ({
+    source: { status: 'invalid', path, override },
+    policy: null,
+    issues: [{ path: where, message }],
+    overrideIgnored,
+    trust,
+    ...(failure ? { signatureFailure: failure } : {}),
+  });
   let raw: unknown;
   try {
     raw = readJson(path, ErrorCode.PolicyReadFailed);
   } catch (err) {
-    const message = err instanceof BlackbearError ? err.message : '읽기 실패';
-    return {
-      source: { status: 'invalid', path, override },
-      policy: null,
-      issues: [{ path: '(file)', message }],
-      overrideIgnored,
-    };
+    return invalid(err instanceof BlackbearError ? err.message : '읽기 실패', '(file)');
+  }
+  let signed: PolicySource['signed'];
+  if (signing) {
+    // With pinned keys, only a policy signed by one of them is accepted (ADR 0012).
+    let config: SigningConfig;
+    try {
+      const parsedConfig = signingConfigSchema.safeParse(
+        readJson(signingPath, ErrorCode.PolicyReadFailed),
+      );
+      if (!parsedConfig.success)
+        return invalid(`${SIGNING_FILE} 형식이 올바르지 않습니다`, '(signing)');
+      config = parsedConfig.data;
+    } catch {
+      return invalid(`${SIGNING_FILE}를 읽을 수 없습니다`, '(signing)');
+    }
+    const seen = readSeen(options.statePath);
+    const kid = (() => {
+      try {
+        const header = JSON.parse(
+          Buffer.from(
+            String((raw as { protected?: unknown }).protected ?? ''),
+            'base64url',
+          ).toString('utf8'),
+        ) as { kid?: unknown };
+        return typeof header.kid === 'string' ? header.kid : '';
+      } catch {
+        return '';
+      }
+    })();
+    const verified = verifySignedPolicy(raw, config, {
+      ...(options.now ? { now: options.now } : {}),
+      ...(seen[kid] !== undefined ? { seenVersion: seen[kid] } : {}),
+    });
+    if (!verified.ok) {
+      return invalid(SIGNATURE_FAILURE_TEXT[verified.reason], '(signature)', verified.reason);
+    }
+    const v = verified.value;
+    if ((seen[v.kid] ?? 0) < v.policyVersion)
+      writeSeen(options.statePath, { ...seen, [v.kid]: v.policyVersion });
+    raw = v.policy;
+    signed = { kid: v.kid, policyVersion: v.policyVersion, expiresAt: v.expiresAt.toISOString() };
+  } else if (isSignedPolicy(raw)) {
+    return invalid(`서명된 정책이지만 공개 키 파일(${SIGNING_FILE})이 없습니다`, '(signing)');
   }
   const parsed = parseAdminPolicy(raw);
   if (!parsed.success) {
@@ -124,13 +228,21 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
       policy: null,
       issues: describeIssues(parsed.error),
       overrideIgnored,
+      trust,
     };
   }
   return {
-    source: { status: 'loaded', path, override, schemaVersion: parsed.sourceVersion },
+    source: {
+      status: 'loaded',
+      path,
+      override,
+      schemaVersion: parsed.sourceVersion,
+      ...(signed ? { signed } : {}),
+    },
     policy: parsed.data,
     issues: [],
     overrideIgnored,
+    trust,
   };
 }
 

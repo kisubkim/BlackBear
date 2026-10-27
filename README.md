@@ -21,19 +21,19 @@
 
 ## 문서
 
-| 문서                                           | 내용                                                                                                                                      |
-| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| [사용 설명서](docs/USER_GUIDE.md)              | 설치, 화면, 명령, 모드, 첨부, 검색, 세션 사용법 (화면 예시 포함)                                                                          |
-| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                              |
-| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                           |
-| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                      |
-| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                    |
-| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                          |
-| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                          |
-| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                              |
-| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                   |
-| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                         |
-| [ADR](docs/ADR/)                               | 결정 기록 0001~0011: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성 |
+| 문서                                           | 내용                                                                                                                                                 |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [사용 설명서](docs/USER_GUIDE.md)              | 설치, 화면, 명령, 모드, 첨부, 검색, 세션 사용법 (화면 예시 포함)                                                                                     |
+| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                                         |
+| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                                      |
+| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                                 |
+| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                               |
+| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                                     |
+| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                                     |
+| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                                         |
+| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                              |
+| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                                    |
+| [ADR](docs/ADR/)                               | 결정 기록 0001~0012: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성, 기업 정책 |
 
 ## 배포 파일로 설치 (사용자)
 
@@ -367,6 +367,20 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 - `logging.maxRetentionDays`(기본 30): 사용자가 로그 파일을 둘 수 있는 최대 일수.
 - `telemetry.otlp`: 추적·지표를 보낼 사내 OpenTelemetry 수집기(OTLP/HTTP JSON). 없으면 아무것도 보내지 않습니다. 아래 "로그와 성능 지표" 참고.
 
+#### 정책 보호: 위치 권한과 서명 ([ADR 0012](docs/ADR/0012-enterprise-policy.md))
+
+- **위치 권한**: 정책 파일과 폴더를 관리자만 바꿀 수 있는지 검사합니다. Windows는 ACL을 SID로 확인하고, Linux는 root 소유이면서 그룹·다른 사용자 쓰기가 없는지 확인합니다. 사용자가 바꿀 수 있으면 정책은 적용하되 **비관리형(보안 보장 없음)**으로 `doctor`·`/status`·`policy show`·시작 알림에 표시합니다. 개발용 `BLACKBEAR_ADMIN_POLICY`는 항상 비관리형입니다.
+- **서명된 정책**: 정책 폴더에 `policy-signing.json`(공개 키)이 있으면 그 키로 서명된 정책만 받습니다. 서명이 다르거나, 만료되었거나, 이미 적용한 것보다 낮은 버전(롤백)이면 **기본 거부**입니다.
+
+```bash
+blackbear policy keygen ./keys corp-2026          # 개인 키(서명하는 PC에만) + policy-signing.json(배포)
+blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 7 2027-06-30
+# → policy.signed.json 을 policy.json 으로, policy-signing.json 과 함께 배포
+```
+
+- 다음 배포 때는 정책 버전을 올리세요. `policy-signing.json`의 `minPolicyVersion`으로 하한을 둘 수 있습니다. 만료 14일 전부터 경고합니다.
+- **감사 로그 체인**: 감사 기록에는 앞 기록의 해시가 붙습니다. `blackbear audit verify`가 바뀌거나 빠진 기록을 찾습니다. 관리자 `telemetry.otlp.auditLogs: true`이면 감사 기록을 수집기(OTLP logs)로도 보내 PC 밖에 사본을 남깁니다.
+
 **개발·테스트용**: 시스템 정책 파일이 _없는_ PC에서만 환경 변수 `BLACKBEAR_ADMIN_POLICY=<경로>`로
 정책 파일을 지정할 수 있습니다. 시스템 정책이 있으면 이 변수는 무시되고 보안 감사 로그에 기록됩니다.
 
@@ -459,6 +473,8 @@ blackbear ask "질문"     # 비대화형
 | `blackbear ask "<질문>"`                | 응답을 표준 출력으로 스트리밍, 도구 이벤트·오류·세션 ID는 표준 오류 |
 | `blackbear sessions list` / `delete`    | 세션 목록 / 삭제                                                    |
 | `blackbear doctor`                      | 진단. FAIL이 있으면 종료 코드 1                                     |
+| `blackbear policy keygen` / `sign`      | 정책 서명 키 만들기 / 정책 서명 (ADR 0012)                          |
+| `blackbear audit verify`                | 감사 로그 해시 체인 검사                                            |
 | `blackbear model list`                  | `/models` 조회                                                      |
 | `blackbear config show` / `policy show` | 설정·정책 표시 (`--json` 지원)                                      |
 | `blackbear --version` / `--help`        | 버전 / 도움말                                                       |

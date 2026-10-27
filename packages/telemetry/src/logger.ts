@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { createHash } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { redact } from '@blackbear/shared';
@@ -37,6 +38,9 @@ export interface LogRecord {
   opId?: string;
   code?: string;
   data?: unknown;
+  /** Audit records only: hash of the previous audit record, and of this one (ADR 0012). */
+  prev?: string;
+  hash?: string;
 }
 
 export interface LogSink {
@@ -74,6 +78,19 @@ export interface LoggerOptions {
   level: LogLevel;
   sink: LogSink;
   now?: () => Date;
+  /** Hash of the last audit record written before (continues the chain across runs). */
+  lastAuditHash?: string;
+}
+
+/** Start of an audit chain with no earlier record. */
+export const AUDIT_CHAIN_START = '0'.repeat(64);
+
+/**
+ * Hash of an audit record: SHA-256 over its JSON without `hash` (keys in the
+ * order written). `prev` is part of it, which links the records into a chain.
+ */
+export function auditHash(record: Omit<LogRecord, 'hash'>): string {
+  return createHash('sha256').update(JSON.stringify(record)).digest('hex');
 }
 
 /**
@@ -85,11 +102,20 @@ export class Logger {
   private readonly level: LogLevel;
   private readonly sink: LogSink;
   private readonly now: () => Date;
+  private lastAudit: string;
+  /** Also receives every audit record (e.g. for the collector); set after start. */
+  private forward: ((record: LogRecord) => void) | null = null;
 
   constructor(options: LoggerOptions) {
     this.level = options.level;
     this.sink = options.sink;
     this.now = options.now ?? (() => new Date());
+    this.lastAudit = options.lastAuditHash ?? AUDIT_CHAIN_START;
+  }
+
+  /** Sends audit records to `fn` too (after they are written locally). */
+  forwardAudit(fn: ((record: LogRecord) => void) | null): void {
+    this.forward = fn;
   }
 
   static silent(): Logger {
@@ -130,6 +156,13 @@ export class Logger {
     if (fields.opId) record.opId = fields.opId;
     if (fields.code) record.code = fields.code;
     if (fields.data) record.data = redact(fields.data);
+    if (category === 'security') {
+      // Audit records form a hash chain, so removing or editing one shows (ADR 0012).
+      record.prev = this.lastAudit;
+      record.hash = auditHash(record);
+      this.lastAudit = record.hash;
+    }
     this.sink.write(record);
+    if (category === 'security') this.forward?.(record);
   }
 }

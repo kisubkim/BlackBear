@@ -13,6 +13,7 @@ import { ExitCode, cliVersion } from './io.js';
 import type { Io } from './io.js';
 import { createProvider, createTelemetry } from './runtime.js';
 import { performanceText, telemetryText } from './telemetry-text.js';
+import { signatureText, trustText } from './policy-text.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
 import type { Session, SessionOptions } from './session.js';
@@ -107,7 +108,7 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
     { label: '허용 엔드포인트', value: endpoints.length === 0 ? '없음' : endpoints.join('\n') },
     {
       label: '관리자 정책',
-      value: `${admin.status === 'loaded' ? '적용' : admin.status === 'absent' ? '없음(기본 거부)' : '무효(기본 거부)'}${admin.override ? ' · 개발용 경로' : ''}`,
+      value: `${admin.status === 'loaded' ? '적용' : admin.status === 'absent' ? '없음(기본 거부)' : '무효(기본 거부)'}${admin.override ? ' · 개발용 경로' : ''}\n${trustText(runtime.admin).split('\n')[0] ?? ''}\n${signatureText(runtime.admin).text}`,
     },
     {
       label: '세션',
@@ -225,6 +226,13 @@ export async function runInteractive(
   }
   // Things worth knowing at start: they are also in `policy show`, but nobody looks there first.
   for (const note of runtime.policy.notes) alerts.push('warn', `정책: ${note.detail}`);
+  // A policy a user could change gives no security guarantee (ADR 0012).
+  if (runtime.admin.trust?.level === 'unmanaged') {
+    alerts.push('warn', `정책: ${trustText(runtime.admin).replaceAll('\n', ' ')}`);
+  }
+  if (signatureText(runtime.admin).warn) {
+    alerts.push('warn', `정책: ${signatureText(runtime.admin).text}`);
+  }
   if (setup.apiKeyMissing) {
     alerts.push(
       'warn',
