@@ -27,6 +27,7 @@ import type {
   ModelPort,
   SandboxPort,
   EffortPort,
+  DiagramPort,
   ServerPort,
   SessionPort,
 } from './builtin-commands.js';
@@ -122,6 +123,8 @@ export interface AppProps {
   servers?: ServerPort | null;
   /** Effort levels per model (`/effort edit`); null where nothing is saved. */
   efforts?: EffortPort | null;
+  /** Mermaid in the browser (`/diagram`); null where it cannot be opened. */
+  diagram?: DiagramPort | null;
   /** Command execution settings (`/sandbox`). */
   sandbox?: SandboxPort | null;
   /** Clipboard images for Alt+V; null where it is not supported. */
@@ -1149,6 +1152,7 @@ export function App(props: AppProps) {
       models,
       servers: props.servers ?? null,
       efforts: props.efforts ?? null,
+      diagram: props.diagram ?? null,
       openEffortEditor: () => {
         const view = props.efforts?.current();
         if (!view) {
@@ -1183,6 +1187,7 @@ export function App(props: AppProps) {
       models,
       props.servers,
       props.efforts,
+      props.diagram,
       push,
       showEffortEdit,
       props.sandbox,

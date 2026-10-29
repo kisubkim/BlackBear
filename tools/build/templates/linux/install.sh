@@ -19,7 +19,7 @@ if [ -d "$DIR" ] && [ -n "$(ls -A "$DIR")" ] && [ ! -f "$DIR/blackbear.mjs" ]; t
 fi
 rm -rf "$DIR"
 mkdir -p "$DIR" "$BIN"
-for item in blackbear.mjs blackbear node examples docs COPYRIGHT THIRD_PARTY_NOTICES.txt sbom.cdx.json uninstall.sh README-설치.txt; do
+for item in blackbear.mjs blackbear node examples docs assets COPYRIGHT THIRD_PARTY_NOTICES.txt sbom.cdx.json uninstall.sh README-설치.txt; do
   cp -R "$SRC/$item" "$DIR/"
 done
 chmod 755 "$DIR/blackbear" "$DIR/node/node" "$DIR/uninstall.sh"

@@ -6,6 +6,16 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-29 · Mermaid 그림 (글자 그림, /diagram)
+
+- 사람의 결정: 추천대로 진행(답변 안 글자 그림 + /diagram 브라우저 보기), elkjs의 EPL-2.0 검토 승인.
+- 검토: mermaid-ascii(MIT)는 라벨 해석·한글 폭·시퀀스도가 안 되어 탈락. beautiful-mermaid(MIT, elkjs EPL-2.0)는 순서도·분기·시퀀스도 배치가 좋음.
+- 구현: `tui/mermaid-text.ts`(한글 등 넓은 글자를 두 칸짜리 대체 문자로 그렸다가 되돌려 상자 정렬), Markdown 코드 블록 `mermaid`를 그림으로(못 그리면 원문+안내), `/diagram [번호]`(`cli/diagram.ts`: 네트워크 차단 CSP, strict 모드, mermaid.min.js 내장 HTML, 최근 20개), `tools/exec/open-file.ts`(기본 프로그램으로 열기). 배포 압축에 `assets/mermaid.min.js`.
+- 라이선스: EPL-2.0(elkjs) 권리자 승인, Unlicense·khroma 예외(AI 초안). 정확한 검토 기록이 계열 규칙보다 우선하도록 검사 도구 수정.
+- 의존성 변경: beautiful-mermaid 1.1.3(tui), mermaid 12.2.0(cli).
+
+---
+
 ## 2026-10-29 · TUI 메모리 누수 원인 2가지 수정
 
 - 사람의 요청: 이어서 할 일 진행(메모리 누수 검사부터).

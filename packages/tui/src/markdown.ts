@@ -5,6 +5,7 @@ import { Lexer } from 'marked';
 import type { Token, Tokens } from 'marked';
 import { wrapLikeInk } from './cursor.js';
 import { textWidth, truncateToWidth } from './width.js';
+import { mermaidToText } from './mermaid-text.js';
 
 /**
  * Renders Markdown (model answers) as styled terminal rows: headings, bold,
@@ -186,7 +187,19 @@ function block(token: Token, width: number): string[] | null {
 function codeBlock(code: Tokens.Code, width: number): string[] {
   const bar = dim('│');
   const rows: string[] = [];
-  if (code.lang) rows.push(`${bar} ${dim(code.lang)}`);
+  // Mermaid is drawn as a diagram when it can be; the exact picture is one /diagram away.
+  if (code.lang?.trim().toLowerCase() === 'mermaid') {
+    const drawn = mermaidToText(code.text, Math.max(1, width - 2));
+    if (drawn) {
+      return [
+        ...drawn.map((line) => `  ${line}`),
+        dim('  (Mermaid 그림 · /diagram 으로 브라우저에서 보기)'),
+      ];
+    }
+    rows.push(
+      `${bar} ${dim('mermaid · 글자로 그릴 수 없어 원문을 보여 줍니다 · /diagram 으로 브라우저에서 보기')}`,
+    );
+  } else if (code.lang) rows.push(`${bar} ${dim(code.lang)}`);
   for (const line of code.text.split('\n')) {
     // Code keeps its own spacing: wrapped rows are not re-aligned.
     for (const row of wrapLikeInk(line, Math.max(1, width - 2)).split('\n')) {

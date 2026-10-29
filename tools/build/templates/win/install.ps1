@@ -31,7 +31,7 @@ if (Test-Path $Dir) {
   New-Item -ItemType Directory -Force $Dir | Out-Null
 }
 
-$items = @('blackbear.mjs', 'blackbear.cmd', 'bb.cmd', 'node', 'examples', 'docs', 'COPYRIGHT',
+$items = @('blackbear.mjs', 'blackbear.cmd', 'bb.cmd', 'node', 'examples', 'docs', 'assets', 'COPYRIGHT',
   'THIRD_PARTY_NOTICES.txt', 'sbom.cdx.json', 'uninstall.ps1', 'uninstall.cmd', 'README-설치.txt')
 foreach ($item in $items) {
   Copy-Item -Recurse -Force (Join-Path $src $item) $Dir

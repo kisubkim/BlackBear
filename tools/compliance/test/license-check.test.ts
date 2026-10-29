@@ -78,6 +78,10 @@ describe('classifyLicense', () => {
     ['SSPL-1.0', 'forbidden'],
     ['LGPL-2.1-only', 'review-required'],
     ['MPL-2.0', 'review-required'],
+    // A review of the exact license settles it; other versions of the family still need one.
+    ['EPL-2.0', 'reviewed'],
+    ['EPL-1.0', 'review-required'],
+    ['Unlicense', 'reviewed'],
     ['Apache-2.0 WITH LLVM-exception', 'review-required'],
     ['GPL-2.0-only WITH Classpath-exception-2.0', 'forbidden'],
     ['UNLICENSED', 'unknown'],

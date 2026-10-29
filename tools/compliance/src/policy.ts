@@ -90,9 +90,11 @@ function classifyId(rawId: string, policy: LicensePolicy): Verdict {
   // `GPL-2.0+` means "or later"; the family decides the verdict either way.
   const id = rawId.replace(/\+$/, '');
   if (policy.forbidden.some((e) => matches(id, e))) return 'forbidden';
+  // A recorded review of this exact license settles its family's review requirement
+  // (e.g. EPL-2.0 reviewed, other EPL versions still to review); forbidden stays forbidden.
+  if (policy.reviewed.some((r) => r.license.toUpperCase() === id.toUpperCase())) return 'reviewed';
   if (policy.reviewRequired.some((e) => matches(id, e))) return 'review-required';
   if (policy.allowed.some((e) => e.toUpperCase() === id.toUpperCase())) return 'allowed';
-  if (policy.reviewed.some((r) => r.license.toUpperCase() === id.toUpperCase())) return 'reviewed';
   return 'unknown';
 }
 

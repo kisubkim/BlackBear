@@ -3,11 +3,12 @@
 
 import { PassThrough } from 'node:stream';
 import { render } from 'ink';
-import { MODE_LABEL, formatEndpoint, updateUserConfigFile } from '@blackbear/policy';
+import { MODE_LABEL, formatEndpoint, updateUserConfigFile, userHomeDir } from '@blackbear/policy';
 import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { createClipboardPort } from './clipboard-port.js';
+import { createDiagramPort } from './diagram.js';
 import { searchServiceLabel } from '@blackbear/tools';
 import { ExitCode, cliVersion } from './io.js';
 import type { Io } from './io.js';
@@ -250,6 +251,7 @@ export async function runInteractive(
       sessions={session.recorder}
       models={createModelPort(runtime, session.agent, connections)}
       servers={serverPort(connections)}
+      diagram={createDiagramPort(userHomeDir(io.env))}
       efforts={{
         current: () => connections.effortView(session.agent.model),
         save: (spec) => connections.setEfforts(session.agent.model, spec),

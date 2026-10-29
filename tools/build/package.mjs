@@ -131,6 +131,11 @@ const common = [
   ...readdirSync(join(root, 'examples'))
     .filter((f) => f.endsWith('.json'))
     .map((f) => ({ path: `examples/${f}`, data: readFileSync(join(root, 'examples', f)) })),
+  // /diagram draws Mermaid in the browser with this file (MIT), next to the bundle.
+  {
+    path: 'assets/mermaid.min.js',
+    data: readFileSync(join(root, 'node_modules', 'mermaid', 'dist', 'mermaid.min.js')),
+  },
   // User guide with its screenshots (images/ next to the guide, as in the repository).
   { path: 'docs/USER_GUIDE.md', data: readFileSync(join(root, 'docs', 'USER_GUIDE.md')) },
   ...readdirSync(join(root, 'docs', 'images'))

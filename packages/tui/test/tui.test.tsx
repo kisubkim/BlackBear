@@ -24,6 +24,7 @@ import {
 import type {
   ActiveTurn,
   ClipboardPort,
+  DiagramPort,
   EffortPort,
   ModelPort,
   SandboxPort,
@@ -128,6 +129,7 @@ function setup(
     /** Clipboard for Alt+V. */
     clipboard?: ClipboardPort | null;
     efforts?: EffortPort;
+    diagram?: DiagramPort;
     /** A search server in the admin policy (ADR 0009); nothing is contacted in these tests. */
     web?: boolean;
   } = {},
@@ -246,6 +248,7 @@ function setup(
       {...(options.saveMode ? { saveMode: options.saveMode } : {})}
       {...(options.clipboard !== undefined ? { clipboard: options.clipboard } : {})}
       {...(options.efforts ? { efforts: options.efforts } : {})}
+      {...(options.diagram ? { diagram: options.diagram } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -1503,6 +1506,28 @@ describe('TUI: /server', () => {
     expect(frame(app)).toContain('gpu (현재)');
     keys.send(ENTER);
     await waitFor(() => calls.includes('remove gpu'));
+    app.unmount();
+  });
+
+  it('draws Mermaid in the answer and opens it in the browser with /diagram', async () => {
+    const opened: string[] = [];
+    const { app, keys, screen } = setup({
+      script: [{ text: '흐름입니다.\n\n```mermaid\nflowchart LR\n  A[요청] --> B[응답]\n```' }],
+      diagram: { open: (source) => (opened.push(source), Promise.resolve('C:/tmp/diagram.html')) },
+    });
+    keys.send('흐름 그려줘');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('/diagram 으로 브라우저에서 보기'));
+    expect(frame(app)).toContain('요청');
+    expect(frame(app)).toContain('┌');
+    keys.send('/diagram');
+    keys.send(ENTER);
+    await waitFor(() => opened.length === 1);
+    expect(opened[0]).toBe('flowchart LR\n  A[요청] --> B[응답]');
+    await waitFor(() => screen().includes('브라우저에서 엽니다: C:/tmp/diagram.html'));
+    keys.send('/diagram 2');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('1부터 1 사이의 번호입니다'));
     app.unmount();
   });
 

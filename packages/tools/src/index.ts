@@ -13,6 +13,7 @@ export * from './exec/runner.js';
 export * from './exec/run-command.js';
 export * from './exec/appcontainer.js';
 export * from './exec/clipboard.js';
+export * from './exec/open-file.js';
 export * from './project-files.js';
 export * from './web.js';
 export * from './attachments.js';

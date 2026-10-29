@@ -115,6 +115,11 @@ export interface EffortView {
   source: 'connection' | 'preset' | 'default';
 }
 
+/** Opens a Mermaid diagram as a picture (a local page in the browser); returns where it was written. */
+export interface DiagramPort {
+  open(source: string): Promise<string>;
+}
+
 export interface EffortPort {
   current(): EffortView;
   /** Saves the levels for the model in use; null removes the setting (back to preset/default). */
@@ -170,6 +175,8 @@ export interface AppContext {
   servers: ServerPort | null;
   /** Effort levels per model (`/effort`, `/effort edit`); null = the common levels, not saved. */
   efforts: EffortPort | null;
+  /** Mermaid in the browser (`/diagram`); null where it cannot be opened. */
+  diagram: DiagramPort | null;
   /** Opens the editor for the effort levels of the model in use. */
   openEffortEditor(): void;
   /** Fetches the model list again (after switching servers). */
@@ -1047,6 +1054,51 @@ const effort: SlashCommand<AppContext> = {
   },
 };
 
+/** Mermaid blocks in the answers, oldest first. */
+export function mermaidBlocks(messages: readonly ChatMessage[]): string[] {
+  const blocks: string[] = [];
+  for (const m of messages) {
+    if (m.role !== 'assistant') continue;
+    for (const match of m.content.matchAll(/```mermaid[^\S\n]*\n([\s\S]*?)```/gi)) {
+      const body = (match[1] ?? '').trim();
+      if (body !== '') blocks.push(body);
+    }
+  }
+  return blocks;
+}
+
+const diagram: SlashCommand<AppContext> = {
+  name: 'diagram',
+  args: '[번호]',
+  description: '답변의 Mermaid 그림을 브라우저에서 보기 (빼면 마지막 그림)',
+  run: async (args, ctx, io) => {
+    const blocks = mermaidBlocks(ctx.agent.conversation.messages);
+    if (blocks.length === 0) {
+      io.print('info', '이 대화의 답변에 Mermaid 그림이 없습니다.');
+      return;
+    }
+    // 1 = the latest, 2 = the one before, …
+    const n = args.trim() === '' ? 1 : Number(args.trim());
+    if (!Number.isInteger(n) || n < 1 || n > blocks.length) {
+      io.print('error', `1부터 ${blocks.length} 사이의 번호입니다 (1 = 마지막 그림).`);
+      return;
+    }
+    if (!ctx.diagram) {
+      io.print('info', '이 환경에서는 그림을 열 수 없습니다(mermaid.js 없음).');
+      return;
+    }
+    try {
+      const path = await ctx.diagram.open(blocks[blocks.length - n] ?? '');
+      io.print('info', `브라우저에서 엽니다: ${path}`);
+    } catch (err) {
+      io.print(
+        'error',
+        `그림을 열지 못했습니다: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  },
+};
+
 const markdown: SlashCommand<AppContext> = {
   name: 'markdown',
   // The earlier name, kept so typed habits keep working.
@@ -1120,6 +1172,7 @@ const registry = new CommandRegistry<AppContext>([
   sessions,
   resume,
   markdown,
+  diagram,
   alerts,
   exit,
 ]);
