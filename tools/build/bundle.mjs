@@ -17,6 +17,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSyn
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { INK_PATCH_FILE, patchInkSource } from './ink-patch.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const out = join(root, 'dist', 'release');
@@ -43,7 +44,24 @@ await build({
   minify: false,
   legalComments: 'eof',
   alias: { 'react-devtools-core': stub },
-  define: { __BLACKBEAR_VERSION__: JSON.stringify(version) },
+  define: {
+    __BLACKBEAR_VERSION__: JSON.stringify(version),
+    // React in production mode: the development build records every render with
+    // performance.measure(), which Node keeps until cleared (memory grew each turn).
+    'process.env.NODE_ENV': '"production"',
+  },
+  // Ink caches bounded in memory (ink-patch.mjs); node_modules stays as installed.
+  plugins: [
+    {
+      name: 'ink-cache-bound',
+      setup(b) {
+        b.onLoad({ filter: INK_PATCH_FILE }, (args) => {
+          const patched = patchInkSource(args.path, readFileSync(args.path, 'utf8'));
+          return patched === null ? undefined : { contents: patched, loader: 'js' };
+        });
+      },
+    },
+  ],
   // Bundled CommonJS dependencies still call require() for Node built-ins.
   banner: {
     js: "import { createRequire as __bbCreateRequire } from 'node:module'; const require = __bbCreateRequire(import.meta.url);",

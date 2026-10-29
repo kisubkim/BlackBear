@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { main } from './main.js';
 import { processIo } from './io.js';
 import { suppressSqliteExperimentalWarning } from './warnings.js';
 
@@ -17,5 +16,10 @@ process.on('SIGINT', () => {
 });
 process.on('SIGTERM', () => controller.abort());
 
+// React's development build records every render with performance.measure() and
+// Node keeps those entries, so memory grew with each turn. React picks its build
+// when first loaded, hence the late import.
+process.env['NODE_ENV'] ??= 'production';
+const { main } = await import('./main.js');
 const code = await main(process.argv.slice(2), processIo(), { signal: controller.signal });
 process.exitCode = code;

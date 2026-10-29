@@ -556,6 +556,9 @@ blackbear ask "질문"     # 비대화형
 
 ## 개발과 테스트
 
+- `npm run perf:leak`: 메모리 누수 측정(에이전트 1,500턴, 전체 화면 TUI 3,000턴, 텔레메트리 전송 실패 지속). GC 직후 힙이 턴당 2KB 넘게 계속 늘면 실패입니다.
+- `npm run blackbear`: 개발 빌드 실행(Ink 캐시 상한을 Node 로드 훅으로 적용, 배포 번들과 같은 동작).
+
 ```bash
 npm run build          # tsc -b (strict)
 npm test               # Vitest (빌드 불필요, 실서버 불필요)

@@ -20,13 +20,18 @@ import { setTimeout } from 'node:timers';
 import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createElement } from 'react';
-import { render } from 'ink';
-import { Agent, Conversation, EventDispatcher, recordAgentTelemetry } from '@blackbear/core';
-import { AdminPolicySchema, UserConfigSchema, resolvePolicy } from '@blackbear/policy';
-import { Logger, RotatingFileSink, Telemetry } from '@blackbear/telemetry';
-import { ToolRegistry, builtinTools } from '@blackbear/tools';
-import { AlertCenter, App, ManualKeySource, PromptApprovals } from '@blackbear/tui';
+
+// Like the blackbear executable (bin.ts): React in production mode, chosen when it is
+// first loaded, so the packages are imported after this line.
+process.env.NODE_ENV ??= 'production';
+const { createElement } = await import('react');
+const { render } = await import('ink');
+const { Agent, Conversation, EventDispatcher, recordAgentTelemetry } =
+  await import('@blackbear/core');
+const { AdminPolicySchema, UserConfigSchema, resolvePolicy } = await import('@blackbear/policy');
+const { Logger, RotatingFileSink, Telemetry } = await import('@blackbear/telemetry');
+const { ToolRegistry, builtinTools } = await import('@blackbear/tools');
+const { AlertCenter, App, ManualKeySource, PromptApprovals } = await import('@blackbear/tui');
 
 if (typeof globalThis.gc !== 'function') {
   process.stderr.write('node --expose-gc 로 실행하세요 (npm run perf:leak)\n');
@@ -183,9 +188,9 @@ async function scenarioTui(turns) {
     unref() {},
     read: () => null,
   });
-  let idle = true;
-  events.on('turn_start', () => (idle = false));
-  events.on('turn_end', () => (idle = true));
+  // Counted, not a busy flag: a fast turn can start and end between two checks.
+  let ended = 0;
+  events.on('turn_end', () => ended++);
   const app = render(
     createElement(App, {
       agent,
@@ -210,15 +215,14 @@ async function scenarioTui(turns) {
   for (let t = 1; t <= turns; t++) {
     keys.send(`질문 ${t}`);
     keys.send('\r');
-    await until(() => !idle);
-    await until(() => idle);
+    await until(() => ended >= t);
     if (t % 20 === 0) {
       keys.send('/new');
       keys.send('\r');
       await new Promise((r) => setTimeout(r, 20));
     }
     if (t % (turns / 5) === 0 || t === 50) points.push({ turn: t, heap: heap() });
-    if (process.env.BB_LEAK_SNAPSHOT && (t === 50 || t === turns)) {
+    if (process.env.BB_LEAK_SNAPSHOT && (t === 100 || t === turns)) {
       heap();
       process.stdout
         .write(`snapshot ${(await import('node:v8')).writeHeapSnapshot(join(process.env.BB_LEAK_SNAPSHOT, `tui-${t}.heapsnapshot`))}
@@ -256,7 +260,7 @@ try {
   if (!process.env.BB_LEAK_ONLY || process.env.BB_LEAK_ONLY === 'A')
     await scenarioAgent(Number(process.env.BB_LEAK_TURNS ?? 1500));
   if (!process.env.BB_LEAK_ONLY || process.env.BB_LEAK_ONLY === 'B')
-    await scenarioTui(Number(process.env.BB_LEAK_TUI_TURNS ?? 300));
+    await scenarioTui(Number(process.env.BB_LEAK_TUI_TURNS ?? 3000));
   if (!process.env.BB_LEAK_ONLY || process.env.BB_LEAK_ONLY === 'C') await scenarioTelemetry(500);
 } finally {
   rmSync(work, { recursive: true, force: true });

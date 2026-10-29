@@ -6,6 +6,17 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-29 · TUI 메모리 누수 원인 2가지 수정
+
+- 사람의 요청: 이어서 할 일 진행(메모리 누수 검사부터).
+- 측정 도구 수정: 빠른 턴이 "작업 중" 상태를 건너뛰어 대기가 끝나지 않던 문제 → 끝난 턴 수로 기다림.
+- 원인 1: 배포 번들과 실행 파일이 React **개발 빌드**로 돌았음. 개발 빌드는 렌더마다 `performance.measure()`를 남기고 Node가 지우지 않아 턴당 약 27KB 증가. → 번들에 `NODE_ENV=production`, 실행 파일(bin.ts)은 React를 불러오기 전에 production 지정.
+- 원인 2: Ink 6.8.0의 글자 폭·줄바꿈 캐시(`measure-text.js`, `wrap-text.js`)에 상한이 없어 화면에 그린 모든 문자열(작업 시간, context %, 스트리밍 중 매번 길어지는 답변)이 계속 남음. → 2,000개 상한. node_modules는 고치지 않고 번들 때(esbuild 플러그인)와 개발 실행 때(Node 로드 훅 `tools/build/ink-hooks.mjs`) 메모리에서만 바꿈(`tools/build/ink-patch.mjs`, Ink MIT).
+- 결과(`npm run perf:leak`): 에이전트 1,500턴 21.2MB 유지, TUI 3,000턴 24.8~26.1MB에서 멈춤(수정 전 상한 없이 27MB까지 계속 증가), 텔레메트리 일정.
+- 의존성 변경: 없음(Ink를 불러올 때 두 줄 수정).
+
+---
+
 ## 2026-10-28 · 모델별 추론 수준(/effort), /server remove 목록, 메모리 누수 점검
 
 - 사람의 요청: /server remove 선택 목록, /level을 effort로, 추론 수준이 모델에 따라 달라지게(DeepSeek V4.1 Flash 1017, gemma4), efforts 값을 고치는 TUI, 메모리 누수 최대한 검사.
