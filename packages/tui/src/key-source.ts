@@ -27,12 +27,13 @@ class HandlerSet {
 
 const BRACKETED_PASTE_ON = '\x1b[?2004h';
 const BRACKETED_PASTE_OFF = '\x1b[?2004l';
-// Button presses and wheel (1000) reported in SGR encoding (1006), which has no coordinate limit.
-const MOUSE_ON = '\x1b[?1000h\x1b[?1006h';
-const MOUSE_OFF = '\x1b[?1000l\x1b[?1006l';
+// Button presses and wheel (1000), motion while a button is held (1002, for selecting
+// text), reported in SGR encoding (1006), which has no coordinate limit.
+const MOUSE_ON = '\x1b[?1000h\x1b[?1002h\x1b[?1006h';
+const MOUSE_OFF = '\x1b[?1002l\x1b[?1000l\x1b[?1006l';
 
 export interface TerminalKeySourceOptions {
-  /** Report mouse clicks and wheel. Native text selection then needs Shift+drag. */
+  /** Report mouse clicks, drags and wheel. Native text selection then needs Shift+drag. */
   mouse?: boolean;
 }
 

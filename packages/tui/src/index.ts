@@ -21,3 +21,4 @@ export * from './footer.js';
 export * from './title.js';
 export * from './diff-view.js';
 export * from './mermaid-text.js';
+export * from './selection.js';

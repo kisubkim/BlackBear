@@ -4,7 +4,12 @@
 import { SensitivePathMatcher, recordAudit } from '@blackbear/policy';
 import type { EffectivePolicy } from '@blackbear/policy';
 import type { ImageAttachment } from '@blackbear/providers';
-import { clipboardSupported, readAttachment, readClipboard } from '@blackbear/tools';
+import {
+  clipboardSupported,
+  readAttachment,
+  readClipboard,
+  writeClipboard,
+} from '@blackbear/tools';
 import type { AttachmentRefusal, ClipboardContent } from '@blackbear/tools';
 import type { Logger } from '@blackbear/telemetry';
 import type { ClipboardPort, PastedItems } from '@blackbear/tui';
@@ -82,5 +87,6 @@ export function createClipboardPort(
       const content = await readClipboard(platform, env);
       return content ? clipboardItems(content, cwd, policy, logger) : null;
     },
+    write: (text) => writeClipboard(text, platform, env),
   };
 }

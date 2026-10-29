@@ -175,6 +175,8 @@ export interface AppContext {
   servers: ServerPort | null;
   /** Effort levels per model (`/effort`, `/effort edit`); null = the common levels, not saved. */
   efforts: EffortPort | null;
+  /** Puts text on the clipboard (`/copy`); resolves to whether it got there. */
+  copy(text: string): Promise<boolean>;
   /** Mermaid in the browser (`/diagram`); null where it cannot be opened. */
   diagram: DiagramPort | null;
   /** Opens the editor for the effort levels of the model in use. */
@@ -211,7 +213,9 @@ export const KEY_HELP = [
   '  ?                (입력창이 비었을 때) 이 도움말',
   '  응답 중 Enter     입력을 대기열에 넣고 응답이 끝나면 차례로 처리 (Esc: 취소하고 대기열을 입력창으로)',
   '  Esc              응답 취소 / 입력 지우기   Ctrl+C  응답 취소 → 입력 지우기 → 종료',
-  '  휠, PgUp/PgDn    대화 스크롤 (글자 복사는 Shift+드래그)',
+  '  휠, PgUp/PgDn    대화 스크롤',
+  '  마우스 드래그     대화 글자 선택 → 놓으면 클립보드에 복사 (선택 중 Ctrl+C 다시 복사, Esc 해제)',
+  '                   /copy 마지막 답변 원문 복사 · 입력창 글자는 Shift+드래그(터미널 기능)',
   '  Ctrl+O           도구 줄 아래에 도구가 돌려준 결과(파일 내용·검색 결과 등) 펼치기/접기',
   '  승인 질문         1 이번만 허용 · 2 이 세션 동안 허용(파일 쓰기는 같은 파일만) · 3/Esc 거부 (클릭 가능)',
   '                   파일 변경 diff는 휠·PgUp/PgDn으로 스크롤',
@@ -1067,6 +1071,63 @@ export function mermaidBlocks(messages: readonly ChatMessage[]): string[] {
   return blocks;
 }
 
+/** Fenced code blocks of an answer, in order. */
+export function codeBlocks(text: string): string[] {
+  return [...text.matchAll(/```[^\n]*\n([\s\S]*?)```/g)].map((m) =>
+    (m[1] ?? '').replace(/\n$/, ''),
+  );
+}
+
+const copy: SlashCommand<AppContext> = {
+  name: 'copy',
+  args: '[번호 | code]',
+  description: '마지막 답변(번호: 그 전 답변, code: 마지막 코드 블록)을 클립보드에 복사',
+  complete: (prefix) =>
+    [
+      { value: '1', label: '1', description: '마지막 답변 (Markdown 원문)' },
+      { value: '2', label: '2', description: '그 전 답변' },
+      { value: 'code', label: 'code', description: '마지막 코드 블록' },
+    ].filter((c) => c.value.startsWith(prefix.toLowerCase())),
+  run: async (args, ctx, io) => {
+    const answers = ctx.agent.conversation.messages
+      .filter((m) => m.role === 'assistant' && m.content.trim() !== '')
+      .map((m) => m.content.trim());
+    if (answers.length === 0) {
+      io.print('info', '복사할 답변이 없습니다.');
+      return;
+    }
+    const value = args.trim().toLowerCase();
+    let text: string | undefined;
+    if (value === 'code') {
+      text = answers
+        .map((a) => codeBlocks(a).at(-1))
+        .filter((c): c is string => c !== undefined)
+        .at(-1);
+      if (text === undefined) {
+        io.print('info', '답변에 코드 블록이 없습니다.');
+        return;
+      }
+    } else {
+      const n = value === '' ? 1 : Number(value);
+      if (!Number.isInteger(n) || n < 1 || n > answers.length) {
+        io.print(
+          'error',
+          `1부터 ${answers.length} 사이의 번호이거나 code 입니다 (1 = 마지막 답변).`,
+        );
+        return;
+      }
+      text = answers[answers.length - n];
+    }
+    const ok = await ctx.copy(text ?? '');
+    io.print(
+      ok ? 'info' : 'error',
+      ok
+        ? `클립보드에 복사했습니다 (${Array.from(text ?? '').length}자)`
+        : '클립보드에 복사하지 못했습니다.',
+    );
+  },
+};
+
 const diagram: SlashCommand<AppContext> = {
   name: 'diagram',
   args: '[번호]',
@@ -1172,6 +1233,7 @@ const registry = new CommandRegistry<AppContext>([
   sessions,
   resume,
   markdown,
+  copy,
   diagram,
   alerts,
   exit,

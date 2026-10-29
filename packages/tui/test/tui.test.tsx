@@ -694,6 +694,42 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('copies text dragged with the mouse, again with Ctrl+C, and with /copy', async () => {
+    const written: string[] = [];
+    const { app, keys, screen } = setup({
+      clipboard: {
+        read: () => Promise.resolve(null),
+        write: (text) => {
+          written.push(text);
+          return Promise.resolve();
+        },
+      },
+    });
+    keys.send('복사 시험');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('입력하신 내용: 복사 시험'));
+    const y = frame(app)
+      .split('\n')
+      .findIndex((r) => r.includes('입력하신 내용: 복사 시험'));
+    // Drag over "입력하신" (after "✦ (mock) ", nine columns) and let go.
+    keys.send(`${ESC}[<0;10;${y + 1}M`);
+    keys.send(`${ESC}[<32;17;${y + 1}M`);
+    keys.send(`${ESC}[<0;17;${y + 1}m`);
+    await waitFor(() => frame(app).includes('복사했습니다'));
+    expect(written).toEqual(['입력하신']);
+    keys.send('\x03');
+    await waitFor(() => written.length === 2);
+    expect(written[1]).toBe('입력하신');
+    // Esc clears the selection; Ctrl+C then no longer copies.
+    keys.send(ESC);
+    await waitFor(() => !frame(app).includes('복사했습니다'));
+    keys.send('/copy 1');
+    keys.send(ENTER);
+    await waitFor(() => (frame(app) + screen()).includes('클립보드에 복사했습니다'));
+    expect(written.at(-1)).toBe('(mock) 입력하신 내용: 복사 시험');
+    app.unmount();
+  });
+
   it('says Alt+V is not supported without a clipboard', async () => {
     const { app, keys } = setup({ clipboard: null });
     keys.send(`${ESC}v`);

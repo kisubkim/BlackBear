@@ -132,3 +132,41 @@ export function readClipboard(
   if (env['WSL_DISTRO_NAME']) return fromPowerShell(true);
   return fromDesktop(Boolean(env['WAYLAND_DISPLAY']));
 }
+
+/** Feeds `input` to a command's standard input (copying to the clipboard). */
+function runWithInput(command: string, args: string[], input: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(command, args, { timeout: TIMEOUT_MS, windowsHide: true }, (error) => {
+      if (!error) resolve();
+      else if ((error as NodeJS.ErrnoException).code === 'ENOENT')
+        reject(new Error(`${command} 명령이 없습니다`));
+      else reject(new Error(`${command} 실행 실패`));
+    });
+    child.stdin?.end(input);
+  });
+}
+
+/**
+ * The text goes to PowerShell as base64 (plain ASCII on standard input), so no
+ * console code page can garble Korean; it is decoded as UTF-8 there.
+ */
+const WRITE_SCRIPT =
+  '$b = [Console]::In.ReadToEnd(); Set-Clipboard -Value ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b.Trim())))';
+
+/** Puts text on the system clipboard (Windows and WSL: PowerShell; Linux: wl-copy or xclip). */
+export async function writeClipboard(
+  text: string,
+  platform: NodeJS.Platform = process.platform,
+  env: Env = process.env,
+): Promise<void> {
+  if (platform === 'win32' || env['WSL_DISTRO_NAME']) {
+    await runWithInput(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-STA', '-Command', WRITE_SCRIPT],
+      Buffer.from(text, 'utf8').toString('base64'),
+    );
+    return;
+  }
+  if (env['WAYLAND_DISPLAY']) await runWithInput('wl-copy', [], text);
+  else await runWithInput('xclip', ['-selection', 'clipboard', '-i'], text);
+}

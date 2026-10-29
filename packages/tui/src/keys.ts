@@ -14,7 +14,7 @@
 export type MoveKey =
   'left' | 'right' | 'up' | 'down' | 'home' | 'end' | 'word-left' | 'word-right';
 
-export type MouseAction = 'press' | 'release' | 'wheel-up' | 'wheel-down' | 'other';
+export type MouseAction = 'press' | 'drag' | 'release' | 'wheel-up' | 'wheel-down' | 'other';
 
 export type Key =
   | { type: 'text'; text: string }
@@ -84,6 +84,8 @@ export function mouseKey(button: number, x: number, y: number, final: string): K
   if (button === 64) action = 'wheel-up';
   else if (button === 65) action = 'wheel-down';
   else if ((button & 3) === 0 && (button & 32) === 0) action = final === 'M' ? 'press' : 'release';
+  // Motion with the left button held (reported with mode 1002).
+  else if ((button & 3) === 0 && (button & 32) !== 0 && final === 'M') action = 'drag';
   return { type: 'mouse', action, x, y };
 }
 

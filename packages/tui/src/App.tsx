@@ -74,6 +74,14 @@ import {
   toggleEffortEditor,
 } from './effort-editor.js';
 import type { EffortEditorState, EffortEditorTone } from './effort-editor.js';
+import {
+  isEmptySelection,
+  rowPlainText,
+  selectedColumns,
+  selectionText,
+  splitColumns,
+} from './selection.js';
+import type { Selection } from './selection.js';
 import { effortSummary } from './builtin-commands.js';
 import { GUTTER, TranscriptRows, lineRows, stickyPrompt, viewport } from './transcript.js';
 import type { DisplayRow, Line, LineKind, TableRow } from './transcript.js';
@@ -93,6 +101,8 @@ export interface ClipboardPort {
   /** Base64 PNG, or null when the clipboard holds no image. */
   /** What the clipboard held, already checked and read; null when it held nothing usable. */
   read(): Promise<PastedItems | null>;
+  /** Puts text on the system clipboard (copying a selection, /copy). */
+  write?(text: string): Promise<void>;
 }
 
 /** Largest pasted image (base64 characters, about 7.5MB of PNG). */
@@ -708,6 +718,10 @@ interface ScreenMap {
   approvalChoicesTop: number;
   approvalPage: number;
   approvalMaxOffset: number;
+  /** Conversation rows on screen: first screen row, how many, and their transcript index. */
+  conversationTop: number;
+  conversationRows: number;
+  viewTop: number;
   /** Rows of the session list (Ctrl+R) from the top of the screen, or empty when closed. */
   browserRows: readonly BrowserRow[];
   browserHeight: number;
@@ -777,7 +791,43 @@ export function App(props: AppProps) {
     approvalMaxOffset: 0,
     browserRows: [],
     browserHeight: 1,
+    conversationTop: 0,
+    conversationRows: 0,
+    viewTop: 0,
   });
+  // Text selected with the mouse in the conversation (copied when the button is released).
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const selectionRef = useRef<Selection | null>(null);
+  const draggingRef = useRef(false);
+  // The transcript rows and lines as last drawn (to copy what was selected).
+  const drawnRef = useRef<{ rows: readonly DisplayRow[]; lines: readonly Line[] }>({
+    rows: [],
+    lines: [],
+  });
+  // A short note in the guidance row (e.g. "copied"), until the next key.
+  const [notice, setNotice] = useState<string | null>(null);
+
+  /**
+   * Puts text on the clipboard: the terminal escape OSC 52 (works over SSH and in
+   * Windows Terminal) and the system clipboard where Blackbear can reach it.
+   */
+  const copyText = useCallback(
+    async (text: string): Promise<boolean> => {
+      if (text === '') return false;
+      stdout.write(
+        `${ESC_CHAR}]52;c;${Buffer.from(text, 'utf8').toString('base64')}${String.fromCharCode(7)}`,
+      );
+      if (!props.clipboard?.write) return true;
+      try {
+        await props.clipboard.write(text);
+        return true;
+      } catch {
+        // The terminal may still have taken it through OSC 52.
+        return true;
+      }
+    },
+    [props.clipboard, stdout],
+  );
   // Images pasted with Alt+V, by marker number, until the input is sent.
   const imagesRef = useRef(new Map<number, ImageAttachment>());
   const imageSeq = useRef(0);
@@ -1152,6 +1202,7 @@ export function App(props: AppProps) {
       models,
       servers: props.servers ?? null,
       efforts: props.efforts ?? null,
+      copy: copyText,
       diagram: props.diagram ?? null,
       openEffortEditor: () => {
         const view = props.efforts?.current();
@@ -1188,6 +1239,7 @@ export function App(props: AppProps) {
       props.servers,
       props.efforts,
       props.diagram,
+      copyText,
       push,
       showEffortEdit,
       props.sandbox,
@@ -1582,6 +1634,26 @@ export function App(props: AppProps) {
   );
 
   /** Mouse: wheel scrolls the conversation, a click on a popup item runs it. */
+  const showSelection = useCallback((next: Selection | null) => {
+    selectionRef.current = next;
+    setSelection(next);
+  }, []);
+
+  /** Copies the mouse selection; says how much in the guidance row. */
+  const copySelection = useCallback(() => {
+    const sel = selectionRef.current;
+    if (!sel || isEmptySelection(sel)) return;
+    const { rows, lines } = drawnRef.current;
+    const text = selectionText(sel, rows, lines, GUTTER);
+    void copyText(text).then((ok) =>
+      setNotice(
+        ok
+          ? `복사했습니다 (${Array.from(text).length}자) · Ctrl+C로 다시 복사 · Esc 선택 해제`
+          : '복사하지 못했습니다',
+      ),
+    );
+  }, [copyText]);
+
   const handleMouse = useCallback(
     (key: Extract<Key, { type: 'mouse' }>) => {
       // While a change waits for approval, the wheel scrolls its diff.
@@ -1610,6 +1682,37 @@ export function App(props: AppProps) {
         scrollBy(WHEEL_ROWS);
         return;
       }
+      // Selecting conversation text: press, drag, release copies.
+      const { conversationTop, conversationRows, viewTop } = screenRef.current;
+      const screenRow = key.y - 1;
+      const inConversation =
+        screenRow >= conversationTop && screenRow < conversationTop + conversationRows;
+      const point = {
+        row:
+          viewTop +
+          Math.min(Math.max(screenRow - conversationTop, 0), Math.max(0, conversationRows - 1)),
+        col: Math.max(0, key.x - 1),
+      };
+      if (key.action === 'drag') {
+        const sel = selectionRef.current;
+        if (draggingRef.current && sel) showSelection({ anchor: sel.anchor, focus: point });
+        return;
+      }
+      if (key.action === 'release') {
+        if (!draggingRef.current) return;
+        draggingRef.current = false;
+        const sel = selectionRef.current;
+        if (!sel || isEmptySelection(sel)) showSelection(null);
+        else copySelection();
+        return;
+      }
+      if (key.action === 'press' && inConversation && !approvalRef.current.pending) {
+        draggingRef.current = true;
+        setNotice(null);
+        showSelection({ anchor: point, focus: point });
+        return;
+      }
+      if (key.action === 'press' && selectionRef.current) showSelection(null);
       if (key.action !== 'press') return;
       // A click on the pinned prompt at the top scrolls back to where it was asked.
       const { headerRows, headerTop } = screenRef.current;
@@ -1654,6 +1757,8 @@ export function App(props: AppProps) {
     },
     [
       activate,
+      copySelection,
+      showSelection,
       resumeFromBrowser,
       scrollApproval,
       scrollBy,
@@ -1669,6 +1774,17 @@ export function App(props: AppProps) {
       if (key.type === 'mouse') {
         handleMouse(key);
         return;
+      }
+      setNotice(null);
+      if (selectionRef.current) {
+        if (key.type === 'ctrl' && key.key === 'c') {
+          copySelection();
+          return;
+        }
+        if (key.type === 'escape') {
+          showSelection(null);
+          return;
+        }
       }
       if (browserRef.current && !approvalRef.current.pending) {
         handleBrowserKey(key, browserRef.current);
@@ -1837,6 +1953,8 @@ export function App(props: AppProps) {
       commandIo,
       openBrowser,
       handleEffortKey,
+      copySelection,
+      showSelection,
       pasteImage,
     ],
   );
@@ -2024,7 +2142,11 @@ export function App(props: AppProps) {
     approvalMaxOffset,
     browserRows: sessionRows,
     browserHeight: popupRows,
+    conversationTop: header.length,
+    conversationRows: shownRows.length,
+    viewTop: view.top,
   };
+  drawnRef.current = { rows: all, lines };
 
   // Put the real terminal cursor where the editor cursor is, so the IME
   // composition window and text appear in place.
@@ -2057,6 +2179,7 @@ export function App(props: AppProps) {
   } else if (lines.some((l) => l.detail)) {
     hint = `${KEY_HINTS} (${expanded ? '접기' : '펼치기'})`;
   }
+  if (notice) hint = notice;
   const hintText = truncateToWidth(hint, Math.max(1, columns - 1));
   props.footer?.set(hintTone === 'scroll' ? yellowText(hintText) : dimText(hintText));
   const working = activity.phase !== 'idle';
@@ -2069,9 +2192,21 @@ export function App(props: AppProps) {
           {text}
         </Text>
       ))}
-      {shownRows.map((row) => (
-        <RowView key={row.key} row={row} columns={columns} />
-      ))}
+      {shownRows.map((row, i) => {
+        const span = selection ? selectedColumns(selection, view.top + i) : null;
+        if (!span || (selection && isEmptySelection(selection))) {
+          return <RowView key={row.key} row={row} columns={columns} />;
+        }
+        // While selected, the row is drawn plain with the selected part reversed.
+        const [a, b, c] = splitColumns(rowPlainText(row), span.from, span.to);
+        return (
+          <Text key={row.key} wrap="truncate">
+            {a}
+            <Text inverse>{b}</Text>
+            {c || (a + b === '' ? ' ' : '')}
+          </Text>
+        );
+      })}
       {blankRows > 0 ? <Box height={blankRows} /> : null}
       {/* Lists open upward over the conversation; the activity line, separator and input stay put. */}
       {approval && approvalShape ? (

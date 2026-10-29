@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-29 · 대화 글자 복사 (드래그, Ctrl+C, /copy)
+
+- 사람의 요청: 출력이나 입력한 내용을 Ctrl+C나 마우스 드래그로 클립보드에 복사.
+- 구현: 마우스 모드 1002로 드래그를 받아 대화 행(스크롤과 무관한 절대 행) 기준으로 선택(`tui/selection.ts`), 반전 표시, 놓으면 복사. 줄 전체는 원문(Markdown), 일부는 보이는 글자. 선택 중 Ctrl+C 다시 복사, Esc 해제. `/copy [번호|code]`. 쓰기는 OSC 52 + OS 클립보드(`tools/exec/clipboard.ts` `writeClipboard`: PowerShell base64→Set-Clipboard, wl-copy, xclip).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-10-29 · Mermaid 그림 (글자 그림, /diagram)
 
 - 사람의 결정: 추천대로 진행(답변 안 글자 그림 + /diagram 브라우저 보기), elkjs의 EPL-2.0 검토 승인.
