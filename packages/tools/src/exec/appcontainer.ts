@@ -130,6 +130,10 @@ public static class BlackbearAc
     static extern uint ResumeThread(IntPtr thread);
     [DllImport("kernel32.dll", SetLastError = true)]
     static extern bool SetHandleInformation(IntPtr handle, uint mask, uint flags);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool DefineDosDevice(uint flags, string device, string target);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern uint QueryDosDevice(string device, StringBuilder target, uint max);
 
     const uint EXTENDED_STARTUPINFO_PRESENT = 0x00080000;
     const uint CREATE_SUSPENDED = 0x00000004;
@@ -138,6 +142,45 @@ public static class BlackbearAc
     const int PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009;
     const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
     const uint HANDLE_FLAG_INHERIT = 1;
+    const uint DDD_RAW_TARGET_PATH = 0x1;
+    const uint DDD_REMOVE_DEFINITION = 0x2;
+    const uint DDD_EXACT_MATCH_ON_REMOVE = 0x4;
+
+    static string DosTarget(string letter)
+    {
+        StringBuilder target = new StringBuilder(1024);
+        return QueryDosDevice(letter, target, (uint)target.Capacity) == 0 ? null : target.ToString();
+    }
+
+    // The workspace is given its own drive letter for the run. Windows
+    // PowerShell resolves its location by listing every folder above it,
+    // which the container may not do, and falls back to C:\; at the root of
+    // a drive there is nothing above. The letter points at the same folder,
+    // so the container gains no access. Letters left by a killed run for the
+    // same folder are removed first.
+    static string MapDrive(string workDir)
+    {
+        string target = @"\??\" + Path.GetFullPath(workDir).TrimEnd('\\');
+        for (char c = 'Z'; c >= 'D'; c--)
+        {
+            string letter = c + ":";
+            if (DosTarget(letter) == target)
+                DefineDosDevice(DDD_RAW_TARGET_PATH | DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, letter, target);
+        }
+        for (char c = 'Z'; c >= 'D'; c--)
+        {
+            string letter = c + ":";
+            if (DosTarget(letter) != null) continue;
+            if (DefineDosDevice(DDD_RAW_TARGET_PATH, letter, target)) return letter;
+        }
+        return null;
+    }
+
+    static void UnmapDrive(string letter, string workDir)
+    {
+        string target = @"\??\" + Path.GetFullPath(workDir).TrimEnd('\\');
+        DefineDosDevice(DDD_RAW_TARGET_PATH | DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, letter, target);
+    }
 
     static IntPtr SidOf(string name)
     {
@@ -185,21 +228,30 @@ public static class BlackbearAc
         if (Directory.Exists(temp)) { Environment.SetEnvironmentVariable("TEMP", temp); Environment.SetEnvironmentVariable("TMP", temp); }
         string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
         StringBuilder line = new StringBuilder("cmd.exe /d /s /c \"" + command + "\"");
-        PROCESS_INFORMATION pi;
-        if (!CreateProcess(Path.Combine(system, "cmd.exe"), line, IntPtr.Zero, IntPtr.Zero, true,
-                EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW, IntPtr.Zero, workDir, ref si, out pi))
-            throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcess");
+        string drive = MapDrive(workDir);
+        try
+        {
+            PROCESS_INFORMATION pi;
+            if (!CreateProcess(Path.Combine(system, "cmd.exe"), line, IntPtr.Zero, IntPtr.Zero, true,
+                    EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW, IntPtr.Zero,
+                    drive != null ? drive + "\\" : workDir, ref si, out pi))
+                throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcess");
 
-        IntPtr job = CreateJobObject(IntPtr.Zero, null);
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits));
-        AssignProcessToJobObject(job, pi.hProcess);
-        ResumeThread(pi.hThread);
-        WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
-        uint code;
-        GetExitCodeProcess(pi.hProcess, out code);
-        return (int)code;
+            IntPtr job = CreateJobObject(IntPtr.Zero, null);
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits));
+            AssignProcessToJobObject(job, pi.hProcess);
+            ResumeThread(pi.hThread);
+            WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);
+            uint code;
+            GetExitCodeProcess(pi.hProcess, out code);
+            return (int)code;
+        }
+        finally
+        {
+            if (drive != null) UnmapDrive(drive, workDir);
+        }
     }
 }
 `;

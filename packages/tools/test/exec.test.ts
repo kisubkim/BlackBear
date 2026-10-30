@@ -304,4 +304,29 @@ describe.runIf(process.platform === 'win32')('AppContainer isolation (live)', ()
     expect(existsSync(outside)).toBe(false);
     expect(readFileSync(join(ws, 'written.txt'), 'utf8')).toContain('ok');
   }, 90_000);
+
+  it('runs Windows PowerShell in the workspace, still without .env, and removes the drive letter', async () => {
+    const script = [
+      "Set-Content ps.txt 'from-ps'",
+      "'files=' + ((Get-ChildItem -Name | Sort-Object) -join ',')",
+      "'up=' + ((Get-ChildItem .. -Name | Sort-Object) -join ',')",
+      "try { Get-Content .env -ErrorAction Stop } catch { 'env=denied' }",
+    ].join('; ');
+    const encoded = Buffer.from(script, 'utf16le').toString('base64');
+    const result = await runner.run({
+      command: `powershell -NoProfile -NonInteractive -EncodedCommand ${encoded}`,
+      cwd: ws,
+      timeoutMs: 60_000,
+      signal,
+    });
+    expect(readFileSync(join(ws, 'ps.txt'), 'utf8')).toContain('from-ps');
+    expect(result.output).toContain('ps.txt');
+    // ".." stays at the workspace root: nothing above it is listed.
+    expect(result.output).toMatch(/up=.*ps\.txt/);
+    expect(result.output).toContain('env=denied');
+    expect(result.output).not.toContain('secret-ac-test');
+    // The letter given to the workspace for the run is gone.
+    const subst = spawnSync('subst', [], { encoding: 'utf8' }).stdout;
+    expect(subst).not.toContain(ws);
+  }, 90_000);
 });

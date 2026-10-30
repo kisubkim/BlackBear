@@ -120,17 +120,18 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 
 ## 7. 문서 지도
 
-| 알고 싶은 것                          | 문서                                                                                                        |
-| ------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| 서버부터 PC까지 설치·설정 순서와 점검 | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)                                                                  |
-| 사용법(화면, 명령, 단축키)            | [USER_GUIDE.md](USER_GUIDE.md)                                                                              |
-| 설정 항목 전체, 명령줄                | [README](../README.md)                                                                                      |
-| 모듈·인터페이스·이벤트 설계           | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
-| 정책 모델, 결정과 집행                | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md)                   |
-| 왜 그렇게 정했나(결정 기록)           | [ADR/](ADR/) 0001~0014                                                                                      |
-| 단계별 계획과 진행                    | [ROADMAP.md](ROADMAP.md) · [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md)                                 |
-| 실제 환경에서 확인할 것               | [MANUAL_CHECKS_PENDING.md](MANUAL_CHECKS_PENDING.md) · [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md) |
-| 라이선스·의존성                       | [LICENSING_STRATEGY.md](LICENSING_STRATEGY.md)                                                              |
+| 알고 싶은 것                                                 | 문서                                                                                                        |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
+| 서버부터 PC까지 설치·설정 순서와 점검                        | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)                                                                  |
+| 관리자 정책 항목·구성 예·서명, 네트워크로 정책·흑곰 업데이트 | [ADMIN_GUIDE.md](ADMIN_GUIDE.md)                                                                            |
+| 사용법(화면, 명령, 단축키)                                   | [USER_GUIDE.md](USER_GUIDE.md)                                                                              |
+| 설정 항목 전체, 명령줄                                       | [README](../README.md)                                                                                      |
+| 모듈·인터페이스·이벤트 설계                                  | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
+| 정책 모델, 결정과 집행                                       | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md)                   |
+| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0014                                                                                      |
+| 단계별 계획과 진행                                           | [ROADMAP.md](ROADMAP.md) · [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md)                                 |
+| 실제 환경에서 확인할 것                                      | [MANUAL_CHECKS_PENDING.md](MANUAL_CHECKS_PENDING.md) · [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md) |
+| 라이선스·의존성                                              | [LICENSING_STRATEGY.md](LICENSING_STRATEGY.md)                                                              |
 
 ## 8. 개발과 배포 흐름
 

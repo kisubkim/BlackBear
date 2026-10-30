@@ -150,3 +150,12 @@ interface EnforcementAdapter {
 - PoC에서 확인한 Windows 동작: **컨테이너 SID에 대한 거부(DENY) 항목은 적용되지 않음**(`.env` 읽힘, `.git` 써짐). 그래서 `.git`·민감 파일은 상속을 끊고 컨테이너 권한을 빼는 방식으로 바꿈(다른 항목은 복사되어 사용자 권한은 그대로). 고친 뒤 `.env`·`.git`·작업 폴더 밖 쓰기 모두 거부 확인(실기 자동 테스트).
 - 도구: 작업 폴더 밖 도구는 ACL이 필요. 관리자 `execution.sandbox.readable`의 폴더에 읽기·실행을 부여(사용자 폴더의 Python 확인). `C:\Program Files` 아래(예: Node)는 관리자 권한으로 한 번 `ALL APPLICATION PACKAGES`(S-1-15-2-1) 읽기·실행 부여가 필요.
 - 비특권 사용자 확인: WSL 기본 사용자가 root인 PC라 `runuser -u nobody`로 비특권 bubblewrap을 확인(PoC 14항목).
+
+## 구현 기록: AppContainer 안 PowerShell (2026-10-31)
+
+- 문제: AppContainer에서 `powershell.exe`는 시작되지만 현재 위치가 `C:\`로 바뀌어 `Get-ChildItem`·`Out-File`·`Set-Location`이 "액세스가 거부되었습니다"로 실패. Windows PowerShell은 경로를 확인할 때 위쪽 폴더를 차례로 읽는데, 컨테이너는 드라이브 루트와 사용자 폴더를 읽을 수 없음(.NET 직접 호출은 동작).
+- 검토한 안:
+  - 위쪽 폴더에 컨테이너 "목록 보기" 권한 부여: 드라이브 루트(`D:\`)는 관리자 권한이 필요하고, 위쪽 폴더의 다른 이름이 컨테이너에 보이며, 권한 변경이 하위 폴더 전체의 상속 재계산을 일으켜 매우 느림(node_modules가 있는 폴더에서 수십 분). 탈락.
+  - **작업 폴더에 실행 동안만 드라이브 문자 부여(채택)**: 도우미가 `DefineDosDevice`로 비어 있는 문자(Z부터)를 작업 폴더에 붙이고, 그 루트를 현재 폴더로 명령을 실행한 뒤 지움. 루트 위에 폴더가 없어 PowerShell이 위치를 확인할 수 있음. 같은 폴더를 가리키므로 ACL·컨테이너 권한은 그대로(범위 확대 없음). 실행이 강제 종료되어 남은 같은 폴더의 문자는 다음 실행 때 지움.
+- 영향: 실행 중 사용자 세션에 드라이브 문자가 보임. 출력 경로가 `Z:\...`로 보일 수 있음. `..`로 작업 폴더 위로 올라가지 않음.
+- 테스트: `packages/tools/test/exec.test.ts` 실기 테스트에 PowerShell 쓰기·목록·`..`·`.env` 거부·실행 후 드라이브 문자 제거 확인 추가.

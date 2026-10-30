@@ -1,0 +1,465 @@
+# 관리자 매뉴얼: 정책, 배포, 업데이트
+
+흑곰을 회사에 배포하고 운영하는 관리자를 위한 문서입니다. 관리자 정책의 모든 항목, 자주 쓰는 구성 예, 정책 서명, 그리고 **네트워크로 정책과 흑곰을 업데이트하는 방법**을 다룹니다.
+
+- 서버(LLM·검색·수집기) 준비와 PC별 확인 순서는 [배포 가이드](DEPLOYMENT_GUIDE.md)에 있습니다. 이 문서는 정책과 운영에 집중합니다.
+- 사용자 화면 사용법은 [사용 설명서](USER_GUIDE.md), 보안 설계는 [보안 아키텍처](SECURITY_ARCHITECTURE.md)를 보세요.
+- 이 문서에서 **"지금 됨"**은 구현되고 테스트된 기능, **"아직 없음"**은 계획만 있는 기능입니다. 아직 없는 기능을 보안 장치로 믿고 배포하지 마세요.
+
+목차
+
+1. [정책의 기본 원리](#1-정책의-기본-원리)
+2. [정책 항목 전체](#2-정책-항목-전체)
+3. [자주 쓰는 구성 예](#3-자주-쓰는-구성-예)
+4. [검사와 서명](#4-검사와-서명)
+5. [처음 배포하기](#5-처음-배포하기)
+6. [네트워크로 정책 업데이트](#6-네트워크로-정책-업데이트)
+7. [네트워크로 흑곰 업데이트](#7-네트워크로-흑곰-업데이트)
+8. [감사와 관측](#8-감사와-관측)
+9. [점검표와 문제 해결](#9-점검표와-문제-해결)
+
+---
+
+## 1. 정책의 기본 원리
+
+### 기본 거부
+
+정책에 **적힌 것만** 허용됩니다. 정책 파일이 없거나, 형식이 틀리거나, 서명이 맞지 않으면 흑곰은 어떤 LLM 서버에도 연결하지 않고 도구도 주지 않습니다.
+
+### 누가 무엇을 정하나
+
+우선순위(위가 강함):
+
+| 순서 | 정하는 곳                                | 내용                                                             |
+| ---- | ---------------------------------------- | ---------------------------------------------------------------- |
+| 1    | 내장 잠금                                | 코드에 고정. 민감 파일 기본 목록, 반복 상한 50 등 누구도 못 바꿈 |
+| 2    | **관리자 정책** (`policy.json`)          | 이 문서의 대상. 허용 범위의 상한                                 |
+| 3    | 모델 프로필                              | 관리자 정책 안에서 모델별로 더 좁힘                              |
+| 4    | 모드 (Plan·수동·편집 자동·자동)          | 사용자가 고름, 관리자가 허용한 것만                              |
+| 5    | 사용자 설정 (`~/.blackbear/config.json`) | **좁히기만** 가능. 넓히려는 값은 무시되고 알림이 뜸              |
+
+`blackbear policy show`는 이 순서로 합친 최종 결과를 보여 줍니다.
+
+### 정책 파일 위치
+
+| OS      | 경로                                                 |
+| ------- | ---------------------------------------------------- |
+| Windows | `C:\ProgramData\Blackbear\policy.json`               |
+| Linux   | `/etc/blackbear/policy.json`                         |
+| macOS   | `/Library/Application Support/Blackbear/policy.json` |
+
+- 같은 폴더에 `policy-signing.json`(서명 공개 키)을 두면 서명된 정책만 받습니다([4장](#4-검사와-서명)).
+- **관리형 위치 검사**: 정책 파일과 폴더를 관리자(Windows: SYSTEM·Administrators·TrustedInstaller, Linux: root)만 고칠 수 있어야 "관리형"입니다. 일반 사용자가 고칠 수 있으면 정책은 적용하되 `doctor`·`/status`·시작 화면에 "보안 보장 없음"을 표시하고 감사 로그에 `policy.unmanaged`를 남깁니다.
+- 개발·시험용 환경 변수 `BLACKBEAR_ADMIN_POLICY=<파일>`은 시스템 정책이 없을 때만 쓰이고 항상 비관리형입니다. 운영 PC에서는 쓰지 마세요.
+
+### 집행 수준
+
+| 수준 | 의미                                         | 해당 항목                            |
+| ---- | -------------------------------------------- | ------------------------------------ |
+| L1   | 흑곰 프로그램 안에서 검사                    | LLM 서버 주소, 모델, 도구, 파일 경로 |
+| L2   | OS 격리(WSL bubblewrap, AppContainer)로 강제 | 명령 실행의 파일·네트워크 접근       |
+| L0   | 격리 없음                                    | `execution.isolation`의 `none`       |
+
+L1은 흑곰 자체를 우회하는 프로그램을 막지 못합니다. 정책만으로 PC의 네트워크를 막는다고 생각하지 마세요. PC 전체 차단은 방화벽·프록시의 일입니다.
+
+---
+
+## 2. 정책 항목 전체
+
+맨 위에는 항상 `"schemaVersion": 3`이 있어야 합니다. 예전 형식(1·2)은 자동 변환되며, `blackbear policy check <파일> --json`으로 새 형식을 얻을 수 있습니다. 시작점은 [`examples/admin-policy.example.json`](../examples/admin-policy.example.json)입니다.
+
+### `network.model`: LLM 서버
+
+| 항목         | 기본  | 설명                                                                                                                      |
+| ------------ | ----- | ------------------------------------------------------------------------------------------------------------------------- |
+| `allow`      | `[]`  | 연결해도 되는 서버. `{ "url": "http://10.0.0.5:8000/v1", "description": "..." }`. 비어 있으면 아무 서버에도 연결하지 않음 |
+| `deny`       | `[]`  | 허용 목록과 관계없이 막을 주소(예: `"openai.com"`)                                                                        |
+| `requireTls` | false | true면 `https`만 허용                                                                                                     |
+
+사용자가 `/server add`로 서버를 저장해도 쓸 때마다 이 목록으로 다시 검사합니다.
+
+### `modelProfiles`: 쓸 수 있는 모델
+
+모델 허용 목록이기도 합니다. 프로필이 있는 모델만 쓸 수 있고, `"*"` 프로필이 있으면 모든 모델이 그 설정으로 허용됩니다.
+
+| 항목            | 기본   | 설명                                         |
+| --------------- | ------ | -------------------------------------------- |
+| `maxMode`       | `auto` | 이 모델이 쓸 수 있는 가장 넓은 모드          |
+| `tools`         | 전체   | `tools.allowed` 중 이 모델에 줄 도구         |
+| `maxIterations` | 정책값 | 한 질문에서 도구를 부르는 최대 횟수(상한 50) |
+
+작은 모델은 `maxMode: "manual"`과 읽기 도구만 주는 식으로 좁히세요.
+
+### `tools.allowed`: 도구
+
+| 도구                                                                 | 범주     | 내용                                          |
+| -------------------------------------------------------------------- | -------- | --------------------------------------------- |
+| `current_time`, `read_file`, `list_dir`, `glob_files`, `search_text` | 읽기     | 작업 폴더 읽기·찾기                           |
+| `git_status`, `git_diff`, `git_log`                                  | 읽기     | Git 조회(프로세스 실행 없음)                  |
+| `edit_file`, `create_file`                                           | 쓰기     | 작업 폴더 파일 수정·생성                      |
+| `git_commit`                                                         | 커밋     | 커밋 만들기                                   |
+| `run_command`                                                        | 실행     | 명령 실행. `execution.shell`도 켜야 함        |
+| `web_search`, `web_fetch`                                            | 네트워크 | 웹 검색·페이지 열기. `web.search`도 있어야 함 |
+
+### `modes`: 모드와 승인
+
+| 항목               | 기본         | 설명                                                                    |
+| ------------------ | ------------ | ----------------------------------------------------------------------- |
+| `allowed`          | 네 모드 전부 | 사용자가 고를 수 있는 모드. Plan은 항상 가능                            |
+| `approval.read`    | `allow`      | 범주별 규칙: `allow`(모드가 결정), `ask`(항상 물음), `deny`(항상 거부)  |
+| `approval.write`   | `allow`      |                                                                         |
+| `approval.commit`  | `allow`      |                                                                         |
+| `approval.execute` | `allow`      | `allow`이면 자동 모드에서 명령을 묻지 않고 실행. 그 외 모드는 항상 물음 |
+| `approval.network` | `allow`      | 웹 검색·페이지 열기                                                     |
+
+### `files.deny`: 민감 파일
+
+내장 목록(`.env`, `*.pem`, `*.key`, `*.keystore` 등)에 **더할** 패턴입니다. 내장 목록은 뺄 수 없습니다. 민감 파일은 읽기·쓰기·첨부·명령 격리 안에서 모두 가려집니다.
+
+### `execution`: 명령 실행
+
+| 항목                  | 기본              | 설명                                                                                            |
+| --------------------- | ----------------- | ----------------------------------------------------------------------------------------------- |
+| `shell`               | `disabled`        | `enabled`일 때만 명령 실행 가능                                                                 |
+| `isolation`           | `["wsl","linux"]` | 쓸 수 있는 실행 위치. 앞의 것이 기본. `appcontainer`, `none`(격리 없음)은 넣어야만 고를 수 있음 |
+| `wslDistro`           | WSL 기본          | WSL 배포판 이름                                                                                 |
+| `sandbox.writable`    | `["."]`           | 격리 안에서 쓸 수 있는 폴더(작업 폴더 기준)                                                     |
+| `sandbox.gitWritable` | false             | `.git` 쓰기 허용                                                                                |
+| `sandbox.showHome`    | false             | 홈 폴더 보이기(WSL·Linux)                                                                       |
+| `sandbox.readable`    | `[]`              | AppContainer가 읽고 실행할 수 있는 도구 폴더(예: Python, Node 설치 폴더)                        |
+
+실행 위치별 차이:
+
+| 실행 위치      | 수준 | 명령 셸        | 비고                                                                                              |
+| -------------- | ---- | -------------- | ------------------------------------------------------------------------------------------------- |
+| `wsl`          | L2   | WSL bash       | Windows 프로그램(`cmd.exe`, `powershell.exe`) 실행 불가(격리 탈출 방지)                           |
+| `linux`        | L2   | bash           | Linux PC                                                                                          |
+| `appcontainer` | L2   | `cmd.exe`      | WSL 없이 Windows 격리. 네트워크 없음. PowerShell은 [3.4](#34-격리된-powershell-appcontainer) 참고 |
+| `none`         | L0   | `cmd.exe`/bash | 격리 없음. 화면에 항상 빨간 "격리 없음"                                                           |
+
+### `network.tools`: 명령의 네트워크(격리 안)
+
+| 항목        | 기본       | 설명                                                      |
+| ----------- | ---------- | --------------------------------------------------------- |
+| `mode`      | `deny-all` | `allowlist`면 `allow`의 호스트만 중계기로 통과(WSL·Linux) |
+| `allow`     | `[]`       | `{ "host": "registry.npmjs.org", "ports": [443] }`        |
+| `hostPorts` | `[]`       | 격리 안 127.0.0.1로 전달할 이 PC의 포트(예: DB)           |
+
+AppContainer는 허용 목록을 지원하지 않습니다(항상 차단). 격리 없음(`none`)에서는 걸러낼 수 없습니다.
+
+### `web`: 웹 검색
+
+| 항목                                                     | 설명                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------- |
+| `search.provider`                                        | `searxng`(사내 서버, `url` 필요) / `brave` / `google` |
+| `search.url`, `engines`, `apiKeyEnv`, `cx`, `maxResults` | 서비스별 설정. API 키는 **환경 변수 이름**만 적음     |
+| `fallback`                                               | 앞 서비스가 실패하면 차례로 쓸 서비스(최대 3)         |
+| `fetch.enabled`                                          | 검색 결과·사용자가 준 주소의 페이지 열기(기본 true)   |
+| `fetch.deny`                                             | 열지 않을 도메인                                      |
+| `fetch.maxBytes`                                         | 페이지 크기 상한(기본 2MB)                            |
+
+`search`가 없으면 웹 도구는 아예 제공되지 않습니다.
+
+### 그 밖의 항목
+
+| 항목                           | 기본 | 설명                                                       |
+| ------------------------------ | ---- | ---------------------------------------------------------- |
+| `session.persistence`          | true | 대화를 PC에 저장할지                                       |
+| `session.maxRetentionDays`     | 30   | 대화 보관 상한(일)                                         |
+| `logging.maxRetentionDays`     | 30   | 로그 보관 상한(일)                                         |
+| `attachments.outsideWorkspace` | true | Alt+V로 작업 폴더 밖 파일 첨부 허용                        |
+| `attachments.maxTextKB`        | 1024 | 첨부 텍스트 크기 상한(KB)                                  |
+| `agent.maxIterations`          | 8    | 기본 반복 횟수(상한 50)                                    |
+| `telemetry.otlp`               | 없음 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측)) |
+
+---
+
+## 3. 자주 쓰는 구성 예
+
+필요한 부분만 바꿔 예시 파일에 합치세요. 바꾼 뒤에는 항상 `blackbear policy check`로 확인합니다.
+
+### 3.1 읽기 전용 상담
+
+코드를 읽고 설명만 합니다. 파일을 바꾸거나 명령을 실행하지 않습니다.
+
+```json
+"tools": { "allowed": ["current_time", "read_file", "list_dir", "glob_files", "search_text", "git_status", "git_diff", "git_log"] },
+"modes": { "allowed": ["plan", "manual"] }
+```
+
+### 3.2 일반 개발자 (권장 시작점)
+
+수정은 편집 자동까지, 커밋은 항상 묻습니다. 명령 실행은 끕니다.
+
+```json
+"modes": {
+  "allowed": ["plan", "manual", "auto-edit"],
+  "approval": { "read": "allow", "write": "allow", "commit": "ask", "execute": "ask" }
+},
+"execution": { "shell": "disabled" }
+```
+
+### 3.3 명령 실행 허용 (WSL 격리)
+
+테스트·빌드를 모델이 실행합니다. 명령마다 승인을 받습니다.
+
+```json
+"tools": { "allowed": ["...", "run_command"] },
+"modes": { "approval": { "execute": "ask" } },
+"execution": {
+  "shell": "enabled",
+  "isolation": ["wsl"],
+  "sandbox": { "writable": ["."], "gitWritable": false }
+},
+"network": { "tools": { "mode": "allowlist", "allow": [{ "host": "registry.npmjs.org", "ports": [443] }] } }
+```
+
+PC 준비: WSL에 `sudo apt install bubblewrap`(허용 목록을 쓰면 python3도). `blackbear doctor`가 격리 안에서 바깥 연결이 끊기는지 시험합니다.
+
+### 3.4 격리된 PowerShell (AppContainer)
+
+WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
+
+```json
+"execution": {
+  "shell": "enabled",
+  "isolation": ["appcontainer"],
+  "sandbox": { "readable": ["C:\\Program Files\\nodejs"] }
+}
+```
+
+- 명령은 `cmd.exe`로 실행되고, 모델은 `powershell -NoProfile -Command "..."` 형태로 PowerShell을 부를 수 있습니다(Windows PowerShell 5.1, Windows 기본 설치).
+- 실행하는 동안 작업 폴더에 **임시 드라이브 문자**(Z:부터 비어 있는 문자)가 붙고, 명령은 그 드라이브의 루트에서 시작합니다. PowerShell은 현재 위치를 확인하려고 위쪽 폴더를 모두 읽는데 컨테이너는 그 폴더들을 읽을 수 없기 때문입니다. 드라이브 문자는 같은 작업 폴더를 가리킬 뿐이라 **컨테이너가 볼 수 있는 범위는 늘지 않고**, 실행이 끝나면 지웁니다. 실행 중에는 탐색기에도 잠깐 보입니다.
+- 그래서 명령 출력의 경로가 `Z:\src\...`처럼 보일 수 있습니다. `..`로 작업 폴더 위로 올라갈 수 없습니다.
+- 그대로 적용되는 제한: 네트워크 없음, 작업 폴더(와 `writable`) 밖 쓰기 불가, `.git` 읽기 전용, 민감 파일 읽기 불가. 실기 자동 테스트로 확인합니다.
+- PowerShell 모듈 중 사용자 폴더나 네트워크가 필요한 것(예: `Install-Module`, 프로필 스크립트)은 동작하지 않습니다. `-NoProfile`을 쓰게 하세요.
+- PowerShell 7(`pwsh`)은 설치 폴더를 `sandbox.readable`에 넣으면 쓸 수 있을 수 있지만 아직 확인하지 않았습니다.
+
+### 3.5 격리 없이 실행 (예외적인 경우만)
+
+```json
+"execution": { "shell": "enabled", "isolation": ["appcontainer", "none"] }
+```
+
+- 사용자가 `/sandbox use none`을 골라야 격리 없이 실행됩니다. 상태줄에 빨간 "격리 없음"이 뜹니다.
+- 명령이 PC의 모든 파일과 네트워크에 닿습니다. `approval.execute`를 `ask`로 두어 명령마다 확인하게 하세요.
+
+### 3.6 웹 검색
+
+```json
+"tools": { "allowed": ["...", "web_search", "web_fetch"] },
+"web": {
+  "search": { "provider": "searxng", "url": "http://searxng.corp.local:8080" },
+  "fallback": [{ "provider": "brave", "apiKeyEnv": "BRAVE_API_KEY" }],
+  "fetch": { "deny": ["internal.corp.local"] }
+}
+```
+
+`network.model.allow`와 별개로, 검색 서비스 주소는 `web` 설정에만 적습니다.
+
+---
+
+## 4. 검사와 서명
+
+### 검사
+
+```bash
+blackbear policy check policy.json          # 모드별로 무엇이 자동·승인·금지인지 표
+blackbear policy check old-policy.json --json > policy.json   # 예전 형식을 새 형식으로
+```
+
+`policy check`는 서명 전 원본(평문 JSON)을 검사합니다. 서명된 파일은 PC에 둔 뒤 `blackbear doctor`로 확인합니다.
+
+### 서명 (권장)
+
+서명하면 정책이 중간에 바뀌거나 예전 버전으로 되돌려지는 것을 막을 수 있습니다.
+
+```bash
+# 1) 키 만들기 (한 번). 개인 키는 이 관리 PC에만 보관
+blackbear policy keygen ./keys corp-2026
+#    → ./keys/corp-2026.private.pem (비밀), ./keys/policy-signing.json (배포)
+
+# 2) 정책 서명: 버전은 바꿀 때마다 올리고, 만료일은 6~12개월 뒤
+blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-06-30
+#    → policy.signed.json 을 PC에 policy.json 이름으로 배포
+```
+
+서명된 정책이 거부되는 경우(모두 **기본 거부**로 처리):
+
+| 사유               | 원인                                                              |
+| ------------------ | ----------------------------------------------------------------- |
+| 서명 불일치        | 파일이 바뀜, 다른 키로 서명                                       |
+| 모르는 키          | `policy-signing.json`에 없는 키 ID                                |
+| 만료               | 만료일이 지남. 만료 14일 전부터 화면에 경고                       |
+| 아직 유효하지 않음 | 발급 시각이 미래(PC 시계 5분 이상 차이)                           |
+| 버전이 낮음        | `minPolicyVersion`보다 낮거나, 이 PC가 본 가장 높은 버전보다 낮음 |
+| 서명 없음          | `policy-signing.json`이 있는데 평문 정책                          |
+
+운영 규칙:
+
+- 정책을 바꿀 때마다 **버전을 1씩 올립니다.** 같은 버전으로 다른 내용을 배포하지 마세요.
+- **만료 전에 다시 서명**해 배포합니다. 내용이 같아도 버전을 올려 서명합니다.
+- 오래된 정책을 확실히 막으려면 `policy-signing.json`의 `minPolicyVersion`을 올려 배포합니다.
+- 개인 키가 유출되면: 새 키를 만들고, 새 `policy-signing.json`과 새 키로 서명한 정책을 함께 배포합니다.
+
+---
+
+## 5. 처음 배포하기
+
+| 방법                         | 프로그램                                                                     | 정책                                                                          |
+| ---------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| **MSI (권장)**               | `msiexec /i Blackbear-<버전>-x64.msi /qn POLICYDIR=\\서버\blackbear\policy\` | `POLICYDIR`의 `policy*.json`을 `C:\ProgramData\Blackbear`로 복사(관리형 권한) |
+| 배포 도구 (Intune·SCCM·GPO)  | 위 MSI 명령을 그대로 등록                                                    | 같음                                                                          |
+| 사용자 설치 (zip·한 줄 설치) | 사용자 폴더에 설치, 관리자 권한 불필요                                       | 관리자가 `install-policy.cmd policy.json policy-signing.json` 실행            |
+| Linux                        | tar.gz의 `install.sh` 또는 한 줄 설치                                        | `sudo ./install-policy.sh policy.json policy-signing.json` (`/etc/blackbear`) |
+
+- `POLICYDIR` 폴더에는 배포할 두 파일(`policy.json`, `policy-signing.json`)만 두세요. 서명 전 원본도 이름이 `policy`로 시작하면 함께 복사됩니다.
+- 설치 직후 한 PC에서 `blackbear doctor`로 "관리형", "서명 확인됨"을 확인한 뒤 전체로 넓히세요.
+
+자세한 명령은 [배포 가이드 7장](DEPLOYMENT_GUIDE.md#7-pc-설치와-정책-배포)에 있습니다.
+
+---
+
+## 6. 네트워크로 정책 업데이트
+
+정책 변경을 PC마다 손으로 하지 않고 네트워크로 보내는 방법입니다.
+
+### 6.1 원칙
+
+1. **정책은 서명해서 보냅니다.** 서명이 있으면 전달 경로(파일 서버, 배포 도구)가 뚫려도 바뀐 정책은 기본 거부됩니다.
+2. **공개 키 파일(`policy-signing.json`)은 정책과 같은 경로로 자동 갱신하지 않습니다.** 같은 경로로 키까지 바꿀 수 있으면 서명의 의미가 없어집니다. 키는 MSI나 배포 도구로, 키를 바꿀 때만 따로 보냅니다.
+3. **PC에 쓰는 일은 관리자 권한(SYSTEM)이 합니다.** 정책 폴더는 일반 사용자가 쓸 수 없어야 관리형입니다.
+4. **실패하면 막힙니다(fail closed).** 잘못된 정책이 가면 그 PC의 흑곰은 아무것도 하지 못합니다. 한두 대에 먼저 보내 확인하세요.
+5. 흑곰은 시작할 때 정책을 읽습니다. 새 정책은 **흑곰을 다시 시작하면** 적용됩니다.
+
+### 6.2 지금 되는 방법
+
+| 방법                      | 어떻게                                                                                                          | 맞는 곳                      |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| A. 배포 도구로 파일 배포  | Intune(Win32 앱·스크립트)·SCCM(패키지)·GPO(파일 기본 설정)로 `policy.json`을 `C:\ProgramData\Blackbear\`에 복사 | 이미 배포 도구가 있는 회사   |
+| B. MSI와 함께             | 새 버전 MSI를 배포할 때 `POLICYDIR`을 함께 지정                                                                 | 버전 업데이트와 함께 바꿀 때 |
+| C. 예약 작업으로 가져오기 | SYSTEM 예약 작업이 사내 파일 서버에서 주기적으로 `policy.json`을 복사                                           | 배포 도구가 없는 회사        |
+| D. Linux                  | 구성 관리 도구(Ansible 등)나 root cron으로 `/etc/blackbear/policy.json` 교체                                    | Linux PC                     |
+
+**C. 예약 작업 예** (Windows, 관리자 PowerShell에서 한 번 등록):
+
+```powershell
+# 파일 서버의 서명된 정책을 4시간마다 가져옵니다. 키 파일은 가져오지 않습니다.
+$script = @'
+$src = '\\fileserver\blackbear\policy\policy.json'
+$dst = Join-Path $env:ProgramData 'Blackbear\policy.json'
+if ((Test-Path $src) -and ((Get-FileHash $src).Hash -ne (Get-FileHash $dst -ErrorAction SilentlyContinue).Hash)) {
+  Copy-Item $src "$dst.new" -Force
+  Move-Item "$dst.new" $dst -Force
+}
+'@
+$encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+$action  = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -NonInteractive -EncodedCommand $encoded"
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 4)
+Register-ScheduledTask -TaskName 'Blackbear policy sync' -Action $action -Trigger $trigger -User 'SYSTEM' -RunLevel Highest
+```
+
+- 파일 서버 폴더는 **관리자만 쓸 수 있게** 하고, PC 계정(도메인 컴퓨터)은 읽기만 줍니다.
+- 예약 작업이 SYSTEM으로 쓰므로 정책 폴더의 관리형 권한이 유지됩니다.
+- 복사한 뒤 한 PC에서 `blackbear doctor`로 서명·버전을 확인하세요.
+
+### 6.3 아직 없음: 흑곰이 직접 정책 서버에서 받기
+
+흑곰이 사내 HTTPS 주소에서 서명된 정책을 직접 받아 오는 기능은 **설계만 되어 있고 구현되지 않았습니다**(ADR 0012의 `RemotePolicySource`). 구현되면 다음 규칙을 따릅니다.
+
+- 서버는 지금과 같은 서명 파일을 줍니다. 공개 키는 PC에 고정된 것만 쓰고 서버에서 받지 않습니다.
+- 서버에 연결되지 않으면 마지막으로 확인한 사본을 만료 전까지 쓰고, 만료 뒤에는 기본 거부합니다.
+- 서명·만료·버전 하한 검사는 파일과 같습니다.
+
+그 전까지는 6.2의 방법을 쓰세요. 결과는 같습니다(서명된 파일이 PC에 놓이고 흑곰이 검사).
+
+---
+
+## 7. 네트워크로 흑곰 업데이트
+
+### 7.1 지금 되는 방법
+
+| 설치 방식   | 업데이트 방법                                                                                                                              |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| MSI         | 새 버전 MSI를 같은 방식(배포 도구 또는 `msiexec /i ... /qn`)으로 배포. 이전 버전은 자동으로 교체되고, 낮은 버전으로 되돌리는 설치는 거부됨 |
+| 사용자 설치 | 한 줄 설치를 다시 실행(사내 미러의 `latest.txt`가 가리키는 버전을 받아 체크섬 확인 뒤 설치)                                                |
+| Linux       | 한 줄 설치 재실행 또는 구성 관리 도구로 tar.gz 배포                                                                                        |
+
+**사내 미러 운영**: 웹 서버 한 폴더(예: `https://files.corp.local/blackbear/`)에 다음을 둡니다.
+
+| 파일                              | 내용                              |
+| --------------------------------- | --------------------------------- |
+| `latest.txt`                      | 배포할 버전 한 줄(예: `0.3.0`)    |
+| `Blackbear-<버전>-win-x64.zip` 등 | 릴리스 파일                       |
+| `SHA256SUMS.txt`                  | 체크섬. 맞지 않으면 설치하지 않음 |
+| `get.ps1`, `get.sh`               | 한 줄 설치 스크립트               |
+
+- 새 버전을 배포하려면 파일을 올리고 **`latest.txt`만 바꾸면** 됩니다. 문제가 있으면 `latest.txt`를 이전 버전으로 돌립니다(이미 설치한 PC는 다시 설치해야 되돌아감).
+- 사용자 PC: `$env:BLACKBEAR_DOWNLOAD_BASE='https://files.corp.local/blackbear'; irm https://files.corp.local/blackbear/get.ps1 | iex`
+- 정책은 업데이트와 무관하게 유지됩니다(`C:\ProgramData\Blackbear`는 MSI 제거·교체 때도 남음).
+
+**권장 순서**: 시험 PC 몇 대 → 일부 부서 → 전체. 새 버전이 정책 형식을 바꾸는 경우는 릴리스 설명에 적습니다(지금까지 형식 변경은 예전 형식을 자동 변환).
+
+### 7.2 아직 없음: 흑곰의 업데이트 확인·자동 업데이트
+
+흑곰이 스스로 새 버전을 확인하고 설치하는 기능은 **아직 없습니다.** 계획은 다음과 같습니다.
+
+- `blackbear update`(확인·다운로드·검증·설치)와 시작 시 "새 버전이 있습니다" 알림.
+- 관리자 정책 `updates`로 제어: 끔(기본) / 알림만 / 자동, 받는 주소(사내 미러), 버전 고정.
+- 릴리스 목록에 서명(정책 서명과 같은 Ed25519)을 붙여, 미러가 뚫려도 바뀐 파일은 설치하지 않음.
+
+업데이트 확인도 네트워크 접속이므로 기본 거부 원칙에 따라 관리자가 켜야만 동작하게 만들 예정입니다. 그 전까지는 7.1의 방법을 쓰세요.
+
+### 7.3 코드 서명
+
+지금 MSI와 실행 파일에는 Windows 코드 서명(Authenticode)이 없습니다. 내려받아 실행하면 SmartScreen 경고가 뜨거나 보안 솔루션이 막을 수 있습니다. 배포 도구로 설치하면 대개 문제가 없지만, 회사 정책상 서명된 프로그램만 허용한다면 코드 서명 인증서가 필요합니다.
+
+---
+
+## 8. 감사와 관측
+
+| 일                | 방법                                                                                               |
+| ----------------- | -------------------------------------------------------------------------------------------------- |
+| 감사 기록 위치    | 각 PC `~/.blackbear/logs`. 해시·개수·시간·이름만 있고 질문·코드·파일 내용은 없음                   |
+| 변조 검사         | `blackbear audit verify`(이상 시 종료 코드 1). 기록마다 앞 기록의 해시를 이어 붙인 체인            |
+| PC 밖에 사본 두기 | `telemetry.otlp.auditLogs: true` → 감사 기록을 수집기(OTLP logs)로도 보냄                          |
+| 지표·추적         | `telemetry.otlp.endpoint`(예: `https://otel.corp.local:4318`), 토큰은 `headersEnv`로 환경 변수에서 |
+
+```json
+"telemetry": {
+  "otlp": {
+    "endpoint": "https://otel.corp.local:4318",
+    "headersEnv": { "Authorization": "OTEL_TOKEN" },
+    "auditLogs": true
+  }
+}
+```
+
+감사 체인은 비밀 키가 없어 모든 기록을 다시 계산해 쓰는 것까지는 막지 못합니다. 중요한 환경이면 `auditLogs`로 PC 밖에 사본을 두세요.
+
+---
+
+## 9. 점검표와 문제 해결
+
+### 정책을 바꿀 때마다
+
+- [ ] `blackbear policy check policy.json`으로 모드별 동작 확인
+- [ ] 버전을 올려 서명(`policy sign`), 만료일 확인
+- [ ] 시험 PC 한 대에 배포 → 흑곰 재시작 → `blackbear doctor`에서 "관리형", "서명 확인됨 · 버전 N"
+- [ ] 바꾼 기능을 직접 시험(예: 막은 도구가 안 보이는지 `/status`)
+- [ ] 전체 배포
+
+### 자주 나오는 문제
+
+| 증상                                     | 원인과 조치                                                                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| "관리자 정책이 없어 기본 거부"           | 정책 경로·파일 이름 확인                                                                                                              |
+| "비관리형" 경고                          | 정책 폴더를 일반 사용자가 쓸 수 있음. MSI·`install-policy`·SYSTEM 작업으로 다시 배포                                                  |
+| "서명이 일치하지 않습니다"               | 전달 중 파일이 바뀌었거나 다른 키로 서명. 다시 서명해 배포                                                                            |
+| "만료"                                   | 다시 서명(버전 올림)해 배포. 만료 14일 전부터 경고가 뜸                                                                               |
+| "버전이 낮음"(rollback)                  | 예전 파일이 배포됨. 최신 서명 파일로 교체                                                                                             |
+| 정책을 바꿨는데 그대로                   | 흑곰을 다시 시작하지 않음, 또는 예약 작업이 아직 돌지 않음                                                                            |
+| 명령 실행이 안 됨                        | `execution.shell: "enabled"`, `tools.allowed`에 `run_command`, 모드가 Plan이 아님, `doctor`의 격리 항목                               |
+| AppContainer에서 도구(node 등)를 못 찾음 | `sandbox.readable`에 설치 폴더 추가, `C:\Program Files` 아래면 한 번 권한 부여([README](../README.md#명령-실행-run_command-adr-0006)) |
+
+사용자에게 문제를 받을 때는 `blackbear doctor` 결과와 화면의 오류 코드(`BB_...`)를 받으세요. 로그에는 대화 내용이 없으므로 그대로 받아도 됩니다.
