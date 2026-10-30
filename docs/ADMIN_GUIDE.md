@@ -162,15 +162,16 @@ AppContainer는 허용 목록을 지원하지 않습니다(항상 차단). 격�
 
 ### 그 밖의 항목
 
-| 항목                           | 기본 | 설명                                                       |
-| ------------------------------ | ---- | ---------------------------------------------------------- |
-| `session.persistence`          | true | 대화를 PC에 저장할지                                       |
-| `session.maxRetentionDays`     | 30   | 대화 보관 상한(일)                                         |
-| `logging.maxRetentionDays`     | 30   | 로그 보관 상한(일)                                         |
-| `attachments.outsideWorkspace` | true | Alt+V로 작업 폴더 밖 파일 첨부 허용                        |
-| `attachments.maxTextKB`        | 1024 | 첨부 텍스트 크기 상한(KB)                                  |
-| `agent.maxIterations`          | 8    | 기본 반복 횟수(상한 50)                                    |
-| `telemetry.otlp`               | 없음 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측)) |
+| 항목                           | 기본 | 설명                                                                  |
+| ------------------------------ | ---- | --------------------------------------------------------------------- |
+| `session.persistence`          | true | 대화를 PC에 저장할지                                                  |
+| `session.maxRetentionDays`     | 30   | 대화 보관 상한(일)                                                    |
+| `logging.maxRetentionDays`     | 30   | 로그 보관 상한(일)                                                    |
+| `attachments.outsideWorkspace` | true | Alt+V로 작업 폴더 밖 파일 첨부 허용                                   |
+| `attachments.maxTextKB`        | 1024 | 첨부 텍스트 크기 상한(KB)                                             |
+| `agent.maxIterations`          | 8    | 기본 반복 횟수(상한 50)                                               |
+| `telemetry.otlp`               | 없음 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측))            |
+| `updates`                      | 꺼짐 | 새 버전 확인·설치([7.2](#72-흑곰이-스스로-확인설치-updates-adr-0015)) |
 
 ---
 
@@ -403,20 +404,60 @@ npm run mirror -- https://files.corp.local/blackbear          # dist/mirror 에 
 
 - 새 버전을 배포하려면 파일을 올리고 **`latest.txt`만 바꾸면** 됩니다. 문제가 있으면 `latest.txt`를 이전 버전으로 돌립니다(이미 설치한 PC는 다시 설치해야 되돌아감).
 - 사용자 PC: `irm https://files.corp.local/blackbear/get.ps1 | iex` (Linux: `curl -fsSL https://files.corp.local/blackbear/get.sh | sh`). 특정 버전은 `$env:BLACKBEAR_VERSION='0.3.0'`를 먼저 지정합니다.
-- 미러 주소는 `https`를 권장합니다. 설치 파일과 체크섬을 같은 서버에서 받으므로, 미러 서버 자체가 바뀌면 막지 못합니다(서명된 릴리스 목록은 7.2의 계획).
+- 미러 주소는 `https`를 권장합니다. 설치 파일과 체크섬을 같은 서버에서 받으므로, 미러 서버 자체가 바뀌면 막지 못합니다. 흑곰의 `blackbear update`는 서명된 릴리스 목록으로 이것을 막을 수 있습니다(7.2).
 - 정책은 업데이트와 무관하게 유지됩니다(`C:\ProgramData\Blackbear`는 MSI 제거·교체 때도 남음).
 
 **권장 순서**: 시험 PC 몇 대 → 일부 부서 → 전체. 새 버전이 정책 형식을 바꾸는 경우는 릴리스 설명에 적습니다(지금까지 형식 변경은 예전 형식을 자동 변환).
 
-### 7.2 아직 없음: 흑곰의 업데이트 확인·자동 업데이트
+### 7.2 흑곰이 스스로 확인·설치 (`updates`, ADR 0015)
 
-흑곰이 스스로 새 버전을 확인하고 설치하는 기능은 **아직 없습니다.** 계획은 다음과 같습니다.
+관리자 정책 `updates`를 켜면 흑곰이 사내 미러에서 새 버전을 확인합니다. **기본은 꺼짐**이며, 꺼져 있으면 흑곰은 업데이트를 찾으러 어디에도 접속하지 않습니다.
 
-- `blackbear update`(확인·다운로드·검증·설치)와 시작 시 "새 버전이 있습니다" 알림.
-- 관리자 정책 `updates`로 제어: 끔(기본) / 알림만 / 자동, 받는 주소(사내 미러), 버전 고정.
-- 릴리스 목록에 서명(정책 서명과 같은 Ed25519)을 붙여, 미러가 뚫려도 바뀐 파일은 설치하지 않음.
+```json
+"updates": {
+  "mode": "notify",
+  "source": "https://files.corp.local/blackbear",
+  "keys": [{ "kid": "corp-2026", "publicKey": "<policy-signing.json의 publicKey>" }],
+  "version": "0.4.0",
+  "checkIntervalHours": 24
+}
+```
 
-업데이트 확인도 네트워크 접속이므로 기본 거부 원칙에 따라 관리자가 켜야만 동작하게 만들 예정입니다. 그 전까지는 7.1의 방법을 쓰세요.
+| 항목                 | 기본  | 설명                                                                                                                      |
+| -------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------- |
+| `mode`               | `off` | `off` 접속 안 함 · `notify` 시작할 때 확인해서 알림, 사용자가 `blackbear update`로 설치 · `auto` 흑곰을 끝낼 때 자동 설치 |
+| `source`             | 없음  | `npm run mirror`로 만든 미러 폴더 주소. 이 주소 밖으로는 접속하지 않고, 리디렉션도 따르지 않음                            |
+| `keys`               | 없음  | 릴리스 목록 서명 공개 키. 있으면 서명된 `release.json`만 믿음. **`auto`는 키가 있어야 함**                                |
+| `version`            | 없음  | 이 버전까지만(버전 고정). 시험이 끝난 버전만 퍼뜨릴 때                                                                    |
+| `checkIntervalHours` | 24    | 확인 간격(1~168시간)                                                                                                      |
+
+**서명된 릴리스 목록 만들기** (권장, 미러 서버가 뚫려도 바뀐 파일은 설치하지 않음):
+
+```bash
+blackbear policy keygen ./keys corp-2026            # 처음 한 번. publicKey를 updates.keys에
+npm run package:msi
+npm run mirror -- https://files.corp.local/blackbear
+blackbear release sign dist/mirror ./keys/corp-2026.private.pem corp-2026 2027-06-30
+# → dist/mirror/release.json 까지 미러에 올림. 새 버전마다, 만료 전에 다시 서명
+```
+
+**사용자에게 보이는 것**:
+
+- 흑곰 시작 시 확인 간격이 지났으면 백그라운드에서 확인하고(시작을 늦추지 않음, 5초 제한), 새 버전이 있으면 알림(F2)에 "새 버전 0.4.0이 있습니다 · 터미널에서 blackbear update".
+- `blackbear update check`: 확인만. `blackbear update`: 받아서 확인(서명·체크섬)한 뒤 바로 설치합니다. 다른 흑곰 창이 열려 있으면(Windows) 설치하지 않고 닫으라고 알립니다. 설치에 실패하면 이전 버전을 그대로 둡니다.
+- `auto`: 흑곰을 끝낼 때 같은 과정을 묻지 않고 실행합니다.
+- 사용자 설정 `updates.notify: false`로 알림만 끌 수 있습니다(확인을 켜거나 미러를 바꿀 수는 없음).
+- `doctor`, `/status`, `policy show`에 설정과 상태가 나옵니다. 감사 로그에는 버전·서명 여부·결과만 남습니다(주소 없음).
+
+**설치 방식별**:
+
+| 설치 방식              | `blackbear update`                                                    |
+| ---------------------- | --------------------------------------------------------------------- |
+| 사용자 설치(zip·한 줄) | 설치 폴더에 새 버전 설치. PATH는 바꾸지 않음                          |
+| MSI(관리자)            | 설치하지 않음. "관리자 배포로 업데이트됩니다" 안내 → 7.1의 MSI 재배포 |
+| 저장소에서 개발 실행   | 설치하지 않음                                                         |
+
+MSI로 배포한 회사는 `mode: "notify"`로 새 버전 소식만 알리고, 실제 교체는 배포 도구로 하는 구성을 권장합니다.
 
 ### 7.3 코드 서명
 

@@ -6,6 +6,7 @@ import { LOG_LEVELS } from '@blackbear/telemetry';
 import { AGENT_MODES, legacyMode } from './modes.js';
 import { ISOLATIONS } from './execution.js';
 import { APPROVAL_RULES } from './approval.js';
+import { updatesAdminSchema } from './updates.js';
 
 /** OpenAI-compatible servers with known setup (`provider.server`). */
 export const LLM_SERVERS = ['vllm', 'ollama', 'llama.cpp', 'openai-compatible'] as const;
@@ -268,6 +269,8 @@ export const AdminPolicySchema = z
     logging: loggingAdminSchema.default({}),
     telemetry: telemetrySchema.default({}),
     attachments: attachmentsAdminSchema.default({}),
+    /** Update checks and installs (ADR 0015); off by default. */
+    updates: updatesAdminSchema.default({}),
     agent: z
       .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
       .strict()
@@ -434,6 +437,11 @@ export const UserConfigSchema = z
     /** Sending to the collector the admin configured; a user may only turn it off. */
     telemetry: z
       .object({ export: z.boolean().default(true) })
+      .strict()
+      .default({}),
+    /** The new-version notice when the admin turned update checks on; a user may only turn it off. */
+    updates: z
+      .object({ notify: z.boolean().default(true) })
       .strict()
       .default({}),
     restrictions: z

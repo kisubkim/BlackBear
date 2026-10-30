@@ -42,6 +42,8 @@ export type Command =
   | { name: 'policy-keygen'; folder: string; kid?: string }
   | { name: 'policy-sign'; args: string[] }
   | { name: 'audit-verify' }
+  | { name: 'update'; checkOnly: boolean }
+  | { name: 'release-sign'; args: string[] }
   | { name: 'ask'; prompt: string }
   | { name: 'sessions-list' }
   | { name: 'sessions-delete'; id?: string }
@@ -60,6 +62,8 @@ export const COMMAND_TOPICS = [
   'config',
   'policy',
   'audit',
+  'update',
+  'release',
   'ask',
   'sessions',
 ] as const;
@@ -189,6 +193,17 @@ export function parseCli(argv: readonly string[]): ParseResult {
         sub === undefined
           ? 'audit 하위 명령이 필요합니다: verify'
           : `알 수 없는 audit 하위 명령: ${sub}`,
+      );
+    case 'update':
+      if (sub === undefined) return ok({ name: 'update', checkOnly: false });
+      if (sub === 'check') return noExtra(2, { name: 'update', checkOnly: true });
+      return fail(`알 수 없는 update 하위 명령: ${sub} (check)`);
+    case 'release':
+      if (sub === 'sign') return noExtra(6, { name: 'release-sign', args: rest });
+      return fail(
+        sub === undefined
+          ? 'release 하위 명령이 필요합니다: sign'
+          : `알 수 없는 release 하위 명령: ${sub}`,
       );
     case 'sessions':
       if (sub === 'list') return noExtra(2, { name: 'sessions-list' });

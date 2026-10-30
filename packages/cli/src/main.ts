@@ -12,13 +12,15 @@ import { ask } from './commands/ask.js';
 import { doctor } from './commands/doctor.js';
 import { policyKeygen, policySign } from './commands/policy-sign.js';
 import { auditVerify } from './commands/audit.js';
+import { releaseSign, updateCheck, updateInstall } from './commands/update.js';
+import type { UpdateDeps } from './commands/update.js';
 import { modelList } from './commands/model-list.js';
 import { configShow, policyCheck, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
 import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
 import type { SessionOptions } from './session.js';
 
-export interface MainDeps extends RuntimeDeps {
+export interface MainDeps extends RuntimeDeps, UpdateDeps {
   /** Cancels long-running commands (wired to SIGINT by bin.ts). */
   signal?: AbortSignal;
   /** Injected to keep Ink out of unit tests that never start the TUI. */
@@ -59,6 +61,8 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         return policyKeygen(io, command.folder, command.kid);
       case 'policy-sign':
         return policySign(io, command.args);
+      case 'release-sign':
+        return releaseSign(io, command.args);
       default:
         break;
     }
@@ -71,6 +75,10 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         return policyShow(runtime, options.json);
       case 'audit-verify':
         return auditVerify(runtime, options.json);
+      case 'update':
+        return command.checkOnly
+          ? await updateCheck(runtime, deps)
+          : await updateInstall(runtime, deps);
       case 'policy-check':
         return policyCheck(runtime, command.file, options.json);
       case 'model-list':

@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { checkForUpdate } from '../update.js';
+import { checkText, updateContext } from './update.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { isBlackbearError, toBlackbearError } from '@blackbear/shared';
 import { SessionStore } from '@blackbear/session';
@@ -182,6 +184,13 @@ async function outboundChecks(
         ? `${otlp.endpoint} 연결됨 (이름·수·시간만 보냄)`
         : `${otlp.endpoint} - ${result.status ? `HTTP ${result.status}` : result.error === 'timeout' ? '시간 초과' : '연결 실패'}`,
     );
+  }
+  // Update checks (ADR 0015): the mirror is asked only when the admin turned checks on.
+  if (policy.updates.mode === 'off') {
+    add('OK', '업데이트', '확인하지 않음 (관리자 정책 updates 꺼짐)');
+  } else {
+    const check = await checkForUpdate(updateContext(runtime, { fetch: fetchImpl }));
+    add(check.status === 'error' ? 'WARN' : 'OK', '업데이트', checkText(check, cliVersion()));
   }
   const search = policy.web.search;
   if (!search) {

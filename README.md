@@ -49,6 +49,7 @@
 
 - 한 줄 설치는 체크섬(`SHA256SUMS.txt`)이 맞을 때만 설치합니다. 사내 미러: `npm run mirror -- https://files.corp.local/blackbear`가 만든 폴더(`dist/mirror`)를 사내 웹 서버에 올리면, 사용자는 `irm https://files.corp.local/blackbear/get.ps1 | iex`(Linux: `curl -fsSL .../get.sh | sh`) 한 줄로 그 미러에서 설치합니다. 미러의 설치 스크립트에는 미러 주소가 들어 있어 환경 변수가 필요 없습니다.
 - MSI는 `C:\Program Files\Blackbear`에 설치하고 시스템 PATH에 추가합니다. `POLICYDIR`의 정책은 관리자만 쓸 수 있는 `C:\ProgramData\Blackbear`로 복사합니다([ADR 0014](docs/ADR/0014-msi-and-one-line-install.md)).
+- **업데이트**: 관리자 정책 `updates`(기본 꺼짐)가 사내 미러를 지정하면 시작할 때 새 버전을 알리고, `blackbear update`로 받아 서명(`release.json`)·체크섬을 확인한 뒤 설치합니다(사용자 설치만, MSI는 관리자 배포로). `blackbear update check`는 확인만 합니다([ADR 0015](docs/ADR/0015-updates.md)).
 - 설치 후 새 터미널에서 `blackbear` 또는 `bb`로 실행합니다. 서버 설정부터 확인까지의 전체 순서는 [배포 가이드](docs/DEPLOYMENT_GUIDE.md)를 보세요.
 
 ## 배포 파일로 설치 (사용자)

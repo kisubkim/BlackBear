@@ -17,3 +17,4 @@ export * from './loader.js';
 export * from './signing.js';
 export * from './trust.js';
 export * from './remote.js';
+export * from './updates.js';

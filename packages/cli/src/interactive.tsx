@@ -17,6 +17,9 @@ import { performanceText, telemetryText } from './telemetry-text.js';
 import { signatureText, trustText } from './policy-text.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
+import { installOnExit, updateContext } from './commands/update.js';
+import { checkDue, checkForUpdate, knownUpdate, readUpdateState } from './update.js';
+import type { UpdateCheck } from './update.js';
 import type { Session, SessionOptions } from './session.js';
 import { createModelPort } from './model-port.js';
 import { ConnectionManager } from './connections.js';
@@ -58,6 +61,16 @@ function chars(n: number): string {
 }
 
 /** Rows for /status; read fresh each time so model/mode changes show up. */
+/** `/status` update row: the admin's setting and what the last check found (ADR 0015). */
+function updateStatusText(runtime: Runtime): string {
+  const ctx = updateContext(runtime);
+  if (ctx.policy.mode === 'off') return '확인하지 않음 (관리자 정책)';
+  const state = readUpdateState(ctx.home);
+  const found = knownUpdate(ctx);
+  const last = state.lastCheck ? new Date(state.lastCheck).toLocaleString('ko-KR') : '아직 없음';
+  return `${ctx.policy.mode === 'auto' ? '자동 설치' : '알림'} · ${ctx.policy.keys.length > 0 ? '서명 필요' : '체크섬만'}\n${found ? `새 버전 ${found}` : `최신 (${ctx.current})`} · 마지막 확인 ${last}`;
+}
+
 function statusRows(runtime: Runtime, session: Session): TableRow[] {
   const { policy } = runtime;
   const agent = session.agent;
@@ -119,6 +132,7 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
     },
     { label: '성능', value: performanceText(session.telemetry.summary()) },
     { label: '텔레메트리', value: telemetryText(policy) },
+    { label: '업데이트', value: updateStatusText(runtime) },
     { label: '로그', value: `${runtime.logFile}\n보존 ${policy.logging.retentionDays}일` },
   ];
 }
@@ -234,6 +248,29 @@ export async function runInteractive(
   if (signatureText(runtime.admin).warn) {
     alerts.push('warn', `정책: ${signatureText(runtime.admin).text}`);
   }
+  // A newer version on the admin's mirror (ADR 0015): one already known at once,
+  // a due check in the background so the start is never slowed down.
+  const updates = updateContext(runtime, deps);
+  let updateFound: UpdateCheck | null = null;
+  const announce = (version: string): void => {
+    if (!updates.policy.notify) return;
+    alerts.push(
+      'info',
+      updates.policy.mode === 'auto'
+        ? `새 버전 ${version}이 있습니다 · 흑곰을 끝내면 설치됩니다`
+        : `새 버전 ${version}이 있습니다 · 터미널에서 blackbear update`,
+    );
+  };
+  const known = knownUpdate(updates);
+  if (known) announce(known);
+  if (checkDue(updates)) {
+    void checkForUpdate(updates).then((check) => {
+      updateFound = check;
+      if (check.status === 'available' && check.target && check.target !== known) {
+        announce(check.target);
+      }
+    });
+  }
   if (setup.apiKeyMissing) {
     alerts.push(
       'warn',
@@ -325,5 +362,6 @@ export async function runInteractive(
   for (const n of notices) io.stderr.write(`세션 저장 실패: ${n}\n`);
   const savedId = session.recorder?.currentId;
   if (savedId) io.stderr.write(`세션 ${savedId} (이어가기: blackbear --resume ${savedId})\n`);
+  await installOnExit(runtime, updates, updateFound, deps);
   return ExitCode.Ok;
 }

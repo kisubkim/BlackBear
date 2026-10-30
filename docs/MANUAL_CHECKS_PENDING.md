@@ -6,17 +6,18 @@
 
 ## 1. 회사 PC · 사내 vLLM에서
 
-| 항목                    | 점검표    | 확인할 것                                                                                                                        | 필요한 환경                  |
-| ----------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| 파일 쓰기와 승인        | 37~41     | 승인 diff, 긴 diff 스크롤, 세션 승인, `/undo`, 승인 중 외부 수정 감지                                                            | 사내 vLLM(도구 호출 켬)      |
-| 모드                    | 42~43, 50 | Shift+Tab 전환, Plan에서 코드 쓰기 거부, `/mode default` 저장                                                                    | 〃                           |
-| CRLF·한글 파일          | 44        | CRLF·EUC-KR이 아닌 UTF-8 한글 파일 수정 후 줄바꿈 유지                                                                           | 〃                           |
-| Git 커밋                | 45        | `git_commit` 승인, `.blackbear/` 제외                                                                                            | Git 저장소                   |
-| 명령 실행               | 46~48     | WSL 격리, 격리 없음 표시, AppContainer 네트워크 차단                                                                             | WSL, 관리자 정책 `execution` |
-| AppContainer PowerShell | -         | PowerShell 7(`pwsh`) 설치 폴더를 `sandbox.readable`에 넣고 격리 안에서 실행되는지(Windows PowerShell 5.1은 자동 테스트로 확인됨) | pwsh 설치된 PC               |
-| 사내 미러 한 줄 설치    | -         | 실제 사내 웹 서버(https)에 `npm run mirror` 폴더를 올리고 Windows·Linux PC에서 한 줄 설치(get.ps1·get.sh)                        | 사내 웹 서버                 |
-| 정책 검사·변환          | 49        | `blackbear policy check` v1·v2 파일                                                                                              | 예전 정책 파일               |
-| /status · /init · /save | 51~53     | 표 출력, `/init`이 **하위 폴더까지** 조사해 BLACKBEAR.md 작성(2026-10-27 지시 강화), `/save` 후 `/resume`                        | 실제 모델                    |
+| 항목                    | 점검표    | 확인할 것                                                                                                                                                                    | 필요한 환경                  |
+| ----------------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| 파일 쓰기와 승인        | 37~41     | 승인 diff, 긴 diff 스크롤, 세션 승인, `/undo`, 승인 중 외부 수정 감지                                                                                                        | 사내 vLLM(도구 호출 켬)      |
+| 모드                    | 42~43, 50 | Shift+Tab 전환, Plan에서 코드 쓰기 거부, `/mode default` 저장                                                                                                                | 〃                           |
+| CRLF·한글 파일          | 44        | CRLF·EUC-KR이 아닌 UTF-8 한글 파일 수정 후 줄바꿈 유지                                                                                                                       | 〃                           |
+| Git 커밋                | 45        | `git_commit` 승인, `.blackbear/` 제외                                                                                                                                        | Git 저장소                   |
+| 명령 실행               | 46~48     | WSL 격리, 격리 없음 표시, AppContainer 네트워크 차단                                                                                                                         | WSL, 관리자 정책 `execution` |
+| AppContainer PowerShell | -         | PowerShell 7(`pwsh`) 설치 폴더를 `sandbox.readable`에 넣고 격리 안에서 실행되는지(Windows PowerShell 5.1은 자동 테스트로 확인됨)                                             | pwsh 설치된 PC               |
+| 사내 미러 한 줄 설치    | -         | 실제 사내 웹 서버(https)에 `npm run mirror` 폴더를 올리고 Windows·Linux PC에서 한 줄 설치(get.ps1·get.sh)                                                                    | 사내 웹 서버                 |
+| 업데이트(ADR 0015)      | -         | 실제 사내 미러에 서명된 release.json을 올리고, 회사 PC(사용자 설치)에서 시작 알림·blackbear update·다른 창 열림 안내, MSI 설치 PC의 관리자 배포 안내, auto 모드 종료 시 설치 | 사내 웹 서버, 서명 키        |
+| 정책 검사·변환          | 49        | `blackbear policy check` v1·v2 파일                                                                                                                                          | 예전 정책 파일               |
+| /status · /init · /save | 51~53     | 표 출력, `/init`이 **하위 폴더까지** 조사해 BLACKBEAR.md 작성(2026-10-27 지시 강화), `/save` 후 `/resume`                                                                    | 실제 모델                    |
 
 ## 2. 웹 검색
 

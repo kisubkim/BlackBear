@@ -91,6 +91,22 @@ export function observabilityLines(policy: EffectivePolicy): string[] {
   ];
 }
 
+/** Update checks (ADR 0015): where from, how trusted, how often. */
+export function updateLines(policy: EffectivePolicy): string[] {
+  const u = policy.updates;
+  if (u.mode === 'off' || u.source === null) {
+    return ['  업데이트 확인: 꺼짐 - 흑곰이 새 버전을 찾으러 접속하지 않음'];
+  }
+  const mode = u.mode === 'auto' ? '자동 설치(끝낼 때)' : '알림 + blackbear update';
+  return [
+    `  업데이트 확인: ${mode} · 미러 ${u.source} · ${u.checkIntervalHours}시간마다${u.notify ? '' : ' · 알림 끔(사용자 설정)'}`,
+    u.keys.length > 0
+      ? `  릴리스 서명: 필요 (키 ${u.keys.map((k) => k.kid).join(', ')})`
+      : '  릴리스 서명: 없음 - 미러의 체크섬만 확인 (미러 서버 자체의 변조는 막지 못함)',
+    `  버전 고정: ${u.version ?? '없음 (미러의 최신 버전)'}`,
+  ];
+}
+
 /** Command execution as resolved for this PC (admin ceiling, user choices). */
 export function executionLines(policy: EffectivePolicy): string[] {
   const e = policy.execution;
@@ -229,6 +245,9 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     '[로그·텔레메트리 - ADR 0011]',
     ...observabilityLines(policy),
     '',
+    '[업데이트 - ADR 0015]',
+    ...updateLines(policy),
+    '',
     '[에이전트]',
     `  최대 반복 횟수: ${policy.agent.maxIterations}`,
   ];
@@ -283,6 +302,9 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     '',
     '[로그·텔레메트리]',
     ...observabilityLines(policy),
+    '',
+    '[업데이트]',
+    ...updateLines(policy),
   ];
   const notes = policy.notes.filter((n) => n.kind !== 'admin_converted');
   if (notes.length > 0) lines.push('', '[참고]', ...notes.map((n) => `  - ${n.kind}: ${n.detail}`));

@@ -33,6 +33,8 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
   blackbear policy keygen <폴더> [키 ID]   정책 서명 키 만들기(개인 키, policy-signing.json)
   blackbear policy sign <정책> <개인키> <키 ID> <버전> <만료일>   정책 서명(<이름>.signed.json)
   blackbear audit verify          감사 로그 해시 체인 검사(빠지거나 바뀐 기록 찾기)
+  blackbear update [check]         새 버전 확인·설치(관리자 정책 updates가 켜져 있을 때)
+  blackbear release sign <미러 폴더> <개인키> <키 ID> <만료일>   미러의 릴리스 목록 서명(release.json)
   blackbear help <명령>            명령별 도움말
 
 ${GLOBAL}
@@ -80,6 +82,17 @@ add는 /models로 모델과 서버 종류(vLLM은 context 길이도)를 알아�
 vLLM은 context 길이를 알려 주고, Ollama·llama.cpp는 context=<토큰 수>로 지정합니다
 (Ollama: ollama ps의 CONTEXT 열, llama.cpp: -c 값).
 "http://호스트:포트"만 주면 /v1을 붙입니다. API 키는 값이 아니라 환경 변수 이름(key=VLLM_API_KEY)으로 지정합니다.`,
+  update: `blackbear update
+blackbear update check
+
+관리자 정책 updates가 켜져 있을 때 사내 미러(updates.source)에서 새 버전을 확인합니다.
+check는 확인만 하고, update는 받아서 확인(서명된 release.json 또는 체크섬)한 뒤
+흑곰이 끝나면 사용자 설치 폴더에 설치합니다. 지금보다 높은 버전만 설치합니다.
+MSI(관리자) 설치는 관리자 배포로 업데이트되므로 설치하지 않습니다.`,
+  release: `blackbear release sign <미러 폴더> <개인키.pem> <키 ID> <만료일 YYYY-MM-DD>
+
+npm run mirror로 만든 미러 폴더의 latest.txt·SHA256SUMS.txt로 서명된 릴리스 목록(release.json)을 씁니다.
+키는 blackbear policy keygen으로 만들고, 공개 키를 관리자 정책 updates.keys에 넣습니다.`,
   sessions: `blackbear sessions list [--all] [--json]
 blackbear sessions delete <ID>
 blackbear sessions delete --all

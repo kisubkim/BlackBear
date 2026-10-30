@@ -127,7 +127,12 @@ export type SecurityAuditEvent =
       type: 'attachment.refused';
       pathHash: string;
       reason: 'sensitive' | 'outside_workspace' | 'binary' | 'too_large' | 'unreadable';
-    };
+    }
+  /** Update check against the admin's mirror (ADR 0015): versions only, never the address. */
+  | { type: 'update.checked'; current: string; latest: string | null; signed: boolean; ok: boolean }
+  | { type: 'update.verified'; version: string; signed: boolean; kid?: string }
+  | { type: 'update.rejected'; version: string | null; reason: string }
+  | { type: 'update.installed'; version: string; kind: 'windows' | 'linux'; ok: boolean };
 
 /** Why a prepared write was not carried out. */
 export type FileWriteRejectReason = 'approval' | 'conflict' | 'failed';
@@ -163,6 +168,10 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'telemetry.export_enabled': 'info',
   'attachment.added': 'info',
   'attachment.refused': 'warn',
+  'update.checked': 'info',
+  'update.verified': 'info',
+  'update.rejected': 'warn',
+  'update.installed': 'info',
 };
 
 export function recordAudit(logger: Logger, event: SecurityAuditEvent, opId?: string): void {

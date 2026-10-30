@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { UPDATES_OFF, resolveUpdates } from './updates.js';
+import type { UpdatePolicy } from './updates.js';
 import { APPROVAL_CATEGORIES, stricterRule } from './approval.js';
 import type { ApprovalRule, ApprovalRules } from './approval.js';
 import { BUILTIN_SENSITIVE_PATTERNS, filePatternIssue } from './files.js';
@@ -109,6 +111,8 @@ export interface EffectivePolicy {
   logging: LoggingPolicy;
   /** Where traces and metrics go; nowhere unless the admin names a collector (ADR 0011). */
   telemetry: TelemetryPolicy;
+  /** Update checks and installs; off unless the admin names a mirror (ADR 0015). */
+  updates: UpdatePolicy;
   notes: readonly PolicyNote[];
 }
 
@@ -231,6 +235,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
       telemetry: TELEMETRY_OFF,
+      updates: UPDATES_OFF,
       // Without an admin policy, only files inside the workspace.
       attachments: {
         outsideWorkspace: false,
@@ -371,6 +376,12 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       maxTextBytes:
         Math.min(user.config.attachments.maxTextKB, policy.attachments.maxTextKB) * 1024,
     },
+    updates: resolveUpdates(
+      policy.updates,
+      user.config.updates,
+      { requireTls: policy.network.model.requireTls, deniedHosts },
+      notes,
+    ),
     notes,
   };
 }
