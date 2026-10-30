@@ -133,10 +133,9 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 
 **한 줄 설치용 사내 미러** 만들기:
 
-- 웹 서버의 한 폴더(예: `https://files.corp.local/blackbear/`)에 다음을 둡니다.
-  - 위 파일들
-  - `latest.txt`: 최신 버전 번호 한 줄, 예: `0.3.0`
-  - 저장소의 `install/get.ps1`, `install/get.sh`
+- `npm run mirror -- https://files.corp.local/blackbear`로 `dist/mirror` 폴더를 만들어 웹 서버의 그 주소 폴더에 그대로 올립니다.
+  - 위 파일들, `latest.txt`(최신 버전 번호), 미러 주소가 들어 있는 `get.ps1`·`get.sh`가 들어 있습니다.
+  - 새 버전은 같은 폴더에 다시 실행하면 더해지고 `latest.txt`가 바뀝니다([관리자 매뉴얼 7.1](ADMIN_GUIDE.md#71-지금-되는-방법)).
 - 저장소가 공개되면 미러 없이 GitHub에서 바로 받을 수 있습니다.
 
 ## 7. PC 설치와 정책 배포
@@ -157,8 +156,8 @@ msiexec /i Blackbear-0.3.0-x64.msi /qn POLICYDIR=\\fileserver\blackbear\policy\
 
 ```powershell
 irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 | iex
-# 사내 미러:
-$env:BLACKBEAR_DOWNLOAD_BASE='https://files.corp.local/blackbear'; irm https://files.corp.local/blackbear/get.ps1 | iex
+# 사내 미러(npm run mirror 로 만든 폴더):
+irm https://files.corp.local/blackbear/get.ps1 | iex
 ```
 
 - 사용자 단위로 설치합니다(`%LOCALAPPDATA%\Programs\Blackbear`, 사용자 PATH). 관리자 권한은 필요 없습니다.

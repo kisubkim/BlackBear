@@ -1,12 +1,14 @@
 # Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 # One-line installer for Windows (per user, no administrator rights):
 #   irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 | iex
+#   irm https://files.corp.local/blackbear/get.ps1 | iex   (company mirror, see "npm run mirror")
 # Downloads the release zip, checks it against SHA256SUMS.txt, and runs its install.ps1.
 #
 # Settings (environment variables, all optional):
 #   BLACKBEAR_VERSION        e.g. 0.3.0 (default: newest release)
 #   BLACKBEAR_DOWNLOAD_BASE  company mirror: a folder URL holding the release files,
-#                            SHA256SUMS.txt and latest.txt (the newest version number)
+#                            SHA256SUMS.txt and latest.txt (the newest version number).
+#                            A copy made by "npm run mirror" already points at its mirror.
 #   BLACKBEAR_INSTALL_DIR    install folder (default %LOCALAPPDATA%\Programs\Blackbear)
 #   BLACKBEAR_NO_PATH=1      do not change the user PATH
 
@@ -15,7 +17,9 @@ $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 $repo = 'kisubkim/BlackBear'
+$mirror = ''
 $base = $env:BLACKBEAR_DOWNLOAD_BASE
+if (-not $base) { $base = $mirror }
 $version = $env:BLACKBEAR_VERSION
 if (-not $version) {
   if ($base) {

@@ -41,6 +41,8 @@ if (process.platform === 'win32') {
     join(here, 'install-windows.ps1'),
     zip,
   ]);
+  process.stdout.write('== Windows, company mirror one-line install ==\n');
+  run(process.execPath, [join(here, 'install-mirror.mjs')]);
   process.stdout.write('== Linux (WSL Ubuntu-24.04) ==\n');
   const toWsl = (p) => `/mnt/${p[0].toLowerCase()}${p.slice(2).replaceAll('\\', '/')}`;
   run('wsl.exe', [

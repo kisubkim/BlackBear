@@ -385,17 +385,25 @@ Register-ScheduledTask -TaskName 'Blackbear policy sync' -Action $action -Trigge
 | 사용자 설치 | 한 줄 설치를 다시 실행(사내 미러의 `latest.txt`가 가리키는 버전을 받아 체크섬 확인 뒤 설치)                                                |
 | Linux       | 한 줄 설치 재실행 또는 구성 관리 도구로 tar.gz 배포                                                                                        |
 
-**사내 미러 운영**: 웹 서버 한 폴더(예: `https://files.corp.local/blackbear/`)에 다음을 둡니다.
+**사내 미러 만들기**: 개발 PC(저장소)에서 미러 폴더를 만들어 웹 서버 한 폴더(예: `https://files.corp.local/blackbear/`)에 그대로 올립니다.
 
-| 파일                              | 내용                              |
-| --------------------------------- | --------------------------------- |
-| `latest.txt`                      | 배포할 버전 한 줄(예: `0.3.0`)    |
-| `Blackbear-<버전>-win-x64.zip` 등 | 릴리스 파일                       |
-| `SHA256SUMS.txt`                  | 체크섬. 맞지 않으면 설치하지 않음 |
-| `get.ps1`, `get.sh`               | 한 줄 설치 스크립트               |
+```bash
+npm run package:msi                                            # dist/release 에 배포 파일
+npm run mirror -- https://files.corp.local/blackbear          # dist/mirror 에 미러 폴더
+```
+
+같은 폴더에 다시 실행하면 새 버전 파일이 더해지고(예전 버전 파일·체크섬은 유지) `latest.txt`가 새 버전으로 바뀝니다. 폴더 내용:
+
+| 파일                              | 내용                                           |
+| --------------------------------- | ---------------------------------------------- |
+| `latest.txt`                      | 배포할 버전 한 줄(예: `0.3.0`)                 |
+| `Blackbear-<버전>-win-x64.zip` 등 | 릴리스 파일                                    |
+| `SHA256SUMS.txt`                  | 체크섬. 맞지 않으면 설치하지 않음              |
+| `get.ps1`, `get.sh`               | 한 줄 설치 스크립트. **미러 주소가 들어 있음** |
 
 - 새 버전을 배포하려면 파일을 올리고 **`latest.txt`만 바꾸면** 됩니다. 문제가 있으면 `latest.txt`를 이전 버전으로 돌립니다(이미 설치한 PC는 다시 설치해야 되돌아감).
-- 사용자 PC: `$env:BLACKBEAR_DOWNLOAD_BASE='https://files.corp.local/blackbear'; irm https://files.corp.local/blackbear/get.ps1 | iex`
+- 사용자 PC: `irm https://files.corp.local/blackbear/get.ps1 | iex` (Linux: `curl -fsSL https://files.corp.local/blackbear/get.sh | sh`). 특정 버전은 `$env:BLACKBEAR_VERSION='0.3.0'`를 먼저 지정합니다.
+- 미러 주소는 `https`를 권장합니다. 설치 파일과 체크섬을 같은 서버에서 받으므로, 미러 서버 자체가 바뀌면 막지 못합니다(서명된 릴리스 목록은 7.2의 계획).
 - 정책은 업데이트와 무관하게 유지됩니다(`C:\ProgramData\Blackbear`는 MSI 제거·교체 때도 남음).
 
 **권장 순서**: 시험 PC 몇 대 → 일부 부서 → 전체. 새 버전이 정책 형식을 바꾸는 경우는 릴리스 설명에 적습니다(지금까지 형식 변경은 예전 형식을 자동 변환).

@@ -2,17 +2,20 @@
 # Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 # One-line installer for Linux (per user, no root):
 #   curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh | sh
+#   curl -fsSL https://files.corp.local/blackbear/get.sh | sh   (company mirror, see "npm run mirror")
 # Downloads the release tarball, checks it against SHA256SUMS.txt, and runs its install.sh.
 #
 # Settings (environment variables, all optional):
 #   BLACKBEAR_VERSION        e.g. 0.3.0 (default: newest release)
 #   BLACKBEAR_DOWNLOAD_BASE  company mirror: a folder URL holding the release files,
-#                            SHA256SUMS.txt and latest.txt (the newest version number)
+#                            SHA256SUMS.txt and latest.txt (the newest version number).
+#                            A copy made by "npm run mirror" already points at its mirror.
 #   BLACKBEAR_INSTALL_DIR / BLACKBEAR_BIN_DIR   passed on to install.sh
 set -eu
 
 REPO=kisubkim/BlackBear
-BASE=${BLACKBEAR_DOWNLOAD_BASE:-}
+MIRROR=''
+BASE=${BLACKBEAR_DOWNLOAD_BASE:-$MIRROR}
 VERSION=${BLACKBEAR_VERSION:-}
 
 fetch() { curl -fsSL "$1"; }

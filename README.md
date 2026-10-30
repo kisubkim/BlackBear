@@ -47,7 +47,7 @@
 | MSI (Windows)        | `msiexec /i Blackbear-<버전>-x64.msi /qn [POLICYDIR=<정책 폴더>]`                           | PC 전체(관리자), 사내 배포 도구용 |
 | 압축 파일            | 아래 "배포 파일로 설치"                                                                     | 사용자 단위                       |
 
-- 한 줄 설치는 체크섬(`SHA256SUMS.txt`)이 맞을 때만 설치합니다. 저장소가 공개되기 전이나 폐쇄망에서는 `BLACKBEAR_DOWNLOAD_BASE=<사내 미러 주소>`로 사내 웹 폴더(파일, `SHA256SUMS.txt`, `latest.txt`)에서 받습니다.
+- 한 줄 설치는 체크섬(`SHA256SUMS.txt`)이 맞을 때만 설치합니다. 사내 미러: `npm run mirror -- https://files.corp.local/blackbear`가 만든 폴더(`dist/mirror`)를 사내 웹 서버에 올리면, 사용자는 `irm https://files.corp.local/blackbear/get.ps1 | iex`(Linux: `curl -fsSL .../get.sh | sh`) 한 줄로 그 미러에서 설치합니다. 미러의 설치 스크립트에는 미러 주소가 들어 있어 환경 변수가 필요 없습니다.
 - MSI는 `C:\Program Files\Blackbear`에 설치하고 시스템 PATH에 추가합니다. `POLICYDIR`의 정책은 관리자만 쓸 수 있는 `C:\ProgramData\Blackbear`로 복사합니다([ADR 0014](docs/ADR/0014-msi-and-one-line-install.md)).
 - 설치 후 새 터미널에서 `blackbear` 또는 `bb`로 실행합니다. 서버 설정부터 확인까지의 전체 순서는 [배포 가이드](docs/DEPLOYMENT_GUIDE.md)를 보세요.
 

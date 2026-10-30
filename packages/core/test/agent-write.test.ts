@@ -169,9 +169,10 @@ describe('no file changes without approval (manual)', () => {
     expect(config()).toBe('export const port = 9090;\n');
     expect(events.find((e) => e.type === 'file_changed')).toMatchObject({ by: 'user' });
     expect(logs()).toContain('security.file.written');
-    // Paths are only recorded as a hash; contents never.
+    // Paths are only recorded as a hash; contents never. Hashes are left out of
+    // the content check: a random hex digest can contain "9090" by chance.
     expect(logs()).not.toContain('src/config.ts');
-    expect(logs()).not.toContain('9090');
+    expect(logs().replace(/[0-9a-f]{16,}/g, '')).not.toContain('9090');
     expect(agent.changes.list()).toHaveLength(1);
   });
 
