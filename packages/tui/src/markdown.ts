@@ -247,16 +247,19 @@ function list(token: Tokens.List, width: number, depth: number): string[] {
 
 /**
  * Columns sized to their content; when the table is wider than the screen
- * the widest columns are narrowed and their cells cut with "…".
+ * the widest columns are narrowed and their cells wrap onto more rows.
  */
 function table(token: Tokens.Table, width: number): string[] {
-  // A cell is one row: line breaks inside it (<br>) become separators.
+  // Line breaks inside a cell (<br>) stay line breaks within the cell.
   const cells = [token.header, ...token.rows].map((row) =>
-    row.map((cell) => inline(cell.tokens, cell.text).split('\n').join(' · ')),
+    row.map((cell) => inline(cell.tokens, cell.text)),
   );
   const columns = token.header.length;
   const widths = Array.from({ length: columns }, (_, c) =>
-    Math.max(1, ...cells.map((row) => textWidth(stripAnsi(row[c] ?? '')))),
+    Math.max(
+      1,
+      ...cells.flatMap((row) => (row[c] ?? '').split('\n').map((l) => textWidth(stripAnsi(l)))),
+    ),
   );
   // Each column takes its width plus " │ " separators.
   const budget = Math.max(columns, width - (columns - 1) * 3);
@@ -265,11 +268,19 @@ function table(token: Tokens.Table, width: number): string[] {
     if ((widths[widest] ?? 1) <= 3) break;
     widths[widest] = (widths[widest] ?? 1) - 1;
   }
+  // A cell's rows at its column width; a space carried to a wrapped row's start is dropped.
+  const wrapCell = (styled: string, c: number): string[] =>
+    styled.split('\n').flatMap((part) =>
+      wrapLikeInk(part, widths[c] ?? 1)
+        .split('\n')
+        .map((row, i) => (i > 0 && stripAnsi(row).startsWith(' ') ? row.replace(' ', '') : row))
+        .map((row) => row.replace(TRAILING_SPACES, '$1')),
+    );
   const fit = (styled: string, c: number): string => {
     const w = widths[c] ?? 1;
     const plain = stripAnsi(styled);
     const text = textWidth(plain) > w ? truncateToWidth(plain, w) : styled;
-    const pad = w - textWidth(stripAnsi(text));
+    const pad = Math.max(0, w - textWidth(stripAnsi(text)));
     const align = token.align[c];
     if (align === 'right') return ' '.repeat(pad) + text;
     if (align === 'center') {
@@ -278,14 +289,22 @@ function table(token: Tokens.Table, width: number): string[] {
     }
     return text + ' '.repeat(pad);
   };
-  const line = (row: string[], header: boolean): string =>
-    row
-      .map((cell, c) => fit(header ? bold(cell) : cell, c))
-      .join(` ${dim('│')} `)
-      .trimEnd();
+  // One table row: as many screen rows as its tallest cell.
+  const line = (row: string[], header: boolean): string[] => {
+    const wrapped = Array.from({ length: columns }, (_, c) =>
+      wrapCell(header ? bold(row[c] ?? '') : (row[c] ?? ''), c),
+    );
+    const height = Math.max(1, ...wrapped.map((w) => w.length));
+    return Array.from({ length: height }, (_, r) =>
+      wrapped
+        .map((parts, c) => fit(parts[r] ?? '', c))
+        .join(` ${dim('│')} `)
+        .trimEnd(),
+    );
+  };
   const rule = dim(widths.map((w) => '─'.repeat(w)).join('─┼─'));
   const [head, ...body] = cells;
-  return [line(head ?? [], true), rule, ...body.map((row) => line(row, false))];
+  return [...line(head ?? [], true), rule, ...body.flatMap((row) => line(row, false))];
 }
 
 /** Styled rows of `markdown`, each at most `width` columns wide. */

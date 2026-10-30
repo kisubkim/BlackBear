@@ -76,18 +76,25 @@ describe('renderMarkdown', () => {
     expect(rows).toEqual(['이름  │ 수', '──────┼───', '사과  │  1', 'apple │ 12']);
   });
 
-  it('turns <br> into line breaks, and into separators inside table cells', () => {
+  it('turns <br> into line breaks, also inside table cells', () => {
     expect(plain('첫째<br>둘째')).toEqual(['첫째', '둘째']);
     expect(plain('| 기능 | 내용 |\n|---|---|\n| TUI | - 전체 화면<br>- 스트리밍 |')).toEqual([
       '기능 │ 내용',
-      '─────┼─────────────────────────',
-      'TUI  │ - 전체 화면 · - 스트리밍',
+      '─────┼────────────',
+      'TUI  │ - 전체 화면',
+      '     │ - 스트리밍',
     ]);
   });
 
-  it('narrows a table wider than the screen instead of wrapping it', () => {
-    const md = `| 항목 | 설명 |\n|---|---|\n| a | ${'아주 긴 설명 '.repeat(10)} |`;
-    for (const row of plain(md, 30)) expect(textWidth(row)).toBeLessThanOrEqual(30);
+  it('wraps long cells within their column when the table is wider than the screen', () => {
+    const md = `| 항목 | 설명 |\n|---|---|\n| a | ${'아주 긴 설명 '.repeat(10).trim()} |\n| b | 짧음 |`;
+    const rows = plain(md, 30);
+    for (const row of rows) expect(textWidth(row)).toBeLessThanOrEqual(30);
+    expect(rows.join('')).not.toContain('…');
+    // Every word is shown; continuation rows keep the column separator.
+    expect(rows.join(' ').match(/설명/g)?.length).toBe(11);
+    expect(rows.filter((r) => r.startsWith('     │ ')).length).toBeGreaterThan(1);
+    expect(rows.at(-1)).toBe('b    │ 짧음');
   });
 
   it('never produces a row wider than the given width', () => {
