@@ -14,6 +14,8 @@ import { policyKeygen, policySign } from './commands/policy-sign.js';
 import { auditVerify } from './commands/audit.js';
 import { releaseSign, updateCheck, updateInstall } from './commands/update.js';
 import type { UpdateDeps } from './commands/update.js';
+import { recordAudit } from '@blackbear/policy';
+import { refreshRemotePolicy, remoteResultText } from './remote-policy.js';
 import { modelList } from './commands/model-list.js';
 import { configShow, policyCheck, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
@@ -67,12 +69,24 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         break;
     }
 
+    // The policy server first (ADR 0016), so this run already uses what it says.
+    const remote = await refreshRemotePolicy(io, deps, command.name === 'policy-pull');
     runtime = loadRuntime(options, io, deps);
+    if (remote) {
+      recordAudit(runtime.logger, {
+        type: 'policy.remote_fetched',
+        ok: remote.ok,
+        ...(remote.ok ? { policyVersion: remote.policyVersion } : { reason: remote.reason }),
+      });
+    }
     switch (command.name) {
       case 'config-show':
         return configShow(runtime, options.json);
       case 'policy-show':
         return policyShow(runtime, options.json);
+      case 'policy-pull':
+        io.stdout.write(`${remoteResultText(remote ?? { ok: false, reason: 'not_configured' })}\n`);
+        return remote?.ok ? policyShow(runtime, false) : ExitCode.Failure;
       case 'audit-verify':
         return auditVerify(runtime, options.json);
       case 'update':

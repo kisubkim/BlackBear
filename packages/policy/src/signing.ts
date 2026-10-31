@@ -36,6 +36,18 @@ export const signingConfigSchema = z
       .min(1),
     /** Policies with a lower version are refused (rollback floor set by the admin). */
     minPolicyVersion: z.number().int().min(0).default(0),
+    /** Policy server (ADR 0016): the same signed file, fetched over HTTP(S). */
+    remote: z
+      .object({
+        url: z
+          .string()
+          .url()
+          .max(500)
+          .refine((u) => /^https?:\/\//i.test(u), 'http(s) 주소여야 합니다'),
+        refreshMinutes: z.number().int().min(5).max(1440).default(60),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type SigningConfig = z.infer<typeof signingConfigSchema>;

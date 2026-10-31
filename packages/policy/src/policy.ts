@@ -54,7 +54,13 @@ export interface PolicySource {
   /** Schema version of the loaded file (older versions are converted to the current one). */
   schemaVersion?: 1 | 2 | 3;
   /** Set for a signed policy that passed verification (ADR 0012). */
-  signed?: { kid: string; policyVersion: number; expiresAt: string };
+  signed?: {
+    kid: string;
+    policyVersion: number;
+    expiresAt: string;
+    /** Where it came from: the policy folder, or the copy fetched from the policy server (ADR 0016). */
+    origin?: 'file' | 'remote';
+  };
 }
 
 export type PolicyNoteKind =

@@ -41,6 +41,7 @@ export type Command =
   | { name: 'policy-check'; file: string }
   | { name: 'policy-keygen'; folder: string; kid?: string }
   | { name: 'policy-sign'; args: string[] }
+  | { name: 'policy-pull' }
   | { name: 'audit-verify' }
   | { name: 'update'; checkOnly: boolean }
   | { name: 'release-sign'; args: string[] }
@@ -182,9 +183,10 @@ export function parseCli(argv: readonly string[]): ParseResult {
         return noExtra(4, { name: 'policy-keygen', folder, ...(rest[1] ? { kid: rest[1] } : {}) });
       }
       if (sub === 'sign') return noExtra(7, { name: 'policy-sign', args: rest });
+      if (sub === 'pull') return noExtra(2, { name: 'policy-pull' });
       return fail(
         sub === undefined
-          ? 'policy 하위 명령이 필요합니다: show, check, keygen, sign'
+          ? 'policy 하위 명령이 필요합니다: show, check, keygen, sign, pull'
           : `알 수 없는 policy 하위 명령: ${sub}`,
       );
     case 'audit':

@@ -78,6 +78,7 @@ Phase 7의 완료 기준은 두 가지입니다.
 
 - `RemotePolicySource`(policy 패키지)를 정했습니다. 서버는 같은 서명 파일을 주고, 키는 로컬에 고정된 것만 씁니다. 서버에 연결되지 않으면 만료 전까지 마지막으로 확인한 사본을 쓰고, 그 뒤에는 기본 거부입니다.
 - 구현과 호출은 없습니다.
+- 2026-10-31: [ADR 0016](0016-remote-policy.md)에서 구현(주소는 `policy-signing.json`의 `remote`, 시작 시 최대 3초, `blackbear policy pull`).
 
 ### 5. 미룬 것: MCP 허용 목록
 

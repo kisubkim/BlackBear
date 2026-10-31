@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { remotePolicyConfig } from '@blackbear/policy';
+import { refreshRemotePolicy, remoteResultText, remoteTimesText } from '../remote-policy.js';
 import { checkForUpdate } from '../update.js';
 import { checkText, updateContext } from './update.js';
 import { existsSync, readdirSync } from 'node:fs';
@@ -76,6 +78,12 @@ export async function doctor(
     'Node.js',
     `v${nodeVersion} (필요: >=${MIN_NODE.join('.')})`,
   );
+
+  // The policy server is always asked here (ADR 0016), so doctor shows what it says now.
+  const remote = await refreshRemotePolicy(io, deps, true);
+  if (remote && !(remote.ok === false && remote.reason === 'not_configured')) {
+    add(remote.ok ? 'OK' : 'WARN', '정책 서버 받기', remoteResultText(remote));
+  }
 
   let runtime: Runtime | undefined;
   try {
@@ -266,6 +274,18 @@ async function runtimeChecks(
   if (admin.source.status === 'loaded') {
     const sig = signatureText(admin);
     add(sig.warn ? 'WARN' : 'OK', '정책 서명', sig.text);
+  }
+  // Policy server (ADR 0016): where from and when; the fetch itself ran at start.
+  const remote = remotePolicyConfig({
+    env: runtime.io.env,
+    ...(deps.systemPolicyPath === undefined ? {} : { systemPath: deps.systemPolicyPath }),
+  });
+  if (remote?.remote) {
+    add(
+      'OK',
+      '정책 서버',
+      `${new URL(remote.remote.url).host} · ${remote.remote.refreshMinutes}분마다 · ${remoteTimesText(runtime.io.env)}`,
+    );
   }
   const chain = verifyAuditChain(runtime.logDir);
   add(

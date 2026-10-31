@@ -34,6 +34,8 @@ export type SecurityAuditEvent =
   /** A signed policy was refused: default deny (ADR 0012). */
   | { type: 'policy.signature_invalid'; reason: SignatureFailure }
   | { type: 'policy.signed'; kid: string; policyVersion: number }
+  /** The policy server was asked (ADR 0016): versions and reasons only, never the address. */
+  | { type: 'policy.remote_fetched'; ok: boolean; policyVersion?: number; reason?: string }
   | { type: 'endpoint.allowed'; scheme: string; host: string; port: number }
   | { type: 'endpoint.denied'; reason: EndpointDenyReason; host?: string; port?: number }
   | { type: 'endpoint.redirect_blocked'; host: string; status: number }
@@ -146,6 +148,7 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'policy.unmanaged': 'warn',
   'policy.signature_invalid': 'error',
   'policy.signed': 'info',
+  'policy.remote_fetched': 'info',
   'endpoint.allowed': 'info',
   'endpoint.denied': 'warn',
   'endpoint.redirect_blocked': 'warn',

@@ -234,7 +234,7 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 - 그래서 명령 출력의 경로가 `Z:\src\...`처럼 보일 수 있습니다. `..`로 작업 폴더 위로 올라갈 수 없습니다.
 - 그대로 적용되는 제한: 네트워크 없음, 작업 폴더(와 `writable`) 밖 쓰기 불가, `.git` 읽기 전용, 민감 파일 읽기 불가. 실기 자동 테스트로 확인합니다.
 - PowerShell 모듈 중 사용자 폴더나 네트워크가 필요한 것(예: `Install-Module`, 프로필 스크립트)은 동작하지 않습니다. `-NoProfile`을 쓰게 하세요.
-- PowerShell 7(`pwsh`)은 설치 폴더를 `sandbox.readable`에 넣으면 쓸 수 있을 수 있지만 아직 확인하지 않았습니다.
+- PowerShell 7(`pwsh`, 2026-10-31 확인): **zip판**은 그 폴더를 `sandbox.readable`에 넣으면 격리 안에서 동작합니다(작업 폴더 위치·쓰기·목록 정상, `.env`·네트워크 차단 유지). MSI판(같은 실행 파일)도 같을 것으로 보지만 직접 확인하지는 않았습니다. 명령에는 전체 경로를 쓰게 하세요(예: `"C:Toolspwsh7pwsh.exe" -NoProfile -Command ...`). `C:Program FilesPowerShell`(MSI판)은 Node와 같이 관리자 권한으로 한 번 `icacls "C:Program FilesPowerShell" /grant *S-1-15-2-1:(OI)(CI)RX`가 필요합니다. **Microsoft Store·winget 기본 설치(MSIX)판은 쓸 수 없습니다**: 패키지 폴더(`WindowsApps`)는 컨테이너에 열리지 않고 `pwsh` 별칭도 보이지 않습니다.
 
 ### 3.5 격리 없이 실행 (예외적인 경우만)
 
@@ -364,15 +364,31 @@ Register-ScheduledTask -TaskName 'Blackbear policy sync' -Action $action -Trigge
 - 예약 작업이 SYSTEM으로 쓰므로 정책 폴더의 관리형 권한이 유지됩니다.
 - 복사한 뒤 한 PC에서 `blackbear doctor`로 서명·버전을 확인하세요.
 
-### 6.3 아직 없음: 흑곰이 직접 정책 서버에서 받기
+### 6.3 흑곰이 정책 서버에서 직접 받기 (ADR 0016)
 
-흑곰이 사내 HTTPS 주소에서 서명된 정책을 직접 받아 오는 기능은 **설계만 되어 있고 구현되지 않았습니다**(ADR 0012의 `RemotePolicySource`). 구현되면 다음 규칙을 따릅니다.
+사내 웹 서버에 서명된 정책 파일 하나를 올려 두면, 각 PC의 흑곰이 시작할 때 받아 옵니다. 서버 프로그램은 필요 없습니다(정적 파일).
 
-- 서버는 지금과 같은 서명 파일을 줍니다. 공개 키는 PC에 고정된 것만 쓰고 서버에서 받지 않습니다.
-- 서버에 연결되지 않으면 마지막으로 확인한 사본을 만료 전까지 쓰고, 만료 뒤에는 기본 거부합니다.
-- 서명·만료·버전 하한 검사는 파일과 같습니다.
+1. 정책 서버 주소를 **서명 공개 키 파일**(`policy-signing.json`)에 넣어 배포합니다(처음 한 번, MSI `POLICYDIR`이나 배포 도구로):
 
-그 전까지는 6.2의 방법을 쓰세요. 결과는 같습니다(서명된 파일이 PC에 놓이고 흑곰이 검사).
+   ```json
+   {
+     "keys": [{ "kid": "corp-2026", "publicKey": "..." }],
+     "minPolicyVersion": 0,
+     "remote": { "url": "https://policy.corp.local/blackbear/policy.json", "refreshMinutes": 60 }
+   }
+   ```
+
+2. 정책을 바꿀 때마다 버전을 올려 서명하고(`blackbear policy sign`), 그 결과 파일을 서버의 그 주소에 올립니다.
+3. 각 PC는 마지막 확인에서 `refreshMinutes`(5~1440, 기본 60)가 지났으면 흑곰을 시작할 때 **최대 3초** 기다려 받습니다. 넘거나 실패하면 가진 사본으로 바로 시작합니다. `blackbear policy pull`은 지금 바로 받습니다. `doctor`는 항상 받아 보고 결과를 보여 줍니다.
+
+동작 규칙:
+
+- 받은 파일은 **서명·만료·롤백 검사를 통과해야만** 사용자 폴더(`~/.blackbear/policy-remote.json`)에 저장됩니다. 리디렉션은 따르지 않고 1MB를 넘으면 받지 않습니다.
+- 정책 폴더의 `policy.json`과 서버 사본 중 **검사를 통과한 것 가운데 버전이 높은 쪽**을 씁니다. `doctor`·`policy show`·`/status`에 "정책 서버 사본"으로 표시됩니다.
+- 서버에 못 닿으면 마지막 사본을 만료 전까지 씁니다. 만료되면 정책 폴더의 파일로 돌아가지만, 그 파일이 이미 본 버전보다 낮으면 롤백으로 거부되어 기본 거부가 됩니다. **정책 폴더의 파일도 같은 버전으로 함께 갱신해 두면** 서버가 오래 멈춰도 그 파일로 이어 갑니다.
+- 서버가 뚫려도 개인 키 없이는 유효한 정책을 만들 수 없고, 사용자가 사본을 지우거나 바꿔도 정책이 넓어지지 않습니다.
+- 급히 권한을 회수해야 할 때를 대비해 만료 기간과 `refreshMinutes`를 짧게 두는 것이 좋습니다. 서버가 응답을 숨기면 마지막 사본이 만료될 때까지 그 정책이 유지되기 때문입니다.
+- 감사 로그: `security.policy.remote_fetched`(성공 여부, 버전, 실패 사유). 주소는 남기지 않습니다.
 
 ---
 

@@ -32,6 +32,7 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
   blackbear policy check <파일>    관리자 정책 파일 검사(모드별 동작, 예전 형식은 새 형식으로)
   blackbear policy keygen <폴더> [키 ID]   정책 서명 키 만들기(개인 키, policy-signing.json)
   blackbear policy sign <정책> <개인키> <키 ID> <버전> <만료일>   정책 서명(<이름>.signed.json)
+  blackbear policy pull            정책 서버에서 지금 정책 받기(policy-signing.json의 remote)
   blackbear audit verify          감사 로그 해시 체인 검사(빠지거나 바뀐 기록 찾기)
   blackbear update [check]         새 버전 확인·설치(관리자 정책 updates가 켜져 있을 때)
   blackbear release sign <미러 폴더> <개인키> <키 ID> <만료일>   미러의 릴리스 목록 서명(release.json)

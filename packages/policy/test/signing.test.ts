@@ -81,6 +81,7 @@ describe('signed admin policy (ADR 0012)', () => {
       kid: 'corp-2026',
       policyVersion: 5,
       expiresAt: new Date(NOW.getTime() + 30 * DAY).toISOString(),
+      origin: 'file',
     });
     expect(endpoints(l)).toBe(1);
   });

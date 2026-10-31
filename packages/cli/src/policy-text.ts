@@ -23,7 +23,7 @@ export function signatureText(
   if (!signed) return { text: '서명 없음 (policy-signing.json 없음)', warn: false };
   const days = Math.floor((Date.parse(signed.expiresAt) - now.getTime()) / 86_400_000);
   return {
-    text: `서명 확인됨 · 키 ${signed.kid} · 정책 버전 ${signed.policyVersion} · ${signed.expiresAt.slice(0, 10)} 만료(${days}일 남음)`,
+    text: `서명 확인됨${signed.origin === 'remote' ? ' · 정책 서버 사본' : ''} · 키 ${signed.kid} · 정책 버전 ${signed.policyVersion} · ${signed.expiresAt.slice(0, 10)} 만료(${days}일 남음)`,
     warn: days < EXPIRY_WARN_DAYS,
   };
 }

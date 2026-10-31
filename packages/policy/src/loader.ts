@@ -93,11 +93,58 @@ export interface AdminPolicyLoadOptions {
   trust?: TrustCheck;
   /** Highest signed policy version seen per key (rollback protection); omitted = not kept. */
   statePath?: string;
+  /** Copy fetched from the policy server (ADR 0016); used when it is valid and newer. */
+  remoteCachePath?: string;
   now?: Date;
 }
 
+/** Where the admin policy is read from: the system location, or the developer override. */
+export function adminPolicyLocation(
+  options: Pick<AdminPolicyLoadOptions, 'env' | 'systemPath'> = {},
+): {
+  path: string;
+  override: boolean;
+  overrideIgnored: boolean;
+} {
+  const env = options.env ?? process.env;
+  const systemPath = options.systemPath ?? systemPolicyPath(process.platform, env);
+  const overridePath = env[ADMIN_POLICY_OVERRIDE_ENV];
+  if (existsSync(systemPath)) {
+    return {
+      path: systemPath,
+      override: false,
+      overrideIgnored: overridePath !== undefined && overridePath !== '',
+    };
+  }
+  if (overridePath) return { path: resolve(overridePath), override: true, overrideIgnored: false };
+  return { path: systemPath, override: false, overrideIgnored: false };
+}
+
+/** The signed policy kept from the policy server, or undefined. */
+export function readRemoteCache(path: string | undefined): unknown {
+  if (!path || !existsSync(path)) return undefined;
+  try {
+    return (JSON.parse(readFileSync(path, 'utf8')) as { signed?: unknown }).signed;
+  } catch {
+    return undefined;
+  }
+}
+
+function keyIdOf(raw: unknown): string {
+  try {
+    const header = JSON.parse(
+      Buffer.from(String((raw as { protected?: unknown }).protected ?? ''), 'base64url').toString(
+        'utf8',
+      ),
+    ) as { kid?: unknown };
+    return typeof header.kid === 'string' ? header.kid : '';
+  } catch {
+    return '';
+  }
+}
+
 /** Highest policy version seen per signing key, kept between runs. */
-function readSeen(path: string | undefined): Record<string, number> {
+export function readSeen(path: string | undefined): Record<string, number> {
   if (!path || !existsSync(path)) return {};
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8')) as { versions?: Record<string, unknown> };
@@ -127,19 +174,7 @@ function writeSeen(path: string | undefined, seen: Record<string, number>): void
  * Invalid policies are reported, never thrown, so the caller can fail closed.
  */
 export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPolicyLoad {
-  const env = options.env ?? process.env;
-  const systemPath = options.systemPath ?? systemPolicyPath(process.platform, env);
-  const overridePath = env[ADMIN_POLICY_OVERRIDE_ENV];
-
-  let path = systemPath;
-  let override = false;
-  let overrideIgnored = false;
-  if (existsSync(systemPath)) {
-    overrideIgnored = overridePath !== undefined && overridePath !== '';
-  } else if (overridePath) {
-    path = resolve(overridePath);
-    override = true;
-  }
+  const { path, override, overrideIgnored } = adminPolicyLocation(options);
 
   if (!existsSync(path)) {
     return {
@@ -193,23 +228,21 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
       return invalid(`${SIGNING_FILE}를 읽을 수 없습니다`, '(signing)');
     }
     const seen = readSeen(options.statePath);
-    const kid = (() => {
-      try {
-        const header = JSON.parse(
-          Buffer.from(
-            String((raw as { protected?: unknown }).protected ?? ''),
-            'base64url',
-          ).toString('utf8'),
-        ) as { kid?: unknown };
-        return typeof header.kid === 'string' ? header.kid : '';
-      } catch {
-        return '';
-      }
-    })();
-    const verified = verifySignedPolicy(raw, config, {
-      ...(options.now ? { now: options.now } : {}),
-      ...(seen[kid] !== undefined ? { seenVersion: seen[kid] } : {}),
-    });
+    const check = (candidate: unknown) => {
+      const kid = keyIdOf(candidate);
+      return verifySignedPolicy(candidate, config, {
+        ...(options.now ? { now: options.now } : {}),
+        ...(seen[kid] !== undefined ? { seenVersion: seen[kid] } : {}),
+      });
+    };
+    const fromFile = check(raw);
+    // The policy server's copy (ADR 0016) wins when it is valid and newer than the file.
+    const cached = config.remote ? readRemoteCache(options.remoteCachePath) : undefined;
+    const fromServer = cached === undefined ? undefined : check(cached);
+    const useServer =
+      fromServer?.ok === true &&
+      (!fromFile.ok || fromServer.value.policyVersion > fromFile.value.policyVersion);
+    const verified = useServer && fromServer ? fromServer : fromFile;
     if (!verified.ok) {
       return invalid(SIGNATURE_FAILURE_TEXT[verified.reason], '(signature)', verified.reason);
     }
@@ -217,7 +250,12 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
     if ((seen[v.kid] ?? 0) < v.policyVersion)
       writeSeen(options.statePath, { ...seen, [v.kid]: v.policyVersion });
     raw = v.policy;
-    signed = { kid: v.kid, policyVersion: v.policyVersion, expiresAt: v.expiresAt.toISOString() };
+    signed = {
+      kid: v.kid,
+      policyVersion: v.policyVersion,
+      expiresAt: v.expiresAt.toISOString(),
+      origin: useServer ? 'remote' : 'file',
+    };
   } else if (isSignedPolicy(raw)) {
     return invalid(`서명된 정책이지만 공개 키 파일(${SIGNING_FILE})이 없습니다`, '(signing)');
   }

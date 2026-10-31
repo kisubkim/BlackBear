@@ -6,6 +6,15 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-10-31 · 정책 서버에서 정책 받기 (ADR 0016), PowerShell 7 확인
+
+- 사람의 결정: 남은 작업 진행. pwsh를 이 PC에 설치해 시험, 정책 서버는 시작 시 짧게 기다리는 방식.
+- 정책 서버: `policy-signing.json`의 `remote`(주소, refreshMinutes). 시작 시 간격이 지났으면 최대 3초 받아 서명·만료·롤백 검사를 통과한 것만 `~/.blackbear/policy-remote.json`에 저장, 정책 폴더 파일과 비교해 높은 버전 사용. `blackbear policy pull`, doctor는 항상 받아 봄, 표시 "정책 서버 사본", 감사 `policy.remote_fetched`.
+- PowerShell 7: winget 기본 설치(MSIX)판은 AppContainer에서 사용 불가(WindowsApps 접근 거부, 별칭 안 보임). 공식 zip판 7.6.9는 `sandbox.readable`에 넣으면 동작(위치·쓰기·목록, .env·네트워크 차단 유지). 시험용 zip은 지웠고 winget으로 설치한 pwsh는 그대로 둠.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-10-31 · 0.4.0 릴리스
 
 - 사람의 결정: update-feature 브랜치를 main에 병합하고 push, 0.4.0 릴리스(MSI, zip, tar.gz, SHA256SUMS).

@@ -93,6 +93,7 @@ export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = 
         ? { trust: windowsPolicyTrust }
         : {}),
     statePath: join(userHomeDir(io.env), 'policy-state.json'),
+    remoteCachePath: join(userHomeDir(io.env), 'policy-remote.json'),
     env: io.env,
     ...(deps.systemPolicyPath === undefined ? {} : { systemPath: deps.systemPolicyPath }),
   });
