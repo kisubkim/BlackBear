@@ -6,7 +6,7 @@ import { cursorPosition, lines } from './editor.js';
 import type { EditorState } from './editor.js';
 import { charWidth } from './width.js';
 
-/** Width of the editor's line prefix ("› " or two spaces). */
+/** Width of the editor's line prefix ("❯ " or two spaces). */
 export const EDITOR_PREFIX_WIDTH = 2;
 
 /**
@@ -29,7 +29,7 @@ export function textRows(text: string, columns: number): number {
 
 /** The editor line as EditorView renders it: prefix, text, and the cursor block at the end. */
 function renderedLine(text: string, index: number, cursorAtEnd: boolean): string {
-  return `${index === 0 ? '› ' : '  '}${text}${cursorAtEnd ? ' ' : ''}`;
+  return `${index === 0 ? '❯ ' : '  '}${text}${cursorAtEnd ? ' ' : ''}`;
 }
 
 /**

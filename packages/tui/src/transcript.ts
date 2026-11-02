@@ -55,7 +55,7 @@ export type RowTone =
 
 export interface DisplayRow {
   key: string;
-  /** Prefix column (e.g. "› ", "✦ " or indentation). */
+  /** Prefix column (e.g. "❯ ", "✦ " or indentation). */
   gutter: string;
   text: string;
   tone: RowTone;
@@ -72,7 +72,8 @@ export interface DisplayRow {
 
 /** Width of the gutter that holds a message's prefix symbol; text hangs after it. */
 export const GUTTER = 2;
-export const USER_PREFIX = '› ';
+// U+276F is a heavy, neutral-width angle that stays visible on the gray input band.
+export const USER_PREFIX = '❯ ';
 // U+2726 is a neutral-width symbol, unlike bullets such as U+25CF that render 2 columns wide in CJK locales.
 export const ASSISTANT_PREFIX = '✦ ';
 

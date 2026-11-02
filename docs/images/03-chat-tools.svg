@@ -208,28 +208,38 @@
 <text x="153.5" y="153" text-anchor="middle">-</text>
 <text x="162.5" y="153" text-anchor="middle">'</text>
 </g>
+<rect x="14" y="177" width="18" height="19" fill="#3a3a3a"/>
 <g fill="#23d18b" font-weight="bold">
-<text x="18.5" y="191" text-anchor="middle">›</text>
+<text x="18.5" y="191" text-anchor="middle">❯</text>
 </g>
+<rect x="32" y="177" width="36" height="19" fill="#3a3a3a"/>
 <g fill="#cccccc">
 <text x="41" y="191" text-anchor="middle">주</text>
 <text x="59" y="191" text-anchor="middle">문</text>
 </g>
+<rect x="68" y="177" width="9" height="19" fill="#3a3a3a"/>
+<rect x="77" y="177" width="54" height="19" fill="#3a3a3a"/>
 <g fill="#cccccc">
 <text x="86" y="191" text-anchor="middle">목</text>
 <text x="104" y="191" text-anchor="middle">록</text>
 <text x="122" y="191" text-anchor="middle">이</text>
 </g>
+<rect x="131" y="177" width="9" height="19" fill="#3a3a3a"/>
+<rect x="140" y="177" width="54" height="19" fill="#3a3a3a"/>
 <g fill="#cccccc">
 <text x="149" y="191" text-anchor="middle">어</text>
 <text x="167" y="191" text-anchor="middle">떻</text>
 <text x="185" y="191" text-anchor="middle">게</text>
 </g>
+<rect x="194" y="177" width="9" height="19" fill="#3a3a3a"/>
+<rect x="203" y="177" width="54" height="19" fill="#3a3a3a"/>
 <g fill="#cccccc">
 <text x="212" y="191" text-anchor="middle">페</text>
 <text x="230" y="191" text-anchor="middle">이</text>
 <text x="248" y="191" text-anchor="middle">지</text>
 </g>
+<rect x="257" y="177" width="9" height="19" fill="#3a3a3a"/>
+<rect x="266" y="177" width="90" height="19" fill="#3a3a3a"/>
 <g fill="#cccccc">
 <text x="275" y="191" text-anchor="middle">처</text>
 <text x="293" y="191" text-anchor="middle">리</text>
@@ -237,12 +247,15 @@
 <text x="329" y="191" text-anchor="middle">는</text>
 <text x="347" y="191" text-anchor="middle">지</text>
 </g>
+<rect x="356" y="177" width="9" height="19" fill="#3a3a3a"/>
+<rect x="365" y="177" width="72" height="19" fill="#3a3a3a"/>
 <g fill="#cccccc">
 <text x="374" y="191" text-anchor="middle">설</text>
 <text x="392" y="191" text-anchor="middle">명</text>
 <text x="410" y="191" text-anchor="middle">해</text>
 <text x="428" y="191" text-anchor="middle">줘</text>
 </g>
+<rect x="437" y="177" width="477" height="19" fill="#3a3a3a"/>
 <g fill="#29b8db" font-weight="bold">
 <text x="18.5" y="229" text-anchor="middle">✦</text>
 </g>
@@ -634,13 +647,13 @@
 <text x="401" y="495" text-anchor="middle">료</text>
 </g>
 <g fill="#cccccc" opacity="0.55">
-<text x="423.5" y="495" text-anchor="middle">0</text>
-<text x="432.5" y="495" text-anchor="middle">2</text>
+<text x="423.5" y="495" text-anchor="middle">2</text>
+<text x="432.5" y="495" text-anchor="middle">1</text>
 <text x="441.5" y="495" text-anchor="middle">:</text>
-<text x="450.5" y="495" text-anchor="middle">3</text>
-<text x="459.5" y="495" text-anchor="middle">1</text>
+<text x="450.5" y="495" text-anchor="middle">5</text>
+<text x="459.5" y="495" text-anchor="middle">8</text>
 <text x="468.5" y="495" text-anchor="middle">:</text>
-<text x="477.5" y="495" text-anchor="middle">1</text>
+<text x="477.5" y="495" text-anchor="middle">3</text>
 <text x="486.5" y="495" text-anchor="middle">8</text>
 </g>
 <g fill="#cccccc" opacity="0.55">
@@ -746,7 +759,7 @@
 <text x="909.5" y="514" text-anchor="middle">─</text>
 </g>
 <g fill="#23d18b" font-weight="bold">
-<text x="18.5" y="533" text-anchor="middle">›</text>
+<text x="18.5" y="533" text-anchor="middle">❯</text>
 </g>
 <rect x="32" y="519" width="9" height="19" fill="#cccccc"/>
 <g fill="#cccccc" opacity="0.55">

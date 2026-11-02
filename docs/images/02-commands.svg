@@ -566,7 +566,7 @@
 <text x="909.5" y="514" text-anchor="middle">─</text>
 </g>
 <g fill="#23d18b" font-weight="bold">
-<text x="18.5" y="533" text-anchor="middle">›</text>
+<text x="18.5" y="533" text-anchor="middle">❯</text>
 </g>
 <g fill="#cccccc">
 <text x="36.5" y="533" text-anchor="middle">/</text>
@@ -802,8 +802,8 @@
 <text x="486.5" y="590" text-anchor="middle">(</text>
 <text x="495.5" y="590" text-anchor="middle">1</text>
 <text x="504.5" y="590" text-anchor="middle">/</text>
-<text x="513.5" y="590" text-anchor="middle">1</text>
-<text x="522.5" y="590" text-anchor="middle">9</text>
+<text x="513.5" y="590" text-anchor="middle">2</text>
+<text x="522.5" y="590" text-anchor="middle">1</text>
 <text x="531.5" y="590" text-anchor="middle">)</text>
 </g>
 </g>

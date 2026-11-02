@@ -41,7 +41,7 @@ export function EditorView({ state, placeholder, dimmed }: EditorViewProps) {
   return (
     <Box flexDirection="column">
       {all.map((text, i) => {
-        const prefix = i === 0 ? '› ' : '  ';
+        const prefix = i === 0 ? '❯ ' : '  ';
         const isCursorLine = i === cursorLine;
         const cs = Array.from(text);
         const before = isCursorLine ? cs.slice(0, column).join('') : text;

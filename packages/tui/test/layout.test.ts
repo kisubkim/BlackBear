@@ -25,7 +25,7 @@ describe('transcript rows', () => {
     const code = lineRows({ id: 3, kind: 'assistant', text: 'x\n    indented' }, 0, 40, []);
     expect(code[2]?.text).toBe('    indented');
     const user = lineRows({ id: 2, kind: 'user', text: '질문' }, 3, 40, []);
-    expect(user[1]).toMatchObject({ gutter: '› ', text: '질문', userStart: true, line: 3 });
+    expect(user[1]).toMatchObject({ gutter: '❯ ', text: '질문', userStart: true, line: 3 });
   });
 
   it('indents notices like message text, keeping their own indentation', () => {

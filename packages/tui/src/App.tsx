@@ -83,7 +83,14 @@ import {
 } from './selection.js';
 import type { Selection } from './selection.js';
 import { effortSummary } from './builtin-commands.js';
-import { GUTTER, TranscriptRows, lineRows, stickyPrompt, viewport } from './transcript.js';
+import {
+  GUTTER,
+  TranscriptRows,
+  USER_PREFIX,
+  lineRows,
+  stickyPrompt,
+  viewport,
+} from './transcript.js';
 import type { DisplayRow, Line, LineKind, TableRow } from './transcript.js';
 import { compactCount, padToWidth, textWidth, truncateToWidth } from './width.js';
 import type { Key } from './keys.js';
@@ -172,6 +179,8 @@ export interface AppProps {
 const APP_NAME = 'Blackbear';
 
 const ESC_CHAR = String.fromCharCode(27);
+/** Background of the user's own input rows (dark gray, readable with white text). */
+const USER_BACKGROUND = '#3a3a3a';
 const dimText = (text: string): string => `${ESC_CHAR}[2m${text}${ESC_CHAR}[22m`;
 const yellowText = (text: string): string => `${ESC_CHAR}[33m${text}${ESC_CHAR}[39m`;
 
@@ -341,10 +350,19 @@ function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
         </Text>
       );
     case 'user':
+      // A full-width dark gray band sets the user's input apart from replies.
+      return (
+        <Text wrap="truncate" backgroundColor={USER_BACKGROUND}>
+          <Text color="green" bold>
+            {row.gutter}
+          </Text>
+          {padToWidth(row.text, Math.max(0, max - textWidth(row.gutter)))}
+        </Text>
+      );
     case 'assistant':
       return (
         <Text wrap="truncate">
-          <Text color={row.tone === 'user' ? 'green' : 'cyan'} bold>
+          <Text color="cyan" bold>
             {row.gutter}
           </Text>
           {row.text}
@@ -605,7 +623,7 @@ function stickyRows(prompt: Line, columns: number): string[] {
     const last = shown.length - 1;
     shown[last] = truncateToWidth(`${shown[last] ?? ''}…`, width);
   }
-  return shown.map((text, i) => padToWidth(` ${i === 0 ? '› ' : '  '}${text}`, columns));
+  return shown.map((text, i) => padToWidth(` ${i === 0 ? USER_PREFIX : '  '}${text}`, columns));
 }
 
 /** Scrollback lines for a restored conversation (tool output is summarized, not reprinted). */

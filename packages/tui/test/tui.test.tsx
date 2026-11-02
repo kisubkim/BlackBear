@@ -273,6 +273,22 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('draws the user input on a dark gray background and replies without one', async () => {
+    const { app, keys, screen } = setup();
+    keys.send('안녕');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('(mock) 입력하신 내용: 안녕'));
+    const lines = (app.lastFrame() ?? '').split('\n');
+    const background = `${ESC}[48;`;
+    const input = lines.find(
+      (l) => plain(l).trimEnd().endsWith('안녕') && !plain(l).includes('mock'),
+    );
+    const reply = lines.find((l) => plain(l).includes('(mock) 입력하신 내용'));
+    expect(input).toContain(background);
+    expect(reply).not.toContain(background);
+    app.unmount();
+  });
+
   it('enters multi-line input with Alt+Enter and a trailing backslash', async () => {
     const { app, keys, agent, screen } = setup();
     keys.send('첫 줄');
@@ -381,7 +397,7 @@ describe('TUI', () => {
     keys.send(ENTER);
     // The popup closes (text now has a space) and the editor holds "/resume " awaiting the ID.
     await waitFor(() => !frame(app).includes('Enter 실행'));
-    expect(frame(app)).toContain('› /resume');
+    expect(frame(app)).toContain('❯ /resume');
     expect(frame(app)).not.toContain('저장된 세션 이어가기'); // popup description gone
     expect(plainFrames(app.frames).join('\n')).not.toContain('세션 ID가 필요합니다');
     app.unmount();
@@ -393,7 +409,7 @@ describe('TUI', () => {
     await waitFor(() => frame(app).includes('Enter 실행'));
     keys.send(ESC);
     await waitFor(() => !frame(app).includes('Enter 실행'));
-    expect(frame(app)).toContain('› /he');
+    expect(frame(app)).toContain('❯ /he');
     app.unmount();
   });
 
@@ -403,7 +419,7 @@ describe('TUI', () => {
     expect(rows.some((r) => /^─{20,}$/.test(r))).toBe(true);
     // Input, status line and guidance are the last three rows. The input line has no
     // placeholder: a Korean IME draws its composition over it (see EditorView).
-    expect(rows.at(-4)?.trim()).toBe('›');
+    expect(rows.at(-4)?.trim()).toBe('❯');
     expect(rows.at(-2)).toContain('mock-echo');
     expect(rows.at(-1)).toContain('Enter 전송');
     // The activity line is there even when idle.
@@ -496,7 +512,7 @@ describe('TUI', () => {
     await waitFor(() => screen().includes('지침을 썼습니다'));
     // The request is in the conversation; the screen shows only the command.
     expect(agent.conversation.messages[0]?.content).toContain('BLACKBEAR.md를 만들어 주세요');
-    expect(screen()).toContain('› /init');
+    expect(screen()).toContain('❯ /init');
     keys.send('/save 로그인은 보류');
     keys.send(ENTER);
     await waitFor(() => screen().includes('정리했습니다'));
@@ -505,7 +521,7 @@ describe('TUI', () => {
     );
     const request = agent.conversation.messages.at(-2)?.content ?? '';
     expect(request).toContain('사용자 메모(반영하세요): 로그인은 보류');
-    expect(screen()).toContain('› /save 로그인은 보류');
+    expect(screen()).toContain('❯ /save 로그인은 보류');
     app.unmount();
   });
 
@@ -636,7 +652,7 @@ describe('TUI', () => {
     keys.send(ESC);
     await waitFor(() => !frame(app).includes('Esc 취소'));
     expect(frame(app)).not.toContain('⏳ 대기');
-    expect(frame(app)).toContain('› 기다리던 질문');
+    expect(frame(app)).toContain('❯ 기다리던 질문');
     expect(agent.conversation.messages.filter((m) => m.role === 'user')).toHaveLength(1);
     app.unmount();
   });
@@ -838,7 +854,7 @@ describe('TUI', () => {
     keys.send(ENTER);
     await waitFor(() => screen().includes('입력하신 내용: 간격 확인'));
     const rows = frame(app).split('\n');
-    const q = rows.findIndex((r) => r.startsWith('› 간격 확인'));
+    const q = rows.findIndex((r) => r.startsWith('❯ 간격 확인'));
     const a = rows.findIndex((r) => r.startsWith('✦ (mock) 입력하신 내용'));
     expect(q).toBeGreaterThan(0);
     expect(rows[q - 1]?.trim()).toBe(''); // blank line before the question
@@ -865,7 +881,7 @@ describe('TUI', () => {
     // The list takes the place of the activity line, right above the separator and input.
     expect(frame(app)).not.toContain('대기 중');
     expect(rows[before - 1]).toMatch(/^\s+\/\w+/);
-    expect(rows[before + 1]).toContain('› /');
+    expect(rows[before + 1]).toContain('❯ /');
     // Once a command is chosen the activity line is back.
     keys.send(ESC);
     await waitFor(() => frame(app).includes('대기 중'));
@@ -909,7 +925,7 @@ describe('TUI', () => {
     await waitFor(() => screen().includes('답변 줄 39'));
     // Following the end: the prompt has scrolled off and is pinned at the top.
     let rows = frame(app).split('\n');
-    expect(rows[0]).toContain('› 긴 답변 요청');
+    expect(rows[0]).toContain('❯ 긴 답변 요청');
     expect(frame(app)).toContain('답변 줄 39');
     // Wheel up and PgUp scroll back; the input and status line stay at the bottom.
     keys.send(`${ESC}[<64;10;10M`);
@@ -917,7 +933,7 @@ describe('TUI', () => {
     await waitFor(() => !frame(app).includes('답변 줄 39'));
     rows = frame(app).split('\n');
     expect(rows.at(-1)).toContain('아래');
-    expect(rows.at(-4)?.trim()).toBe('›');
+    expect(rows.at(-4)?.trim()).toBe('❯');
     // PgDn back to the end.
     for (let i = 0; i < 5; i++) keys.send(`${ESC}[6~`);
     await waitFor(() => frame(app).includes('답변 줄 39'));
@@ -925,7 +941,7 @@ describe('TUI', () => {
     keys.send(`${ESC}[<0;5;1M`);
     await waitFor(() => !frame(app).includes('답변 줄 39'));
     rows = frame(app).split('\n');
-    const asked = rows.findIndex((r) => r.startsWith('› 긴 답변 요청'));
+    const asked = rows.findIndex((r) => r.startsWith('❯ 긴 답변 요청'));
     expect(asked).toBeGreaterThan(0);
     expect(rows[asked + 2]).toContain('답변 줄 0'); // the answer follows its blank row
     app.unmount();
@@ -1154,7 +1170,7 @@ describe('TUI', () => {
     const { app } = setup();
     const rows = frame(app).split('\n');
     expect(rows.at(-5)).toMatch(/^─{20,}$/);
-    expect(rows.at(-4)?.trim()).toBe('›');
+    expect(rows.at(-4)?.trim()).toBe('❯');
     expect(rows.at(-3)).toMatch(/^─{20,}$/);
     app.unmount();
   });
@@ -1228,10 +1244,10 @@ describe('TUI', () => {
     keys.send('?');
     await waitFor(() => screen().includes('/exit'));
     keys.send('가');
-    await waitFor(() => frame(app).includes('› 가'));
+    await waitFor(() => frame(app).includes('❯ 가'));
     const rows = frame(app).split('\n');
     expect(rows).toHaveLength(height);
-    expect(rows.at(-4)).toContain('› 가');
+    expect(rows.at(-4)).toContain('❯ 가');
     app.unmount();
   });
 
@@ -1239,9 +1255,9 @@ describe('TUI', () => {
     const { app, keys, screen } = setup();
     keys.send('?');
     await waitFor(() => screen().includes('단축키'));
-    expect(frame(app).split('\n').at(-4)?.trim()).toBe('›');
+    expect(frame(app).split('\n').at(-4)?.trim()).toBe('❯');
     keys.send('왜?');
-    await waitFor(() => frame(app).includes('› 왜?'));
+    await waitFor(() => frame(app).includes('❯ 왜?'));
     app.unmount();
   });
 
@@ -1538,7 +1554,7 @@ describe('TUI: /server', () => {
     await waitFor(() => frame(app).includes('(1/1)'));
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('삭제 ·'));
-    expect(frame(app)).toContain('› /server remove');
+    expect(frame(app)).toContain('❯ /server remove');
     expect(frame(app)).toContain('gpu (현재)');
     keys.send(ENTER);
     await waitFor(() => calls.includes('remove gpu'));
