@@ -1,0 +1,107 @@
+{
+  "name": "blackbear",
+  "displayName": "Blackbear (흑곰)",
+  "description": "사내 로컬 LLM 코딩 에이전트 흑곰을 VS Code에서 씁니다. PC에 설치된 흑곰과 관리자 정책을 그대로 사용합니다.",
+  "version": "0.5.1",
+  "publisher": "blackbear",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "흑곰은 작업 폴더의 파일을 읽고 고치므로 신뢰한 폴더에서만 동작합니다."
+    },
+    "virtualWorkspaces": false
+  },
+  "activationEvents": [],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "blackbear",
+          "title": "흑곰",
+          "icon": "media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "blackbear": [
+        {
+          "type": "webview",
+          "id": "blackbear.chat",
+          "name": "대화"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "blackbear.newSession",
+        "title": "새 대화",
+        "category": "흑곰",
+        "icon": "$(add)"
+      },
+      {
+        "command": "blackbear.cancel",
+        "title": "응답 취소",
+        "category": "흑곰",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "blackbear.setMode",
+        "title": "모드 바꾸기",
+        "category": "흑곰"
+      },
+      {
+        "command": "blackbear.restart",
+        "title": "다시 시작",
+        "category": "흑곰"
+      },
+      {
+        "command": "blackbear.showLog",
+        "title": "진단 출력 보기",
+        "category": "흑곰"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "blackbear.newSession",
+          "when": "view == blackbear.chat",
+          "group": "navigation"
+        },
+        {
+          "command": "blackbear.cancel",
+          "when": "view == blackbear.chat && blackbear.busy",
+          "group": "navigation"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "흑곰",
+      "properties": {
+        "blackbear.path": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "흑곰 실행 파일 경로(Windows는 `blackbear.cmd`). 비워 두면 PATH에서 찾습니다. 작업 폴더 설정(.vscode/settings.json)으로는 바꿀 수 없습니다."
+        },
+        "blackbear.configFile": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "흑곰 사용자 설정 파일 경로(`-c`). 비워 두면 기본 위치(`~/.blackbear/config.json`)를 씁니다. 작업 폴더 설정으로는 바꿀 수 없습니다."
+        }
+      }
+    }
+  }
+}

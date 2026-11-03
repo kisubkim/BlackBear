@@ -1,0 +1,97 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+/**
+ * Message shapes of the editor protocol (docs/EDITOR_PROTOCOL.md), written
+ * out here because the extension talks to the installed Blackbear only over
+ * the protocol and never imports its packages. The compatibility test runs
+ * this client against the real engine server.
+ */
+
+/** Protocol versions this extension understands. */
+export const SUPPORTED_PROTOCOL_VERSIONS: readonly number[] = [1];
+
+export interface ExecInfo {
+  label: string;
+  /** "L0" means no isolation: always shown as "격리 없음". */
+  level: string;
+}
+
+export interface ServerState {
+  model: string;
+  mode: string;
+  modes: string[];
+  exec: ExecInfo | null;
+  sessionId: string | null;
+}
+
+export interface InitializeResult extends ServerState {
+  protocolVersion: number;
+  version: string;
+  workspace: string;
+  resumedMessages: number;
+}
+
+export interface PromptResult {
+  status: string;
+  text: string;
+  iterations: number;
+  sessionId: string | null;
+  error?: { code: string; message: string };
+}
+
+export interface ChangePreview {
+  path: string;
+  created: boolean;
+  added: number;
+  removed: number;
+  lines: string[];
+}
+
+export interface ApprovalRequest {
+  tool: string;
+  category: string;
+  summary: string;
+  grantLabel?: string;
+  preview?: ChangePreview;
+  details?: { title: string; lines: string[] };
+}
+
+export type ApprovalAnswer = { approved: true; scope: 'once' | 'session' } | { approved: false };
+
+/** The agent events the extension shows; other types are ignored. */
+export type AgentEvent =
+  | { type: 'turn_start' }
+  | { type: 'assistant_delta'; delta: string }
+  | { type: 'assistant_message'; text: string; toolCallCount: number }
+  | { type: 'tool_call'; callId: string; toolName: string; summary: string }
+  | {
+      type: 'tool_result';
+      callId: string;
+      toolName: string;
+      ok: boolean;
+      summary: string;
+      detail: string;
+    }
+  | { type: 'tool_denied'; callId: string; toolName: string; reason: string }
+  | { type: 'file_changed'; callId: string; toolName: string; preview: ChangePreview }
+  | { type: 'context_trimmed'; droppedMessages: number }
+  | { type: 'error'; code: string; message: string }
+  | { type: 'turn_end'; status: string; iterations: number };
+
+/** Same names and descriptions as the terminal (policy MODE_LABEL / MODE_DESCRIPTION). */
+export const MODE_LABELS: Readonly<Record<string, string>> = {
+  plan: 'Plan',
+  manual: '수동',
+  'auto-edit': '편집 자동',
+  auto: '자동',
+};
+export const MODE_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  plan: '계획 수립 - 읽기와 문서 작성만(코드 수정·커밋·명령 실행 없음)',
+  manual: '파일 변경·커밋·명령 실행마다 승인',
+  'auto-edit': '파일 변경은 자동 적용, 커밋·명령 실행은 승인',
+  auto: '파일 변경·커밋·명령 실행 모두 자동(관리자가 허용한 범위)',
+};
+
+/** Whether commands run without isolation (ADR 0006: always shown). */
+export const isUnisolated = (exec: ExecInfo | null): boolean => exec?.level === 'L0';

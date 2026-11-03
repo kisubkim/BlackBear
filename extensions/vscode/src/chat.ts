@@ -1,0 +1,192 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+import type { AgentEvent, ApprovalRequest, ChangePreview, ServerState } from './protocol.js';
+
+/**
+ * What the chat view shows, built from protocol events in the extension host.
+ * The webview only renders snapshots of it, so closing and reopening the view
+ * loses nothing.
+ */
+export type Row =
+  | { kind: 'user'; text: string }
+  | { kind: 'assistant'; text: string; streaming: boolean }
+  | {
+      kind: 'tool';
+      callId: string;
+      name: string;
+      summary: string;
+      /** The tool's own one-line result (e.g. "29자"), empty while it runs. */
+      result: string;
+      status: 'running' | 'ok' | 'failed' | 'denied';
+      detail: string;
+    }
+  | { kind: 'file'; preview: ChangePreview }
+  | { kind: 'error'; text: string }
+  | { kind: 'notice'; text: string };
+
+export interface PendingApproval {
+  id: string;
+  request: ApprovalRequest;
+}
+
+export type Connection = 'stopped' | 'starting' | 'ready' | 'failed';
+
+export interface Snapshot {
+  connection: Connection;
+  /** Why the connection failed or stopped (shown in the view). */
+  problem: string | null;
+  state: ServerState | null;
+  busy: boolean;
+  rows: Row[];
+  approvals: PendingApproval[];
+}
+
+/** Same wording as the terminal (policy APPROVAL_DENY_TEXT / TOOL_REASON_TEXT). */
+const DENIED_TEXT: Readonly<Record<string, string>> = {
+  unknown_tool: '알 수 없는 도구',
+  approval_policy: '정책이 이 종류의 도구 실행을 금지합니다',
+  approval_user: '사용자가 승인하지 않았습니다',
+  approval_non_interactive: '승인이 필요하지만 비대화형 실행이라 거부했습니다',
+  web_off: '웹 검색이 꺼져 있습니다',
+  shell_disabled: '관리자 정책이 명령 실행을 허용하지 않습니다(execution.shell)',
+  isolation_unavailable: '이 PC에서 쓸 수 있는 실행 위치(격리)가 없습니다',
+  web_disabled: '관리자 정책에 웹 검색 서버가 없습니다(web.search)',
+  untrusted_disabled: '신뢰되지 않은 도구 실행은 비활성화되어 있습니다',
+  not_allowlisted: '관리자 정책이 허용하지 않은 도구입니다',
+  model_not_permitted: '이 모델의 보안 프로필이 허용하지 않은 도구입니다',
+  mode_not_permitted: '현재 모드에서 허용되지 않는 도구입니다',
+};
+
+const TURN_END_TEXT: Readonly<Record<string, string>> = {
+  cancelled: '응답을 취소했습니다.',
+  timeout: '시간이 초과되어 응답을 멈췄습니다.',
+  max_iterations: '반복 한도에 도달해 응답을 멈췄습니다.',
+};
+
+/** Longest tool result preview kept for the view. */
+const DETAIL_LIMIT = 4000;
+
+export class ChatModel {
+  connection: Connection = 'stopped';
+  problem: string | null = null;
+  state: ServerState | null = null;
+  busy = false;
+  private rows: Row[] = [];
+  private readonly approvals = new Map<string, ApprovalRequest>();
+
+  addUser(text: string): void {
+    this.rows.push({ kind: 'user', text });
+  }
+
+  addError(text: string): void {
+    this.rows.push({ kind: 'error', text });
+  }
+
+  addNotice(text: string): void {
+    this.rows.push({ kind: 'notice', text });
+  }
+
+  clear(): void {
+    this.rows = [];
+    this.approvals.clear();
+  }
+
+  openApproval(id: string, request: ApprovalRequest): void {
+    this.approvals.set(id, request);
+  }
+
+  closeApproval(id: string): void {
+    this.approvals.delete(id);
+  }
+
+  hasApproval(id: string): boolean {
+    return this.approvals.has(id);
+  }
+
+  /** Applies one `event` notification. */
+  apply(event: AgentEvent): void {
+    switch (event.type) {
+      case 'turn_start':
+        this.busy = true;
+        return;
+      case 'assistant_delta': {
+        const last = this.rows.at(-1);
+        if (last?.kind === 'assistant' && last.streaming) last.text += event.delta;
+        else this.rows.push({ kind: 'assistant', text: event.delta, streaming: true });
+        return;
+      }
+      case 'assistant_message': {
+        const last = this.rows.at(-1);
+        if (last?.kind === 'assistant' && last.streaming) {
+          last.text = event.text;
+          last.streaming = false;
+        } else if (event.text.trim() !== '') {
+          this.rows.push({ kind: 'assistant', text: event.text, streaming: false });
+        }
+        return;
+      }
+      case 'tool_call':
+        this.rows.push({
+          kind: 'tool',
+          callId: event.callId,
+          name: event.toolName,
+          summary: event.summary,
+          result: '',
+          status: 'running',
+          detail: '',
+        });
+        return;
+      case 'tool_result': {
+        const row = this.tool(event.callId);
+        if (!row) return;
+        row.status = event.ok ? 'ok' : 'failed';
+        row.result = event.summary;
+        row.detail = event.detail.slice(0, DETAIL_LIMIT);
+        return;
+      }
+      case 'tool_denied': {
+        const row = this.tool(event.callId);
+        if (!row) return;
+        row.status = 'denied';
+        row.detail = DENIED_TEXT[event.reason] ?? `거부됨 (${event.reason})`;
+        return;
+      }
+      case 'file_changed':
+        this.rows.push({ kind: 'file', preview: event.preview });
+        return;
+      case 'context_trimmed':
+        this.addNotice(`오래된 메시지 ${event.droppedMessages}개를 이번 요청에서 뺐습니다.`);
+        return;
+      case 'error':
+        this.addError(`${event.message} (${event.code})`);
+        return;
+      case 'turn_end': {
+        this.busy = false;
+        for (const row of this.rows) if (row.kind === 'assistant') row.streaming = false;
+        const text = TURN_END_TEXT[event.status];
+        if (text) this.addNotice(text);
+        return;
+      }
+    }
+  }
+
+  snapshot(): Snapshot {
+    return {
+      connection: this.connection,
+      problem: this.problem,
+      state: this.state,
+      busy: this.busy,
+      rows: this.rows.map((r) => ({ ...r })),
+      approvals: [...this.approvals].map(([id, request]) => ({ id, request })),
+    };
+  }
+
+  private tool(callId: string): Extract<Row, { kind: 'tool' }> | undefined {
+    for (let i = this.rows.length - 1; i >= 0; i--) {
+      const row = this.rows[i];
+      if (row?.kind === 'tool' && row.callId === callId) return row;
+    }
+    return undefined;
+  }
+}

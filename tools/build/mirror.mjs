@@ -69,6 +69,8 @@ export function buildMirror(urlArg, folderArg) {
     `Blackbear-${version}-win-x64.zip`,
     `Blackbear-${version}-linux-x64.tar.gz`,
     `Blackbear-${version}-x64.msi`,
+    // VS Code extension (ADR 0018): copied when built, installed separately.
+    `Blackbear-vscode-${version}.vsix`,
   ].filter((f, i) => i < 2 || existsSync(join(release, f)));
   for (const f of files) {
     if (!existsSync(join(release, f))) throw new Error(`${f} 이 없습니다. 먼저 npm run package`);

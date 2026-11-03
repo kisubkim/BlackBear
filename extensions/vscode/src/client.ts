@@ -1,0 +1,204 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import type {
+  AgentEvent,
+  ApprovalAnswer,
+  ApprovalRequest,
+  InitializeResult,
+  PromptResult,
+  ServerState,
+} from './protocol.js';
+import { SUPPORTED_PROTOCOL_VERSIONS } from './protocol.js';
+import { RpcConnection, RpcRequestError } from './rpc.js';
+
+export type Spawn = (command: string, args: string[], options: SpawnOptions) => ChildProcess;
+
+export interface ClientHandlers {
+  onEvent: (event: AgentEvent) => void;
+  /** A question to show; answer it with `answerApproval`. */
+  onApproval: (id: string, request: ApprovalRequest) => void;
+  /** The question is no longer open (answered, or the turn was cancelled). */
+  onApprovalClosed: (id: string) => void;
+  /** Diagnostics from the process's stderr (never shown in the chat). */
+  onStderr: (text: string) => void;
+  /** The process ended; `expected` is false when it was not asked to stop. */
+  onExit: (code: number | null, expected: boolean) => void;
+}
+
+export interface ClientOptions {
+  command: string;
+  args: string[];
+  cwd: string;
+  env?: NodeJS.ProcessEnv;
+  spawn: Spawn;
+  handlers: ClientHandlers;
+  /** How long `stop` waits before killing the process. */
+  stopTimeoutMs?: number;
+}
+
+/** Shown when the installed Blackbear speaks another protocol version. */
+export const PROTOCOL_MISMATCH = (version: unknown): string =>
+  `설치된 흑곰의 연동 프로토콜(${String(version)})을 이 확장이 지원하지 않습니다. 흑곰과 확장을 같은 버전으로 맞추세요.`;
+
+/**
+ * One `blackbear serve --stdio` process. Approval questions stay open until
+ * the person answers; anything else (closing, stopping) answers "no".
+ */
+export class BlackbearClient {
+  private child: ChildProcess | undefined;
+  private rpc: RpcConnection | undefined;
+  private stopping = false;
+  private exited: Promise<void> | undefined;
+  private readonly approvals = new Map<string, (answer: ApprovalAnswer) => void>();
+
+  constructor(private readonly options: ClientOptions) {}
+
+  get running(): boolean {
+    return this.child !== undefined;
+  }
+
+  async start(): Promise<InitializeResult> {
+    if (this.child) throw new Error('이미 실행 중입니다.');
+    const { handlers } = this.options;
+    const child = this.options.spawn(this.options.command, this.options.args, {
+      cwd: this.options.cwd,
+      env: this.options.env ?? process.env,
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+      shell: false,
+    });
+    this.child = child;
+    this.stopping = false;
+    const rpc = new RpcConnection(
+      (line) => {
+        if (child.stdin && !child.stdin.writableEnded) child.stdin.write(line);
+      },
+      (method, params) => this.notification(method, params),
+      (method, params, id) => this.request(method, params, String(id)),
+    );
+    this.rpc = rpc;
+    if (child.stdout) createInterface({ input: child.stdout }).on('line', (l) => rpc.receive(l));
+    child.stderr?.setEncoding('utf8');
+    child.stderr?.on('data', (text: string) => handlers.onStderr(text));
+    child.stdin?.on('error', () => undefined); // reported through 'exit'
+    const exited = new Promise<void>((resolve) => {
+      let done = false;
+      const finish = (code: number | null): void => {
+        if (done) return;
+        done = true;
+        rpc.close();
+        this.refuseApprovals();
+        if (this.child === child) {
+          this.child = undefined;
+          this.rpc = undefined;
+        }
+        handlers.onExit(code, this.stopping);
+        resolve();
+      };
+      child.on('exit', (code) => finish(code));
+      child.on('error', (err) => {
+        handlers.onStderr(`${err.message}\n`);
+        finish(null);
+      });
+    });
+    this.exited = exited;
+    let result: InitializeResult;
+    try {
+      result = (await rpc.request('initialize')) as InitializeResult;
+    } catch (err) {
+      // Policy or configuration problem: nothing can run, so the process goes away.
+      await this.stop();
+      throw err;
+    }
+    if (!SUPPORTED_PROTOCOL_VERSIONS.includes(result.protocolVersion)) {
+      await this.stop();
+      throw new RpcRequestError(0, PROTOCOL_MISMATCH(result.protocolVersion));
+    }
+    return result;
+  }
+
+  prompt(text: string): Promise<PromptResult> {
+    return this.call('prompt', { text }) as Promise<PromptResult>;
+  }
+
+  cancel(): void {
+    this.rpc?.notify('cancel');
+  }
+
+  setMode(mode: string): Promise<ServerState> {
+    return this.call('setMode', { mode }) as Promise<ServerState>;
+  }
+
+  status(): Promise<ServerState> {
+    return this.call('status') as Promise<ServerState>;
+  }
+
+  newSession(): Promise<ServerState> {
+    return this.call('newSession') as Promise<ServerState>;
+  }
+
+  answerApproval(id: string, answer: ApprovalAnswer): void {
+    const resolve = this.approvals.get(id);
+    if (!resolve) return;
+    this.approvals.delete(id);
+    resolve(answer);
+    this.options.handlers.onApprovalClosed(id);
+  }
+
+  /** Asks the process to shut down, then kills it if it does not end in time. */
+  async stop(): Promise<void> {
+    const child = this.child;
+    if (!child) return;
+    this.stopping = true;
+    this.refuseApprovals();
+    // Let the refusals reach the process before its input closes.
+    await new Promise((resolve) => setImmediate(resolve));
+    const exited = this.exited ?? Promise.resolve();
+    this.rpc?.request('shutdown').catch(() => undefined);
+    child.stdin?.end();
+    const timeout = this.options.stopTimeoutMs ?? 3000;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      exited,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          child.kill();
+          resolve();
+        }, timeout);
+      }),
+    ]);
+    clearTimeout(timer);
+  }
+
+  private call(method: string, params?: object): Promise<unknown> {
+    if (!this.rpc) return Promise.reject(new RpcRequestError(-1, '흑곰이 실행 중이 아닙니다.'));
+    return this.rpc.request(method, params);
+  }
+
+  private notification(method: string, params: unknown): void {
+    if (method === 'event' && params && typeof params === 'object') {
+      this.options.handlers.onEvent(params as AgentEvent);
+    } else if (method === 'approvalCancelled') {
+      const id = (params as { id?: unknown } | undefined)?.id;
+      if (typeof id === 'string') this.answerApproval(id, { approved: false });
+    }
+  }
+
+  private request(method: string, params: unknown, id: string): Promise<unknown> {
+    if (method !== 'approval') return Promise.reject(new Error(`unknown method ${method}`));
+    const request = (params as { request?: ApprovalRequest } | undefined)?.request;
+    // A question without content cannot be shown, so it is refused.
+    if (!request || typeof request !== 'object') return Promise.resolve({ approved: false });
+    return new Promise((resolve) => {
+      this.approvals.set(id, resolve);
+      this.options.handlers.onApproval(id, request);
+    });
+  }
+
+  private refuseApprovals(): void {
+    for (const id of [...this.approvals.keys()]) this.answerApproval(id, { approved: false });
+  }
+}

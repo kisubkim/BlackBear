@@ -171,3 +171,9 @@
 - 확인: 개발 PC(Windows 11)에서 압축 풀기→설치→`doctor`→질문→제거(PATH 복원), WSL Ubuntu 24.04에서 같은 순서, 번들 TUI를 가상 터미널로 실행해 vLLM과 대화. 깨끗한 VM 검증과 `bb` 충돌 시나리오는 아직.
 - Node SEA 단일 exe는 보류: Node 24의 SEA는 CommonJS만 받는데 Ink·yoga-layout이 최상위 await을 써서 묶이지 않음.
 - 남은 것: 정책 폴더 ACL을 다루는 설치 프로그램(Phase 7과 함께), 코드 서명, macOS·ARM 패키지.
+
+## 편집기 연동 (2026-11-03~04, [ADR 0017](ADR/0017-engine-and-editor-protocol.md)·[ADR 0018](ADR/0018-vscode-extension.md))
+
+- 엔진 패키지 분리와 `blackbear serve --stdio`(JSON-RPC 프로토콜).
+- VS Code 확장 골격: 대화 창, 승인 카드, 모드 바꾸기, "격리 없음" 표시. CLI와 같은 버전으로 같은 릴리스에 `.vsix`를 따로 올림.
+- 남은 것: 응답 Markdown 렌더링, 바뀐 파일 diff를 편집기에서 열기, 이전 대화 목록, 원격(SSH·WSL) 환경 확인, 사람이 직접 하는 점검.

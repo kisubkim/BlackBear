@@ -1,0 +1,116 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+/**
+ * VS Code extension package (ADR 0018):
+ *
+ *   dist/release/Blackbear-vscode-<version>.vsix
+ *
+ * The extension is bundled into one CommonJS file with esbuild (`vscode` is
+ * provided by the editor) and written as a VSIX (an OPC zip) by this script,
+ * so no packaging tool or Marketplace access is needed. Install it with
+ * `code --install-extension Blackbear-vscode-<version>.vsix`.
+ * The version must match the CLI (released together).
+ */
+
+import { Buffer } from 'node:buffer';
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build } from 'esbuild';
+import { zip } from './zip.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ext = join(root, 'extensions', 'vscode');
+const release = join(root, 'dist', 'release');
+const manifest = JSON.parse(readFileSync(join(ext, 'package.json'), 'utf8'));
+const cliVersion = JSON.parse(
+  readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8'),
+).version;
+if (manifest.version !== cliVersion) {
+  process.stderr.write(
+    `확장 버전(${manifest.version})이 CLI 버전(${cliVersion})과 다릅니다. 둘을 같이 올리세요.\n`,
+  );
+  process.exit(1);
+}
+
+const result = await build({
+  entryPoints: [join(ext, 'src', 'extension.ts')],
+  bundle: true,
+  write: false,
+  outfile: 'extension.js',
+  platform: 'node',
+  format: 'cjs',
+  // The Node.js inside VS Code 1.90 (Electron 29).
+  target: 'node20',
+  external: ['vscode'],
+  minify: false,
+  legalComments: 'eof',
+});
+const bundle = result.outputFiles[0].contents;
+
+const xml = (s) =>
+  String(s)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+
+const vsixManifest = `<?xml version="1.0" encoding="utf-8"?>
+<PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
+  <Metadata>
+    <Identity Language="en-US" Id="${xml(manifest.name)}" Version="${xml(manifest.version)}" Publisher="${xml(manifest.publisher)}" />
+    <DisplayName>${xml(manifest.displayName)}</DisplayName>
+    <Description xml:space="preserve">${xml(manifest.description)}</Description>
+    <Tags></Tags>
+    <Categories>${xml(manifest.categories.join(','))}</Categories>
+    <GalleryFlags>Public</GalleryFlags>
+    <Properties>
+      <Property Id="Microsoft.VisualStudio.Code.Engine" Value="${xml(manifest.engines.vscode)}" />
+      <Property Id="Microsoft.VisualStudio.Code.ExtensionDependencies" Value="" />
+      <Property Id="Microsoft.VisualStudio.Code.ExtensionPack" Value="" />
+      <Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="${xml(manifest.extensionKind.join(','))}" />
+      <Property Id="Microsoft.VisualStudio.Code.LocalizedLanguages" Value="" />
+      <Property Id="Microsoft.VisualStudio.Services.GitHubFlavoredMarkdown" Value="true" />
+    </Properties>
+  </Metadata>
+  <Installation>
+    <InstallationTarget Id="Microsoft.VisualStudio.Code" />
+  </Installation>
+  <Dependencies />
+  <Assets>
+    <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />
+    <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true" />
+  </Assets>
+</PackageManifest>
+`;
+
+const contentTypes = `<?xml version="1.0" encoding="utf-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension=".vsixmanifest" ContentType="text/xml" />
+  <Default Extension=".json" ContentType="application/json" />
+  <Default Extension=".js" ContentType="application/javascript" />
+  <Default Extension=".css" ContentType="text/css" />
+  <Default Extension=".svg" ContentType="image/svg+xml" />
+  <Default Extension=".md" ContentType="text/markdown" />
+  <Default Extension=".txt" ContentType="text/plain" />
+</Types>
+`;
+
+const entries = [
+  { path: 'extension.vsixmanifest', data: Buffer.from(vsixManifest, 'utf8') },
+  { path: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
+  { path: 'extension/package.json', data: readFileSync(join(ext, 'package.json')) },
+  { path: 'extension/README.md', data: readFileSync(join(ext, 'README.md')) },
+  { path: 'extension/COPYRIGHT.txt', data: readFileSync(join(root, 'COPYRIGHT')) },
+  { path: 'extension/dist/extension.js', data: Buffer.from(bundle) },
+  ...readdirSync(join(ext, 'media')).map((f) => ({
+    path: `extension/media/${f}`,
+    data: readFileSync(join(ext, 'media', f)),
+  })),
+];
+
+mkdirSync(release, { recursive: true });
+const name = `Blackbear-vscode-${manifest.version}.vsix`;
+writeFileSync(join(release, name), zip(entries));
+process.stdout.write(`dist/release/${name}\n`);

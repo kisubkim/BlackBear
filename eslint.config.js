@@ -143,8 +143,37 @@ export default tseslint.config(
       ],
     },
   },
+  // VS Code extension (ADR 0018): talks to the installed Blackbear only over the
+  // editor protocol, so it imports no product package. Its one process is that
+  // Blackbear (`serve --stdio`, started without a shell); model commands still
+  // run only inside Blackbear's command runner.
   {
-    files: ['packages/*/test/**', 'tools/*/test/**'],
+    files: ['extensions/vscode/src/**/*.ts'],
+    rules: {
+      'no-restricted-syntax': 'off',
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['@blackbear/*', '../../../packages/*'],
+              message:
+                '확장은 흑곰 패키지를 가져오지 않고 편집기 연동 프로토콜로만 통신합니다 (ADR 0018).',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    files: ['extensions/vscode/media/**/*.js'],
+    languageOptions: {
+      sourceType: 'script',
+      globals: { window: 'readonly', document: 'readonly', acquireVsCodeApi: 'readonly' },
+    },
+  },
+  {
+    files: ['packages/*/test/**', 'tools/*/test/**', 'extensions/*/test/**'],
     rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
   },
 );

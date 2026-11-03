@@ -58,6 +58,12 @@ blackbear                                # 대화 화면 실행
 
 ![시작 화면](images/01-start.svg)
 
+### VS Code에서 쓰기
+
+- 같은 릴리스의 `Blackbear-vscode-<버전>.vsix`를 설치하면 VS Code 왼쪽에 흑곰 대화 창이 생깁니다: `code --install-extension Blackbear-vscode-<버전>.vsix`
+- 확장은 PC에 설치된 흑곰을 씁니다. 그래서 흑곰을 먼저 설치하고, 확장과 같은 버전으로 맞춥니다. 정책, 모드, 승인 규칙은 터미널과 같습니다.
+- 자세한 내용은 [VS Code 확장 설명](../extensions/vscode/README.md)에 있습니다.
+
 ---
 
 ## 2. 화면 구성

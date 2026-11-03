@@ -6,6 +6,18 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-04 · VS Code 확장 골격 (ADR 0018)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: CLI와 확장은 저장소·버전·릴리스를 함께 관리하고 설치 파일은 따로 둠(AI 제안 채택). engine-split 브랜치를 main에 병합(로컬, push 안 함).
+- `extensions/vscode`: 대화 창(webview), 승인 카드(이번만·세션 동안·거부), 모드 바꾸기(정책이 허용한 모드만), 상태 표시줄과 경고 띠의 "격리 없음" 표시, 새 대화·취소·다시 시작·진단 출력 명령.
+- 보안: 셸 없이 `node\node.exe blackbear.mjs serve --stdio` 실행, PATH의 상대 경로 무시, 설정은 `machine` 범위, 신뢰하지 않은 폴더에서 비활성, 엄격한 CSP와 `textContent` 렌더링, 열린 승인은 취소·종료 때 거부.
+- 빌드: `tools/build/vsix.mjs`(esbuild 번들 + 직접 쓴 VSIX), zip 작성기를 `tools/build/zip.mjs`로 분리해 `package.mjs`와 함께 씀. `npm run package`가 vsix를 만들고 `SHA256SUMS.txt`에 넣음. 미러에도 있으면 복사.
+- 확인: 확장 테스트 24개(실제 엔진 서버와의 호환 포함). VS Code 1.143에 VSIX를 설치하고 확장 테스트 실행기로 mock 대화, 로컬 Ollama `create_file` 승인 후 파일 생성, L0 "격리 없음" 표시, 경로 오류 표시를 화면 캡처로 확인.
+- 의존성 변경: `@types/vscode` 1.90.0 (MIT, 개발용 형식 정의만, 배포물에 들어가지 않음). 필요 이유: VS Code API 타입 검사. 지원 최소 버전(1.90)에 맞춰 정확한 버전으로 고정.
+
+---
+
 ## 2026-11-03 · 엔진 패키지 분리, 편집기 연동 프로토콜 (ADR 0017)
 
 - 사람의 결정: VS Code에서 쓸 수 있게 엔진을 분리하는 작업 진행. 지금 동작하는 기능은 그대로 동작해야 함.

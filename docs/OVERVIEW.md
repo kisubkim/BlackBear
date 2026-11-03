@@ -129,7 +129,8 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 | 설정 항목 전체, 명령줄                                       | [README](../README.md)                                                                                      |
 | 모듈·인터페이스·이벤트 설계                                  | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
 | 정책 모델, 결정과 집행                                       | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md)                   |
-| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0017                                                                                      |
+| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0018                                                                                      |
+| VS Code에서 쓰기(확장 설치·사용)                             | [extensions/vscode/README.md](../extensions/vscode/README.md)                                               |
 | 편집기(VS Code 등) 연동 메시지 형식                          | [EDITOR_PROTOCOL.md](EDITOR_PROTOCOL.md)                                                                    |
 | 단계별 계획과 진행                                           | [ROADMAP.md](ROADMAP.md) · [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md)                                 |
 | 실제 환경에서 확인할 것                                      | [MANUAL_CHECKS_PENDING.md](MANUAL_CHECKS_PENDING.md) · [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md) |
@@ -141,7 +142,7 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 flowchart LR
   A["기능 브랜치"] --> B["npm run validate<br/>(타입·린트·형식·테스트·라이선스)"]
   B --> C["main 병합"]
-  C --> D["npm run package / package:msi<br/>zip · tar.gz · MSI · SHA256SUMS"]
+  C --> D["npm run package / package:msi<br/>zip · tar.gz · MSI · vsix · SHA256SUMS"]
   D --> E["npm run test:install<br/>설치→doctor→대화→제거"]
   E --> F["GitHub 릴리스<br/>(또는 사내 미러)"]
   F --> G["PC 설치: MSI · 한 줄 설치 · zip"]

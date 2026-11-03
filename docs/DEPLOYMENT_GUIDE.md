@@ -129,6 +129,7 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 | `Blackbear-<버전>-x64.msi`          | Windows, PC 전체 설치(관리자) |
 | `Blackbear-<버전>-win-x64.zip`      | Windows, 사용자 단위 설치     |
 | `Blackbear-<버전>-linux-x64.tar.gz` | Linux, 사용자 단위 설치       |
+| `Blackbear-vscode-<버전>.vsix`      | VS Code 확장(선택, CLI 필요)  |
 | `SHA256SUMS.txt`                    | 위 파일들의 체크섬            |
 
 **한 줄 설치용 사내 미러** 만들기:
