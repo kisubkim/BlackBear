@@ -20,7 +20,7 @@ import {
 } from '@blackbear/policy';
 import type { EffectivePolicy, ModelProfile, ToolCategory } from '@blackbear/policy';
 import { ExitCode } from '../io.js';
-import type { Runtime } from '../runtime.js';
+import type { Runtime } from '@blackbear/engine';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
 
 const STATUS_TEXT = { loaded: '로드됨', absent: '없음', invalid: '유효하지 않음' } as const;

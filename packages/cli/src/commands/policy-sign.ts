@@ -12,7 +12,7 @@ import {
   verifySignedPolicy,
 } from '@blackbear/policy';
 import { ExitCode } from '../io.js';
-import type { Io } from '../io.js';
+import type { Io } from '@blackbear/engine';
 
 /**
  * Admin tools for signed policies (ADR 0012). Neither needs a policy or a

@@ -9,6 +9,7 @@
     "packages/shared",
     "packages/policy",
     "packages/core",
+    "packages/engine",
     "packages/cli",
     "packages/telemetry",
     "packages/providers",

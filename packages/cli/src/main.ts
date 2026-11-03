@@ -5,22 +5,23 @@ import { BlackbearError, ErrorCode, formatError, toBlackbearError } from '@black
 import { parseCli } from './args.js';
 import { helpText } from './help.js';
 import { ExitCode, cliVersion, exitCodeFor } from './io.js';
-import type { Io } from './io.js';
-import { loadRuntime } from './runtime.js';
-import type { Runtime, RuntimeDeps } from './runtime.js';
+import type { Io } from '@blackbear/engine';
+import { loadRuntime } from '@blackbear/engine';
+import type { Runtime, RuntimeDeps } from '@blackbear/engine';
 import { ask } from './commands/ask.js';
+import { serveStdio } from './commands/serve.js';
 import { doctor } from './commands/doctor.js';
 import { policyKeygen, policySign } from './commands/policy-sign.js';
 import { auditVerify } from './commands/audit.js';
 import { releaseSign, updateCheck, updateInstall } from './commands/update.js';
 import type { UpdateDeps } from './commands/update.js';
 import { recordAudit } from '@blackbear/policy';
-import { refreshRemotePolicy, remoteResultText } from './remote-policy.js';
+import { refreshRemotePolicy, remoteResultText } from '@blackbear/engine';
 import { modelList } from './commands/model-list.js';
 import { configShow, policyCheck, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
 import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
-import type { SessionOptions } from './session.js';
+import type { SessionOptions } from '@blackbear/engine';
 
 export interface MainDeps extends RuntimeDeps, UpdateDeps {
   /** Cancels long-running commands (wired to SIGINT by bin.ts). */
@@ -31,6 +32,8 @@ export interface MainDeps extends RuntimeDeps, UpdateDeps {
     deps: RuntimeDeps,
     sessionOptions: SessionOptions,
   ) => Promise<number>;
+  /** Test hook: protocol lines for `serve --stdio` instead of the real stdin. */
+  serveInput?: AsyncIterable<string>;
 }
 
 /** CLI entry point. Never throws: every failure becomes a message on stderr and an exit code. */
@@ -71,7 +74,7 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
 
     // The policy server first (ADR 0016), so this run already uses what it says.
     const remote = await refreshRemotePolicy(io, deps, command.name === 'policy-pull');
-    runtime = loadRuntime(options, io, deps);
+    runtime = loadRuntime(options, io, { version: cliVersion(), ...deps });
     if (remote) {
       recordAudit(runtime.logger, {
         type: 'policy.remote_fetched',
@@ -127,6 +130,14 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
           deps.signal ?? new AbortController().signal,
           deps,
           sessionOptions,
+        );
+      case 'serve':
+        return await serveStdio(
+          runtime,
+          deps,
+          sessionOptions,
+          deps.signal ?? new AbortController().signal,
+          deps.serveInput,
         );
       case 'interactive': {
         const run = deps.runInteractive ?? (await import('./interactive.js')).runInteractive;

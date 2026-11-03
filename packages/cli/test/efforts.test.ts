@@ -6,9 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ConnectionManager } from '../src/connections.js';
-import { loadRuntime } from '../src/runtime.js';
+import { loadRuntime } from '@blackbear/engine';
 import type { GlobalOptions } from '../src/args.js';
-import type { Io } from '../src/io.js';
+import type { Io } from '@blackbear/engine';
 
 function runtimeWith(config: unknown) {
   const home = mkdtempSync(join(tmpdir(), 'bb-efforts-'));

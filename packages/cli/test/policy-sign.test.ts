@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { main } from '../src/main.js';
-import type { Io } from '../src/io.js';
+import type { Io } from '@blackbear/engine';
 
 let home: string;
 beforeEach(() => {

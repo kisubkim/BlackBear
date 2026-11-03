@@ -46,6 +46,7 @@ export type Command =
   | { name: 'update'; checkOnly: boolean }
   | { name: 'release-sign'; args: string[] }
   | { name: 'ask'; prompt: string }
+  | { name: 'serve' }
   | { name: 'sessions-list' }
   | { name: 'sessions-delete'; id?: string }
   | { name: 'server-list' }
@@ -66,6 +67,7 @@ export const COMMAND_TOPICS = [
   'update',
   'release',
   'ask',
+  'serve',
   'sessions',
 ] as const;
 
@@ -83,6 +85,7 @@ const OPTIONS = {
   continue: { type: 'boolean' },
   ephemeral: { type: 'boolean' },
   all: { type: 'boolean' },
+  stdio: { type: 'boolean' },
 } as const;
 
 function fail(message: string): ParseResult {
@@ -253,6 +256,11 @@ export function parseCli(argv: readonly string[]): ParseResult {
       if (prompt === '') return fail('ask에는 질문 텍스트가 필요합니다: blackbear ask "질문"');
       return ok({ name: 'ask', prompt });
     }
+    case 'serve':
+      // Only stdio exists; the flag keeps room for other transports and matches editor conventions.
+      if (values.stdio !== true)
+        return fail('serve에는 --stdio가 필요합니다: blackbear serve --stdio');
+      return noExtra(1, { name: 'serve' });
     default:
       return fail(`알 수 없는 명령입니다: ${head}`);
   }

@@ -21,22 +21,23 @@
 
 ## 문서
 
-| 문서                                           | 내용                                                                                                                                                                         |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [전체 구조](docs/OVERVIEW.md)                  | 처음 보는 사람을 위한 구성도, 동작 흐름, 저장 위치, 문서 지도                                                                                                                |
-| [배포 가이드](docs/DEPLOYMENT_GUIDE.md)        | LLM 서버·네트워크·검색·수집기·정책·PC 설치·확인 체크리스트                                                                                                                   |
-| [관리자 매뉴얼](docs/ADMIN_GUIDE.md)           | 관리자 정책 항목 전체, 구성 예, 정책 서명, 네트워크로 정책·흑곰 업데이트                                                                                                     |
-| [사용 설명서](docs/USER_GUIDE.md)              |                                                                                                                                                                              | 설치, 화면, 명령, 모드, 첨부, 검색, 세션 사용법 (화면 예시 포함) |
-| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                                                                 |
-| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                                                              |
-| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                                                         |
-| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                                                       |
-| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                                                             |
-| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                                                             |
-| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                                                                 |
-| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                                                      |
-| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                                                            |
-| [ADR](docs/ADR/)                               | 결정 기록 0001~0014: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성, 기업 정책, 패키징, MSI·한 줄 설치 |
+| 문서                                           | 내용                                                                                                                                                                                                                     |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [전체 구조](docs/OVERVIEW.md)                  | 처음 보는 사람을 위한 구성도, 동작 흐름, 저장 위치, 문서 지도                                                                                                                                                            |
+| [배포 가이드](docs/DEPLOYMENT_GUIDE.md)        | LLM 서버·네트워크·검색·수집기·정책·PC 설치·확인 체크리스트                                                                                                                                                               |
+| [관리자 매뉴얼](docs/ADMIN_GUIDE.md)           | 관리자 정책 항목 전체, 구성 예, 정책 서명, 네트워크로 정책·흑곰 업데이트                                                                                                                                                 |
+| [사용 설명서](docs/USER_GUIDE.md)              |                                                                                                                                                                                                                          | 설치, 화면, 명령, 모드, 첨부, 검색, 세션 사용법 (화면 예시 포함) |
+| [AGENTS.md](AGENTS.md)                         | 개발자·AI 에이전트 작업 규칙                                                                                                                                                                                             |
+| [제품 요구사항](docs/PRODUCT_REQUIREMENTS.md)  | 비전, 기능·보안·비기능 요구사항                                                                                                                                                                                          |
+| [아키텍처](docs/ARCHITECTURE.md)               | 모듈·인터페이스·이벤트, Ink 평가, 현재 구현과의 차이                                                                                                                                                                     |
+| [보안 아키텍처](docs/SECURITY_ARCHITECTURE.md) | 정책 모델, 결정과 집행 구분, OS 어댑터                                                                                                                                                                                   |
+| [위협 모델](docs/THREAT_MODEL.md)              | 자산·행위자·위협·텔레메트리 위협                                                                                                                                                                                         |
+| [라이선스 전략](docs/LICENSING_STRATEGY.md)    | 독점 라이선스, 의존성 정책, SBOM                                                                                                                                                                                         |
+| [로드맵](docs/ROADMAP.md)                      | 단계별 구현 계획과 완료 기준                                                                                                                                                                                             |
+| [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)   | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                                                                                                  |
+| [개발 이력](docs/DEVELOPMENT_HISTORY.md)       | AI 보조 개발 기록                                                                                                                                                                                                        |
+| [ADR](docs/ADR/)                               | 결정 기록 0001~0017: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성, 기업 정책, 패키징, MSI·한 줄 설치, 업데이트, 정책 서버, 엔진 분리·편집기 연동 |
+| [편집기 연동](docs/EDITOR_PROTOCOL.md)         | `blackbear serve --stdio`의 JSON-RPC 메시지 형식(VS Code 확장 개발용)                                                                                                                                                    |
 
 ## 설치
 
@@ -494,17 +495,18 @@ blackbear ask "질문"     # 비대화형
 
 ## 명령
 
-| 명령                                    | 설명                                                                |
-| --------------------------------------- | ------------------------------------------------------------------- |
-| `blackbear`                             | 대화형 TUI                                                          |
-| `blackbear ask "<질문>"`                | 응답을 표준 출력으로 스트리밍, 도구 이벤트·오류·세션 ID는 표준 오류 |
-| `blackbear sessions list` / `delete`    | 세션 목록 / 삭제                                                    |
-| `blackbear doctor`                      | 진단. FAIL이 있으면 종료 코드 1                                     |
-| `blackbear policy keygen` / `sign`      | 정책 서명 키 만들기 / 정책 서명 (ADR 0012)                          |
-| `blackbear audit verify`                | 감사 로그 해시 체인 검사                                            |
-| `blackbear model list`                  | `/models` 조회                                                      |
-| `blackbear config show` / `policy show` | 설정·정책 표시 (`--json` 지원)                                      |
-| `blackbear --version` / `--help`        | 버전 / 도움말                                                       |
+| 명령                                    | 설명                                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------------------- |
+| `blackbear`                             | 대화형 TUI                                                                            |
+| `blackbear ask "<질문>"`                | 응답을 표준 출력으로 스트리밍, 도구 이벤트·오류·세션 ID는 표준 오류                   |
+| `blackbear serve --stdio`               | 편집기(VS Code 등) 연동: JSON-RPC 메시지 ([EDITOR_PROTOCOL](docs/EDITOR_PROTOCOL.md)) |
+| `blackbear sessions list` / `delete`    | 세션 목록 / 삭제                                                                      |
+| `blackbear doctor`                      | 진단. FAIL이 있으면 종료 코드 1                                                       |
+| `blackbear policy keygen` / `sign`      | 정책 서명 키 만들기 / 정책 서명 (ADR 0012)                                            |
+| `blackbear audit verify`                | 감사 로그 해시 체인 검사                                                              |
+| `blackbear model list`                  | `/models` 조회                                                                        |
+| `blackbear config show` / `policy show` | 설정·정책 표시 (`--json` 지원)                                                        |
+| `blackbear --version` / `--help`        | 버전 / 도움말                                                                         |
 
 전역 옵션: `-c/--config`, `-m/--model`, `--base-url`, `--mock`, `-r/--resume`, `--continue`, `--ephemeral`, `--approval`, `--log-level`, `--json`.
 `--base-url`로 지정한 주소도 똑같이 허용 목록 검사를 받습니다.
@@ -608,8 +610,9 @@ packages/
   tools/      읽기 도구(파일·검색·Git)와 도구 레지스트리
   session/    세션 저장소(node:sqlite)
   core/       Agent Loop, 도메인 이벤트, 대화·컨텍스트 관리
+  engine/     화면과 무관한 조립(정책·로그·모델 연결·세션), 편집기 연동 프로토콜(serve --stdio)
   tui/        Ink UI, 키 파서, 여러 줄 편집기, 슬래시 명령
-  cli/        인자 파싱, 명령, 조립(composition root), 실행 파일(blackbear)
+  cli/        인자 파싱, 명령, TUI·편집기 연동 실행, 실행 파일(blackbear)
 tools/compliance/  라이선스 검사·고지 파일 생성 (개발용)
 docs/              설계 문서 (ADR 포함)
 examples/          정책·설정 예시

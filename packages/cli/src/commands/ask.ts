@@ -5,10 +5,10 @@ import { formatError } from '@blackbear/shared';
 import { APPROVAL_DENY_TEXT, TOOL_REASON_TEXT } from '@blackbear/policy';
 import type { ToolDeniedReason } from '@blackbear/core';
 import { ExitCode, exitCodeFor } from '../io.js';
-import { createProvider, createTelemetry } from '../runtime.js';
-import type { Runtime, RuntimeDeps } from '../runtime.js';
-import { createSession } from '../session.js';
-import type { SessionOptions } from '../session.js';
+import { createProvider, createTelemetry } from '@blackbear/engine';
+import type { Runtime, RuntimeDeps } from '@blackbear/engine';
+import { createSession } from '@blackbear/engine';
+import type { SessionOptions } from '@blackbear/engine';
 
 export function deniedText(reason: ToolDeniedReason): string {
   switch (reason) {

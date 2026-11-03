@@ -38,7 +38,7 @@ npm run -s blackbear -- <args>    # CLI 실행 (npx blackbear 금지: 공개 레
 - TypeScript strict. 상대 import는 `.js` 확장자(NodeNext ESM). Node 22.13 이상.
 - 모든 소스·테스트·설정 파일 맨 위에 저작권 헤더 2줄(린트로 강제).
 - 코드 주석은 영어, UI 문구·문서·커밋 메시지는 한국어.
-- 패키지는 아래 계층에서 위로만 의존합니다: shared → telemetry → policy → providers → tools → session → core → tui → cli (`eslint.config.js`의 `LAYERS`). `core`는 `ink`/`react`를 쓰지 않고, 조립은 `cli`에서만.
+- 패키지는 아래 계층에서 위로만 의존합니다: shared → telemetry → policy → providers → tools → session → core → engine → tui → cli (`eslint.config.js`의 `LAYERS`). `core`·`engine`은 `ink`/`react`를 쓰지 않고, 조립은 `engine`(화면과 무관한 공통 조립)과 `cli`에서만([ADR 0017](docs/ADR/0017-engine-and-editor-protocol.md)).
 - 정책 스키마에는 집행·테스트가 있는 항목만 추가합니다(SECURITY_ARCHITECTURE §3.2).
 - 정규식에 유니코드 범위가 필요하면 코드 포인트 숫자 비교를 우선합니다(편집 도구가 유니코드 이스케이프를 실제 문자로 바꿔 저장한 사례가 있음).
 - 모듈 간 통신은 타입이 정해진 도메인 이벤트 또는 포트 인터페이스로.

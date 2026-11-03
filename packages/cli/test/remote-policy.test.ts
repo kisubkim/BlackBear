@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SIGNING_FILE, generateSigningKey, signPolicy } from '@blackbear/policy';
 import { main } from '../src/main.js';
-import type { Io } from '../src/io.js';
+import type { Io } from '@blackbear/engine';
 
 const key = generateSigningKey();
 const signed = (version: number, host: string) =>

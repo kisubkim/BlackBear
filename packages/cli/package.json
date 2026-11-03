@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@blackbear/core": "0.1.0",
+    "@blackbear/engine": "0.1.0",
     "@blackbear/policy": "0.1.0",
     "@blackbear/providers": "0.1.0",
     "@blackbear/session": "0.1.0",

@@ -5,9 +5,9 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { RELEASE_FILE, isVersion, signReleaseList, userHomeDir } from '@blackbear/policy';
 import { ExitCode } from '../io.js';
-import type { Io } from '../io.js';
+import type { Io } from '@blackbear/engine';
 import { cliVersion } from '../io.js';
-import type { Runtime } from '../runtime.js';
+import type { Runtime } from '@blackbear/engine';
 import {
   checkForUpdate,
   downloadUpdate,

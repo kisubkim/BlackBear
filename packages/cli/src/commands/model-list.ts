@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { ExitCode } from '../io.js';
-import { createProvider } from '../runtime.js';
-import type { Runtime, RuntimeDeps } from '../runtime.js';
+import { createProvider } from '@blackbear/engine';
+import type { Runtime, RuntimeDeps } from '@blackbear/engine';
 
 export async function modelList(
   runtime: Runtime,

@@ -7,7 +7,7 @@ import type { ModelInfo } from '@blackbear/providers';
 import { toBlackbearError } from '@blackbear/shared';
 import type { ModelChoice, ModelPort } from '@blackbear/tui';
 import type { ConnectionManager } from './connections.js';
-import type { Runtime } from './runtime.js';
+import type { Runtime } from '@blackbear/engine';
 
 const LIST_TIMEOUT_MS = 5_000;
 

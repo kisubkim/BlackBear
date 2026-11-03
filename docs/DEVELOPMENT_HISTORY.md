@@ -6,6 +6,16 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-03 · 엔진 패키지 분리, 편집기 연동 프로토콜 (ADR 0017)
+
+- 사람의 결정: VS Code에서 쓸 수 있게 엔진을 분리하는 작업 진행. 지금 동작하는 기능은 그대로 동작해야 함.
+- `@blackbear/engine` 신설: `cli`의 `runtime.ts`·`session.ts`·`remote-policy.ts`와 `Io` 타입을 옮김(동작 변경 없음). `loadRuntime`은 `RuntimeOptions`를 받고, 제품 버전은 `cli`가 `RuntimeDeps.version`으로 넘김. 계층에 `engine`(core와 tui 사이) 추가, Ink·React 금지.
+- `blackbear serve --stdio`: JSON-RPC 2.0 한 줄 메시지(initialize, prompt, cancel, setMode, status, newSession, shutdown, 이벤트 알림, 승인 요청). 승인은 `approved: true`만 허용, 그 밖은 거부. 형식은 docs/EDITOR_PROTOCOL.md.
+- 확인: 단위 테스트(엔진 프로토콜 8개, CLI 3개), 빌드한 흑곰과 배포 묶음으로 mock·로컬 Ollama 대화와 `create_file` 승인까지.
+- 의존성 변경: 없음(새 워크스페이스 패키지만).
+
+---
+
 ## 2026-11-02 · 사용자 입력 구분 표시, 0.5.1 릴리스
 
 - 사람의 결정: 사용자가 입력한 줄을 어두운 회색 배경으로 구분하고, 앞 표시를 더 굵은 것으로. 커밋·병합·push 후 0.5.1 릴리스.

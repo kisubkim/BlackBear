@@ -6,8 +6,8 @@ import { Conversation } from '@blackbear/core';
 import type { Agent } from '@blackbear/core';
 import { SessionStore } from '@blackbear/session';
 import { Logger } from '@blackbear/telemetry';
-import { SessionRecorder } from '../src/session.js';
-import type { Runtime } from '../src/runtime.js';
+import { SessionRecorder } from '@blackbear/engine';
+import type { Runtime } from '@blackbear/engine';
 
 describe('SessionRecorder after /compact (ADR 0010)', () => {
   it('keeps the long conversation and goes on with the compacted one in a new session', async () => {

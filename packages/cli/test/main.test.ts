@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { main } from '../src/main.js';
 import type { MainDeps } from '../src/main.js';
-import type { Io } from '../src/io.js';
+import type { Io } from '@blackbear/engine';
 import { startFakeServer } from '../../providers/test/fake-openai-server.js';
 import type { FakeServer } from '../../providers/test/fake-openai-server.js';
 
@@ -295,6 +295,32 @@ describe('main: mock conversation and show commands', () => {
     const c = capture({}, false);
     expect(await main(['--mock'], c.io, noAdmin)).toBe(2);
     expect(c.err()).toContain('[BB_CLI_NOT_TTY]');
+  });
+});
+
+describe('main: serve --stdio (ADR 0017)', () => {
+  async function* lines(...messages: object[]): AsyncIterable<string> {
+    for (const m of messages) yield JSON.stringify(m);
+  }
+
+  it('speaks JSON-RPC on stdout only, one message per line', async () => {
+    const c = capture();
+    const input = lines(
+      { jsonrpc: '2.0', id: 1, method: 'initialize' },
+      { jsonrpc: '2.0', id: 2, method: 'shutdown' },
+    );
+    expect(
+      await main(['serve', '--stdio', '--mock'], c.io, { ...noAdmin, serveInput: input }),
+    ).toBe(0);
+    const out = c
+      .out()
+      .trimEnd()
+      .split('\n')
+      .map((l) => JSON.parse(l) as { id?: number; result?: Record<string, unknown> });
+    expect(out.map((m) => m.id)).toEqual([1, 2]);
+    expect(out[0]?.result).toMatchObject({ protocolVersion: 1, model: 'mock-echo' });
+    expect(out[0]?.result?.['version']).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(c.err()).toBe('');
   });
 });
 

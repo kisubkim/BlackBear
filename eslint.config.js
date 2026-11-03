@@ -54,6 +54,7 @@ const LAYERS = [
   'tools',
   'session',
   'core',
+  'engine',
   'tui',
   'cli',
 ];

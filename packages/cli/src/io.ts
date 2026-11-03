@@ -4,14 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { ErrorCode } from '@blackbear/shared';
 import type { BlackbearError } from '@blackbear/shared';
-
-export interface Io {
-  stdout: { write(text: string): unknown; isTTY?: boolean };
-  stderr: { write(text: string): unknown };
-  stdinIsTty: boolean;
-  env: Readonly<Record<string, string | undefined>>;
-  cwd: string;
-}
+import type { Io } from '@blackbear/engine';
 
 export function processIo(): Io {
   return {

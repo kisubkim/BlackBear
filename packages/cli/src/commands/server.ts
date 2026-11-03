@@ -4,7 +4,7 @@
 import type { ServerAddOptions } from '@blackbear/tui';
 import { ConnectionManager } from '../connections.js';
 import { ExitCode } from '../io.js';
-import type { Runtime, RuntimeDeps } from '../runtime.js';
+import type { Runtime, RuntimeDeps } from '@blackbear/engine';
 
 /** `blackbear server ...`: the same connection list as `/server` in the TUI. */
 

@@ -12,7 +12,7 @@ import {
 import type { PolicyNote } from '@blackbear/policy';
 import { createExecRunner } from '@blackbear/tools';
 import type { SandboxChange, SandboxPort, SandboxView } from '@blackbear/tui';
-import type { Runtime } from './runtime.js';
+import type { Runtime } from '@blackbear/engine';
 
 /**
  * `/sandbox` backend (ADR 0006 E): shows where and how commands run and saves

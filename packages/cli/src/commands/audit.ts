@@ -4,7 +4,7 @@
 import { basename } from 'node:path';
 import { verifyAuditChain } from '@blackbear/telemetry';
 import { ExitCode } from '../io.js';
-import type { Runtime } from '../runtime.js';
+import type { Runtime } from '@blackbear/engine';
 
 const PROBLEM_TEXT = {
   edited: '기록이 바뀜(해시 불일치)',

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { remotePolicyConfig } from '@blackbear/policy';
-import { refreshRemotePolicy, remoteResultText, remoteTimesText } from '../remote-policy.js';
+import { refreshRemotePolicy, remoteResultText, remoteTimesText } from '@blackbear/engine';
 import { checkForUpdate } from '../update.js';
 import { checkText, updateContext } from './update.js';
 import { existsSync, readdirSync } from 'node:fs';
@@ -10,13 +10,13 @@ import { isBlackbearError, toBlackbearError } from '@blackbear/shared';
 import { SessionStore } from '@blackbear/session';
 import { OtlpHttpExporter, verifyAuditChain } from '@blackbear/telemetry';
 import { signatureText, trustText } from '../policy-text.js';
-import { sessionDbPath } from '../session.js';
+import { sessionDbPath } from '@blackbear/engine';
 import { cliVersion } from '../io.js';
 import type { BlackbearError } from '@blackbear/shared';
 import { ExitCode } from '../io.js';
-import type { Io } from '../io.js';
-import { createProvider, loadRuntime, otlpHeaders } from '../runtime.js';
-import type { Runtime, RuntimeDeps } from '../runtime.js';
+import type { Io } from '@blackbear/engine';
+import { createProvider, loadRuntime, otlpHeaders } from '@blackbear/engine';
+import type { Runtime, RuntimeDeps } from '@blackbear/engine';
 import type { GlobalOptions } from '../args.js';
 import { SensitivePathMatcher } from '@blackbear/policy';
 import type { LlmServer } from '@blackbear/policy';
@@ -87,7 +87,7 @@ export async function doctor(
 
   let runtime: Runtime | undefined;
   try {
-    runtime = loadRuntime(options, io, deps);
+    runtime = loadRuntime(options, io, { version: cliVersion(), ...deps });
   } catch (err) {
     add('FAIL', '사용자 설정', describe(toBlackbearError(err)));
   }

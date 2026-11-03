@@ -18,6 +18,7 @@
 | #   | 모듈                        | 패키지                   | 핵심 인터페이스                                    | 상태(Phase 2 종료 시점)                    |
 | --- | --------------------------- | ------------------------ | -------------------------------------------------- | ------------------------------------------ |
 | 1   | CLI 부트스트랩·명령 라우팅  | `cli`                    | `parseCli`, `main(argv, io, deps)`                 | 구현                                       |
+| 1a  | 엔진 조립·편집기 프로토콜   | `engine`                 | `loadRuntime`, `createSession`, `serve`            | 구현(ADR 0017)                             |
 | 2   | 터미널 UI·입력 편집기       | `tui`                    | `App`, `KeySource`, `SessionPort`, `ModelPort`     | 구현(여러 줄 편집기, 키 파서, 슬래시 명령) |
 | 3   | 에이전트 코어·실행 루프     | `core`                   | `Agent.runTurn`, `AgentEvent`                      | 구현(모델·모드 전환 포함)                  |
 | 4   | 대화·컨텍스트 관리          | `core` (`context/`)      | `ContextManager`, `Conversation`, `TokenEstimator` | 구현(토큰 예산, 요약 압축은 미구현)        |
@@ -38,7 +39,7 @@
 위반은 `tools/compliance/test/lint-rules.test.ts`로 검증합니다.
 
 ```
-shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄ tui ◄ cli
+shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄ engine ◄ tui ◄ cli
                        ▲         │                  │
                        └── 금지 ─┘    session은 providers·shared만 사용
 ```
@@ -52,7 +53,8 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 - `core`는 `tui`, `cli`, `ink`, `react`에 의존하지 않습니다(ESLint `no-restricted-imports`로 강제).
 - `policy`는 네트워크·파일 I/O를 하지 않는 순수 함수 중심(로더만 파일 읽기).
 - `sandbox`만 OS별 코드를 가집니다. OS 분기는 어댑터 선택 한 곳에서만 합니다.
-- 조립(composition root)은 `cli`에서만 합니다. 다른 패키지는 생성자 주입으로 의존성을 받습니다.
+- 조립(composition root)은 `engine`(화면과 무관한 공통 조립: 정책·로그·모델 연결·세션)과 `cli`(명령, TUI, 편집기 연동 실행)에서만 합니다. 다른 패키지는 생성자 주입으로 의존성을 받습니다([ADR 0017](ADR/0017-engine-and-editor-protocol.md)).
+- `engine`은 `ink`/`react`를 쓰지 않습니다. 편집기(VS Code 등)는 `blackbear serve --stdio`로 같은 엔진을 씁니다([EDITOR_PROTOCOL.md](EDITOR_PROTOCOL.md)).
 
 ## 3. 도메인 이벤트와 포트
 

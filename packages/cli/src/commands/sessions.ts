@@ -4,8 +4,8 @@
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import type { SessionSummary } from '@blackbear/session';
 import { ExitCode } from '../io.js';
-import type { Runtime } from '../runtime.js';
-import { openSessionStore } from '../session.js';
+import type { Runtime } from '@blackbear/engine';
+import { openSessionStore } from '@blackbear/engine';
 
 function formatDate(d: Date): string {
   const pad = (n: number): string => String(n).padStart(2, '0');

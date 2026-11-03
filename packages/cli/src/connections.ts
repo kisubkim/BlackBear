@@ -16,8 +16,8 @@ import type { ConnectionConfig, LlmServer, UserConfig } from '@blackbear/policy'
 import { OpenAICompatibleProvider } from '@blackbear/providers';
 import type { ModelInfo, ToolCallingProbe } from '@blackbear/providers';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
-import { assertEndpointAllowed, createProvider } from './runtime.js';
-import type { Runtime } from './runtime.js';
+import { assertEndpointAllowed, createProvider } from '@blackbear/engine';
+import type { Runtime } from '@blackbear/engine';
 
 /**
  * Saved LLM server connections (`/server`, `blackbear server`). Adding a

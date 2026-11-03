@@ -11,7 +11,6 @@ import {
   Telemetry,
   pruneLogFiles,
 } from '@blackbear/telemetry';
-import { cliVersion } from './io.js';
 import { windowsPolicyTrust } from '@blackbear/tools';
 import {
   ENDPOINT_REASON_TEXT,
@@ -32,10 +31,24 @@ import type {
   UserConfig,
   UserConfigLoad,
 } from '@blackbear/policy';
-import type { GlobalOptions } from './args.js';
+import type { AgentMode } from '@blackbear/policy';
+import type { LogLevel } from '@blackbear/telemetry';
 import type { Io } from './io.js';
 import { MockProvider, OpenAICompatibleProvider } from '@blackbear/providers';
 import type { LlmProvider } from '@blackbear/providers';
+
+/** Start-up choices that override the user config (CLI flags or editor settings). */
+export interface RuntimeOptions {
+  /** Path to the user config file (overrides BLACKBEAR_CONFIG and the default). */
+  config?: string | undefined;
+  /** Use the in-process mock provider (no network). */
+  mock?: boolean;
+  model?: string | undefined;
+  baseUrl?: string | undefined;
+  logLevel?: LogLevel | undefined;
+  /** Mode to start in (still limited by the admin policy). */
+  mode?: AgentMode | undefined;
+}
 
 export interface Runtime {
   admin: AdminPolicyLoad;
@@ -48,6 +61,8 @@ export interface Runtime {
   logDir: string;
   logFile: string;
   io: Io;
+  /** Product version, reported to the collector and to editor clients. */
+  version: string;
 }
 
 export interface RuntimeDeps {
@@ -56,9 +71,11 @@ export interface RuntimeDeps {
   /** Test hook: who may change the policy files (default: Windows ACLs, POSIX owner/mode). */
   policyTrust?: TrustCheck;
   fetch?: typeof fetch;
+  /** Product version (the CLI passes its own); defaults to 0.0.0. */
+  version?: string;
 }
 
-function applyOverrides(config: UserConfig, options: GlobalOptions): UserConfig {
+function applyOverrides(config: UserConfig, options: RuntimeOptions): UserConfig {
   const provider = { ...config.provider };
   if (options.mock) provider.type = 'mock';
   if (options.model !== undefined) provider.model = options.model;
@@ -83,7 +100,7 @@ function logDirPath(config: UserConfig, io: Io): string {
  * up logging. Throws BB_CONFIG_INVALID for an unusable user config; an
  * invalid admin policy does not throw but resolves to default deny.
  */
-export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = {}): Runtime {
+export function loadRuntime(options: RuntimeOptions, io: Io, deps: RuntimeDeps = {}): Runtime {
   const admin = loadAdminPolicy({
     // Who may change the policy (ADR 0012): ACLs on Windows, owner/mode elsewhere.
     // A test location (systemPolicyPath) is not ACL-checked unless the test gives a check.
@@ -155,7 +172,17 @@ export function loadRuntime(options: GlobalOptions, io: Io, deps: RuntimeDeps = 
     allowedToolCount: policy.tools.allowed.length,
     noteCount: policy.notes.length,
   });
-  return { admin, user, config, policy, logger, logDir, logFile, io };
+  return {
+    admin,
+    user,
+    config,
+    policy,
+    logger,
+    logDir,
+    logFile,
+    io,
+    version: deps.version ?? '0.0.0',
+  };
 }
 
 export interface ProviderSetup {
@@ -295,7 +322,7 @@ export function createTelemetry(runtime: Runtime, deps: RuntimeDeps = {}): Telem
       metricsUrl: otlp.metricsUrl,
       logsUrl: otlp.logsUrl,
       headers,
-      serviceVersion: cliVersion(),
+      serviceVersion: runtime.version,
       ...(deps.fetch ? { fetch: deps.fetch } : {}),
     }),
     intervalMs: otlp.intervalMs,

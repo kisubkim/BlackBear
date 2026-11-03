@@ -67,20 +67,21 @@ sequenceDiagram
 `packages/` 아래 패키지가 아래 방향으로만 의존합니다(ESLint로 강제).
 
 ```
-shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄ tui ◄ cli
+shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄ engine ◄ tui ◄ cli
 ```
 
-| 패키지      | 역할                                                     | 대표 파일                                  |
-| ----------- | -------------------------------------------------------- | ------------------------------------------ |
-| `shared`    | 오류 코드, 비밀값 가리기 등 공통                         | `errors.ts`, `secrets.ts`                  |
-| `telemetry` | 로그(회전·보존·해시 체인), 추적·지표, OTLP 전송          | `logger.ts`, `telemetry.ts`, `otlp.ts`     |
-| `policy`    | 정책 스키마·해석, 승인 규칙, 서명·위치 권한, 감사 이벤트 | `schema.ts`, `policy.ts`, `signing.ts`     |
-| `providers` | LLM 서버 연결(OpenAI 호환), 모의 모델                    | `openai-compatible.ts`, `mock.ts`          |
-| `tools`     | 파일·Git·검색·명령 실행·웹 도구, 클립보드, 첨부          | `fs-tools.ts`, `write-tools.ts`, `exec/`   |
-| `session`   | 대화 저장(SQLite)                                        | `store.ts`                                 |
-| `core`      | 에이전트 루프, 대화·context 관리, 압축                   | `agent.ts`, `compact.ts`                   |
-| `tui`       | 터미널 화면(Ink), 명령, 키 입력                          | `App.tsx`, `builtin-commands.ts`           |
-| `cli`       | 실행 파일, 명령줄 명령(doctor 등), 조립                  | `main.ts`, `runtime.ts`, `interactive.tsx` |
+| 패키지      | 역할                                                      | 대표 파일                                |
+| ----------- | --------------------------------------------------------- | ---------------------------------------- |
+| `shared`    | 오류 코드, 비밀값 가리기 등 공통                          | `errors.ts`, `secrets.ts`                |
+| `telemetry` | 로그(회전·보존·해시 체인), 추적·지표, OTLP 전송           | `logger.ts`, `telemetry.ts`, `otlp.ts`   |
+| `policy`    | 정책 스키마·해석, 승인 규칙, 서명·위치 권한, 감사 이벤트  | `schema.ts`, `policy.ts`, `signing.ts`   |
+| `providers` | LLM 서버 연결(OpenAI 호환), 모의 모델                     | `openai-compatible.ts`, `mock.ts`        |
+| `tools`     | 파일·Git·검색·명령 실행·웹 도구, 클립보드, 첨부           | `fs-tools.ts`, `write-tools.ts`, `exec/` |
+| `session`   | 대화 저장(SQLite)                                         | `store.ts`                               |
+| `core`      | 에이전트 루프, 대화·context 관리, 압축                    | `agent.ts`, `compact.ts`                 |
+| `tui`       | 터미널 화면(Ink), 명령, 키 입력                           | `App.tsx`, `builtin-commands.ts`         |
+| `engine`    | 화면과 무관한 조립(정책·로그·모델 연결·세션), 편집기 연동 | `runtime.ts`, `session.ts`, `server.ts`  |
+| `cli`       | 실행 파일, 명령줄 명령(doctor 등), TUI 실행               | `main.ts`, `interactive.tsx`             |
 
 `tools/build`는 배포 파일(zip, tar.gz, MSI)을 만들고, `tools/compliance`는 라이선스 검사·고지 파일·SBOM을 맡습니다.
 
@@ -128,7 +129,8 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 | 설정 항목 전체, 명령줄                                       | [README](../README.md)                                                                                      |
 | 모듈·인터페이스·이벤트 설계                                  | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
 | 정책 모델, 결정과 집행                                       | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md)                   |
-| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0016                                                                                      |
+| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0017                                                                                      |
+| 편집기(VS Code 등) 연동 메시지 형식                          | [EDITOR_PROTOCOL.md](EDITOR_PROTOCOL.md)                                                                    |
 | 단계별 계획과 진행                                           | [ROADMAP.md](ROADMAP.md) · [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md)                                 |
 | 실제 환경에서 확인할 것                                      | [MANUAL_CHECKS_PENDING.md](MANUAL_CHECKS_PENDING.md) · [MANUAL_TEST_CHECKLIST.md](MANUAL_TEST_CHECKLIST.md) |
 | 라이선스·의존성                                              | [LICENSING_STRATEGY.md](LICENSING_STRATEGY.md)                                                              |

@@ -12,7 +12,7 @@ import { UPDATES_OFF, generateSigningKey } from '@blackbear/policy';
 import type { UpdatePolicy } from '@blackbear/policy';
 import { Logger, MemorySink } from '@blackbear/telemetry';
 import { main } from '../src/main.js';
-import type { Io } from '../src/io.js';
+import type { Io } from '@blackbear/engine';
 import { cliVersion } from '../src/io.js';
 import {
   checkDue,

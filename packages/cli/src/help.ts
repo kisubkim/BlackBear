@@ -20,6 +20,7 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
 사용법:
   blackbear [옵션]                 대화형 TUI 시작
   blackbear ask "<질문>" [옵션]     한 번 질문하고 응답을 표준 출력으로 스트리밍
+  blackbear serve --stdio          편집기(VS Code 등) 연동: 표준 입출력으로 JSON-RPC 메시지 주고받기
   blackbear sessions list [--all]  저장된 세션 목록 (기본: 현재 작업 폴더)
   blackbear sessions delete <ID>   세션 삭제 (--all: 전체 삭제)
   blackbear doctor                 설정·정책·서버 연결 진단
@@ -94,6 +95,12 @@ MSI(관리자) 설치는 관리자 배포로 업데이트되므로 설치하지 
 
 npm run mirror로 만든 미러 폴더의 latest.txt·SHA256SUMS.txt로 서명된 릴리스 목록(release.json)을 씁니다.
 키는 blackbear policy keygen으로 만들고, 공개 키를 관리자 정책 updates.keys에 넣습니다.`,
+  serve: `blackbear serve --stdio [--mock] [-m <모델>] [--resume <ID> | --continue] [--ephemeral] [--mode <모드>]
+
+편집기 확장(VS Code 등)이 흑곰을 하위 프로세스로 띄워 쓰는 방식입니다(ADR 0017).
+표준 입력·출력으로 한 줄에 하나씩 JSON-RPC 2.0 메시지를 주고받습니다. 표준 출력에는 메시지만 나갑니다.
+관리자 정책, 격리, 승인 규칙은 터미널과 같습니다. 승인이 필요한 호출은 편집기에 승인 요청(approval)을 보내고,
+답이 없거나 승인하지 않으면 거부합니다. 메시지 형식은 docs/EDITOR_PROTOCOL.md에 있습니다.`,
   sessions: `blackbear sessions list [--all] [--json]
 blackbear sessions delete <ID>
 blackbear sessions delete --all
