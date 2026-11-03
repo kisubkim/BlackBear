@@ -62,6 +62,7 @@ import type {
   Tool,
   ToolContext,
   ToolRegistry,
+  UserQuestionPort,
   WebAccess,
 } from '@blackbear/tools';
 import { MODE_INSTRUCTIONS } from './modes.js';
@@ -95,6 +96,8 @@ export interface AgentOptions {
   policy: EffectivePolicy;
   /** Where approval questions go; defaults to refusing them (non-interactive). */
   approvals?: ApprovalPort;
+  /** Where ask_user questions go (ADR 0019); without it the tool is not offered. */
+  questions?: UserQuestionPort;
   events: EventDispatcher;
   logger?: Logger;
   /** Capped by the policy, the model profile and HARD_MAX_ITERATIONS. One iteration = one model call. */
@@ -328,11 +331,12 @@ export class Agent {
   }
 
   /** Why a tool cannot be used right now (runner or search missing), or null. */
-  private unusable(tool: Tool): 'isolation_unavailable' | 'web_off' | null {
+  private unusable(tool: Tool): 'isolation_unavailable' | 'web_off' | 'ask_unavailable' | null {
     if (tool.capabilities.includes('shell.exec') && this.execRunner === null) {
       return 'isolation_unavailable';
     }
     if (tool.capabilities.includes('web.access') && !this.webOn) return 'web_off';
+    if (tool.capabilities.includes('user.ask') && !this.options.questions) return 'ask_unavailable';
     return null;
   }
 
@@ -717,7 +721,9 @@ export class Agent {
     }
     const checked = tools.check(tool, policy, scope);
     const missing = checked.allowed ? this.unusable(tool) : null;
-    const decision: { allowed: true } | { allowed: false; reason: ToolDenyReason | 'web_off' } =
+    const decision:
+      | { allowed: true }
+      | { allowed: false; reason: ToolDenyReason | 'web_off' | 'ask_unavailable' } =
       missing !== null ? { allowed: false, reason: missing } : checked;
     if (!decision.allowed) {
       recordAudit(
@@ -729,7 +735,9 @@ export class Agent {
         decision.reason,
         decision.reason === 'web_off'
           ? `오류 [${ErrorCode.PolicyToolDenied}]: 웹 검색이 꺼져 있습니다. 필요하면 사용자에게 /search on 을 안내하세요.`
-          : `오류 [${ErrorCode.PolicyToolDenied}]: 정책에 의해 이 도구 실행이 거부되었습니다.`,
+          : decision.reason === 'ask_unavailable'
+            ? `오류 [${ErrorCode.PolicyToolDenied}]: 이 실행에서는 사용자에게 물을 수 없습니다. 질문은 응답 본문에 쓰세요.`
+            : `오류 [${ErrorCode.PolicyToolDenied}]: 정책에 의해 이 도구 실행이 거부되었습니다.`,
       );
     }
 
@@ -759,6 +767,7 @@ export class Agent {
       changes: this.journal,
       ...(this.execRunner ? { exec: this.execRunner } : {}),
       ...(this.webOn && this.options.web ? { web: this.options.web } : {}),
+      ...(this.options.questions ? { questions: this.options.questions } : {}),
     };
     const failed = (err: unknown): string => {
       if (signal.aborted) throw err;
@@ -1014,7 +1023,10 @@ export class Agent {
         opId,
       );
     }
-    result(true, `${masked.text.length}자`, preview(masked.text), masked.count);
+    const shown = tool.summarizeResult
+      ? displaySummary(tool.summarizeResult(masked.text))
+      : `${masked.text.length}자`;
+    result(true, shown, preview(masked.text), masked.count);
     return masked.text;
   }
 }

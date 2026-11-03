@@ -9,7 +9,15 @@ export type ToolTrust = 'builtin' | 'untrusted';
 
 /** Capabilities a tool declares. `shell.exec` is never grantable until OS enforcement exists. */
 export type ToolCapability =
-  'time.read' | 'fs.read' | 'fs.write' | 'git.read' | 'git.write' | 'shell.exec' | 'web.access';
+  | 'time.read'
+  | 'fs.read'
+  | 'fs.write'
+  | 'git.read'
+  | 'git.write'
+  | 'shell.exec'
+  | 'web.access'
+  /** Asks the person a question (ask_user, ADR 0019); no effect outside the conversation. */
+  | 'user.ask';
 
 export interface ToolPermissionSubject {
   name: string;

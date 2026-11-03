@@ -45,7 +45,7 @@ export type SecurityAuditEvent =
       type: 'tool.denied';
       tool: string;
       callId: string;
-      reason: ToolDenyReason | 'unknown_tool' | 'web_off';
+      reason: ToolDenyReason | 'unknown_tool' | 'web_off' | 'ask_unavailable';
     }
   | { type: 'approval.requested'; tool: string; callId: string; category: ToolCategory }
   | {

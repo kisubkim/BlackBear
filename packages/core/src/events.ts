@@ -12,7 +12,9 @@ export type ToolDeniedReason =
   | 'approval_user'
   | 'approval_non_interactive'
   /** Web tools while search is off for the session (/search). */
-  | 'web_off';
+  | 'web_off'
+  /** ask_user where nobody can answer (one-shot ask, editor without question support). */
+  | 'ask_unavailable';
 import type { Usage } from '@blackbear/providers';
 
 export type TurnStatus = 'completed' | 'cancelled' | 'timeout' | 'max_iterations' | 'error';

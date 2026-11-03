@@ -17,6 +17,7 @@ import {
   App,
   ManualKeySource,
   PromptApprovals,
+  PromptQuestions,
   compactCount,
   contextStatus,
   textWidth,
@@ -132,10 +133,13 @@ function setup(
     diagram?: DiagramPort;
     /** A search server in the admin policy (ADR 0009); nothing is contacted in these tests. */
     web?: boolean;
+    /** Allow ask_user (ADR 0019); true also answers it through the TUI, false gives no port. */
+    questions?: boolean;
   } = {},
 ) {
   const events = new EventDispatcher();
   const approvals = new PromptApprovals();
+  const questions = options.questions ? new PromptQuestions() : undefined;
   const alerts = new AlertCenter();
   const titles: string[] = [];
   const agent = new Agent(new Conversation(), {
@@ -154,6 +158,7 @@ function setup(
           ...(options.writes ? ['read_file', 'edit_file', 'create_file'] : []),
           ...(options.exec ? ['run_command'] : []),
           ...(options.web ? ['web_search', 'web_fetch'] : []),
+          ...(options.questions !== undefined ? ['ask_user'] : []),
         ],
       },
       ...(options.web ? { web: { search: { url: 'http://127.0.0.1:9' } } } : {}),
@@ -191,6 +196,7 @@ function setup(
         }
       : {}),
     approvals,
+    ...(questions ? { questions } : {}),
     events,
     maxIterations: 4,
     turnTimeoutMs: 5_000,
@@ -238,6 +244,7 @@ function setup(
       initialMessages={options.initial ?? []}
       flushMs={5}
       approvals={approvals}
+      {...(questions ? { questions } : {})}
       alerts={alerts}
       title={{ set: (t: string) => titles.push(t) }}
       titleFrameMs={20}
@@ -1037,6 +1044,105 @@ describe('TUI', () => {
     await waitFor(() => screen().includes('✓ list_dir packages'));
     expect(frame(app)).not.toContain('? 도구 실행 승인');
     app.unmount();
+  });
+
+  describe('model questions (ask_user, ADR 0019)', () => {
+    const asks = (options: string[]): MockTurn => ({
+      toolCalls: [{ name: 'ask_user', arguments: { question: '어느 방식으로 할까요?', options } }],
+    });
+
+    it('shows the question with its choices and answers with the arrow keys and Enter', async () => {
+      const { app, keys, screen, titles } = setup({
+        questions: true,
+        script: [asks(['파일 나누기', '한 파일에 두기']), { text: '알겠습니다' }],
+      });
+      keys.send('정리해줘');
+      keys.send(ENTER);
+      await waitFor(() => frame(app).includes('? 흑곰의 질문'));
+      const rows = frame(app).split('\n');
+      const heading = rows.findIndex((r) => r.includes('? 흑곰의 질문'));
+      expect(rows.slice(heading + 1, heading + 6)).toEqual([
+        '  어느 방식으로 할까요?',
+        '› 1. 파일 나누기',
+        '  2. 한 파일에 두기',
+        '  3. 직접 입력…',
+        '  0. 답하지 않기 (Esc)',
+      ]);
+      expect(frame(app)).toContain('질문에 답 기다리는 중');
+      await waitFor(() => titles.some((t) => t.includes('답 대기')));
+      // Typing does not reach the editor while the choices are open.
+      keys.send('x');
+      expect(frame(app)).not.toContain('› x');
+      keys.send(`${ESC}[B`);
+      await waitFor(() => frame(app).includes('› 2. 한 파일에 두기'));
+      keys.send(ENTER);
+      await waitFor(() => screen().includes('답: 한 파일에 두기'));
+      await waitFor(() => frame(app).includes('알겠습니다'));
+      expect(frame(app)).not.toContain('? 흑곰의 질문');
+      app.unmount();
+    });
+
+    it('answers with a number key', async () => {
+      const { app, keys, screen } = setup({
+        questions: true,
+        script: [asks(['A', 'B', 'C']), { text: '끝' }],
+      });
+      keys.send('골라');
+      keys.send(ENTER);
+      await waitFor(() => frame(app).includes('? 흑곰의 질문'));
+      keys.send('3');
+      await waitFor(() => screen().includes('답: C'));
+      app.unmount();
+    });
+
+    it('takes an answer typed in the editor after "직접 입력", and Esc goes back to the choices', async () => {
+      const { app, keys, screen } = setup({
+        questions: true,
+        script: [asks(['A', 'B']), { text: '끝' }],
+      });
+      keys.send('골라');
+      keys.send(ENTER);
+      await waitFor(() => frame(app).includes('? 흑곰의 질문'));
+      keys.send('3');
+      await waitFor(() => frame(app).includes('질문에 대한 답을 입력'));
+      expect(frame(app)).not.toContain('? 흑곰의 질문');
+      keys.send(ESC);
+      await waitFor(() => frame(app).includes('? 흑곰의 질문'));
+      keys.send('3');
+      await waitFor(() => frame(app).includes('질문에 대한 답을 입력'));
+      keys.send('둘 다 아님');
+      keys.send(ENTER);
+      await waitFor(() => screen().includes('답: 둘 다 아님'));
+      // The typed answer went to the question, not into the queue as a new message.
+      await waitFor(() => frame(app).includes('끝'));
+      expect(frame(app)).not.toContain('대기 › 둘 다 아님');
+      app.unmount();
+    });
+
+    it('closes the question with Esc without an answer', async () => {
+      const { app, keys, screen } = setup({
+        questions: true,
+        script: [asks(['A', 'B']), { text: '끝' }],
+      });
+      keys.send('골라');
+      keys.send(ENTER);
+      await waitFor(() => frame(app).includes('? 흑곰의 질문'));
+      keys.send(ESC);
+      await waitFor(() => screen().includes('답하지 않음'));
+      app.unmount();
+    });
+
+    it('is not offered without the question port', async () => {
+      const { app, keys, screen } = setup({
+        questions: false,
+        script: [asks(['A', 'B']), { text: '끝' }],
+      });
+      keys.send('골라');
+      keys.send(ENTER);
+      await waitFor(() => screen().includes('사용자에게 물을 수 없습니다'));
+      expect(screen()).not.toContain('? 흑곰의 질문');
+      app.unmount();
+    });
   });
 
   it('refuses with Esc and shows why', async () => {

@@ -28,6 +28,7 @@ import {
   AlertCenter,
   App,
   PromptApprovals,
+  PromptQuestions,
   FooterLine,
   TerminalTitle,
   createTerminalKeySource,
@@ -201,10 +202,12 @@ export async function runInteractive(
   // Provider/policy failures surface here, before the TUI takes over the terminal.
   const setup = createProvider(runtime, deps);
   const approvals = new PromptApprovals();
+  const questions = new PromptQuestions();
   const telemetry = createTelemetry(runtime, deps);
   const session = await createSession(runtime, setup, {
     ...sessionOptions,
     approvals,
+    questions,
     telemetry,
   });
   const connections = new ConnectionManager(runtime, session.agent, deps.fetch);
@@ -298,6 +301,7 @@ export async function runInteractive(
       clipboard={createClipboardPort(io.cwd, runtime.policy, logger, process.platform, io.env)}
       initialMessages={session.resumed?.messages ?? []}
       approvals={approvals}
+      questions={questions}
       alerts={alerts}
       workspace={io.cwd}
       markdown={ui.markdown}

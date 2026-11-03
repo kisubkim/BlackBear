@@ -22,6 +22,8 @@ import type { ExecRunner } from './exec/runner.js';
 import { runCommandTool } from './exec/run-command.js';
 import { webFetchTool, webSearchTool } from './web.js';
 import type { WebAccess } from './web.js';
+import { askUserTool } from './ask-user.js';
+import type { UserQuestionPort } from './ask-user.js';
 
 export interface ToolContext {
   signal: AbortSignal;
@@ -36,6 +38,8 @@ export interface ToolContext {
   exec?: ExecRunner;
   /** Web search and page fetching; absent while search is off (ADR 0009). */
   web?: WebAccess;
+  /** Where ask_user questions go; absent when nobody can answer (ask, serve). */
+  questions?: UserQuestionPort;
 }
 
 /**
@@ -88,6 +92,8 @@ export interface Tool {
    * `run`; `execute` is then just prepare + run.
    */
   prepare?(args: unknown, ctx: ToolContext): Promise<PreparedCall>;
+  /** One-line description of a successful result for the screen (default: its length). */
+  summarizeResult?(output: string): string;
   /** Receives the parsed JSON arguments; must validate them itself. Returns text for the model. */
   execute(args: unknown, ctx: ToolContext): Promise<string>;
 }
@@ -172,5 +178,6 @@ export function builtinTools(): Tool[] {
     runCommandTool,
     webSearchTool,
     webFetchTool,
+    askUserTool,
   ];
 }

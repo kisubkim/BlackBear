@@ -22,6 +22,8 @@ export function deniedText(reason: ToolDeniedReason): string {
       return APPROVAL_DENY_TEXT.non_interactive;
     case 'web_off':
       return '웹 검색이 꺼져 있습니다(/search on)';
+    case 'ask_unavailable':
+      return '이 실행에서는 사용자에게 물을 수 없습니다';
     default:
       return TOOL_REASON_TEXT[reason];
   }

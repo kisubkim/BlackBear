@@ -49,6 +49,7 @@ const DENIED_TEXT: Readonly<Record<string, string>> = {
   approval_user: '사용자가 승인하지 않았습니다',
   approval_non_interactive: '승인이 필요하지만 비대화형 실행이라 거부했습니다',
   web_off: '웹 검색이 꺼져 있습니다',
+  ask_unavailable: '이 실행에서는 사용자에게 물을 수 없습니다',
   shell_disabled: '관리자 정책이 명령 실행을 허용하지 않습니다(execution.shell)',
   isolation_unavailable: '이 PC에서 쓸 수 있는 실행 위치(격리)가 없습니다',
   web_disabled: '관리자 정책에 웹 검색 서버가 없습니다(web.search)',

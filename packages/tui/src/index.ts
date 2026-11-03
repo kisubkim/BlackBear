@@ -15,6 +15,7 @@ export * from './effort-editor.js';
 export * from './banner.js';
 export * from './transcript.js';
 export * from './approvals.js';
+export * from './questions.js';
 export * from './markdown.js';
 export * from './alerts.js';
 export * from './footer.js';

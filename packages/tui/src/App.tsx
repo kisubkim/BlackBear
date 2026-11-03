@@ -16,6 +16,13 @@ import type { TitlePort } from './title.js';
 import type { Alert } from './alerts.js';
 import { approvalChoices } from './approvals.js';
 import type { PendingApproval, PromptApprovals } from './approvals.js';
+import { questionChoices, questionLayout } from './questions.js';
+import type {
+  PendingQuestion,
+  PromptQuestions,
+  QuestionChoice,
+  QuestionLayout,
+} from './questions.js';
 import { bannerRows } from './banner.js';
 import { diffRows, sanitizeForScreen } from './diff-view.js';
 import type { DiffTone } from './diff-view.js';
@@ -157,6 +164,8 @@ export interface AppProps {
   activityFrameMs?: number;
   /** Approval questions from the agent; without it the agent refuses "ask" calls itself. */
   approvals?: PromptApprovals;
+  /** ask_user questions from the model (ADR 0019); without it the tool is not offered. */
+  questions?: PromptQuestions;
   /** Alerts shown at the right end of the status line (/alerts lists them). */
   alerts?: AlertCenter;
   /** Working folder shown in the status line. */
@@ -210,7 +219,7 @@ const ACTIVITY_FRAMES = ['✦', '✧'] as const;
 type Activity =
   | { phase: 'idle' }
   | { phase: 'thinking' | 'writing'; verb: string }
-  | { phase: 'tool' | 'approval'; verb: string; tool: string };
+  | { phase: 'tool' | 'approval' | 'question'; verb: string; tool: string };
 
 /** "12초", "3분 05초", "1시간 02분". */
 export function formatDuration(ms: number): string {
@@ -284,6 +293,11 @@ function activityText(
       return {
         label: `승인 기다리는 중: ${activity.tool}`,
         detail: ` (${work} · 1/2/3 · Esc 거부)`,
+      };
+    case 'question':
+      return {
+        label: '질문에 답 기다리는 중',
+        detail: ` (${work} · ↑↓·숫자 선택 · Esc 답하지 않기)`,
       };
     case 'thinking':
       return {
@@ -588,6 +602,46 @@ function ApprovalView({
   );
 }
 
+/** The model's question (ask_user): heading, the question, then the choices. */
+function QuestionView({
+  pending,
+  selected,
+  columns,
+  layout,
+}: {
+  pending: PendingQuestion;
+  selected: number;
+  columns: number;
+  layout: QuestionLayout;
+}) {
+  const max = Math.max(1, columns - 1);
+  return (
+    <Box flexDirection="column">
+      <Text color="yellow" bold wrap="truncate">
+        {truncateToWidth('? 흑곰의 질문', max)}
+      </Text>
+      {layout.body.map((row, i) => (
+        <Text key={`question-${i}`} wrap="truncate">
+          {`  ${row || ' '}`}
+        </Text>
+      ))}
+      {questionChoices(pending.question).map((choice, i) => (
+        <Text
+          key={choice.key}
+          color={i === selected ? 'cyan' : undefined}
+          dimColor={i !== selected}
+          wrap="truncate"
+        >
+          {truncateToWidth(
+            `${i === selected ? '› ' : '  '}${choice.key}. ${sanitizeForScreen(choice.label)}`,
+            max,
+          )}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
 function deniedText(reason: ToolDeniedReason): string {
   switch (reason) {
     case 'unknown_tool':
@@ -600,6 +654,8 @@ function deniedText(reason: ToolDeniedReason): string {
       return APPROVAL_DENY_TEXT.non_interactive;
     case 'web_off':
       return '웹 검색이 꺼져 있습니다(/search on)';
+    case 'ask_unavailable':
+      return '이 실행에서는 사용자에게 물을 수 없습니다';
     default:
       return TOOL_REASON_TEXT[reason];
   }
@@ -734,6 +790,8 @@ interface ScreenMap {
   alertsWidth: number;
   /** Approval question: rows from its heading to the first choice, and the diff scroll range. */
   approvalChoicesTop: number;
+  /** Model question: rows from its heading to the first choice. */
+  questionChoicesTop: number;
   approvalPage: number;
   approvalMaxOffset: number;
   /** Conversation rows on screen: first screen row, how many, and their transcript index. */
@@ -805,6 +863,7 @@ export function App(props: AppProps) {
     alertsX: -1,
     alertsWidth: 0,
     approvalChoicesTop: 1,
+    questionChoicesTop: 1,
     approvalPage: 1,
     approvalMaxOffset: 0,
     browserRows: [],
@@ -870,6 +929,16 @@ export function App(props: AppProps) {
     pending: null,
     selected: 0,
   });
+  // Question from the model (ask_user): the highlighted choice, and whether the
+  // person is typing an answer of their own in the editor instead.
+  const [question, setQuestion] = useState<PendingQuestion | null>(null);
+  const [questionSelected, setQuestionSelected] = useState(0);
+  const [answering, setAnswering] = useState(false);
+  const questionRef = useRef<{
+    pending: PendingQuestion | null;
+    selected: number;
+    answering: boolean;
+  }>({ pending: null, selected: 0, answering: false });
   // Tool details (result previews) shown under tool lines; toggled with Ctrl+O.
   const [expanded, setExpanded] = useState(false);
   // Transcript line of each running tool call, updated when its result arrives.
@@ -908,6 +977,22 @@ export function App(props: AppProps) {
       }
     });
   }, [props.approvals]);
+
+  useEffect(() => {
+    const port = props.questions;
+    if (!port) return undefined;
+    return port.subscribe((pending) => {
+      questionRef.current = { pending, selected: 0, answering: false };
+      setQuestion(pending);
+      setQuestionSelected(0);
+      setAnswering(false);
+      if (pending) {
+        setActivity((a) =>
+          a.phase === 'idle' ? a : { phase: 'question', verb: a.verb, tool: 'ask_user' },
+        );
+      }
+    });
+  }, [props.questions]);
 
   // Re-render when alerts arrive (the status line shows the unread count).
   useEffect(() => alerts.subscribe(() => setRevision((r) => r + 1)), [alerts]);
@@ -1123,7 +1208,13 @@ export function App(props: AppProps) {
   const [shimmerStep, setShimmerStep] = useState(0);
   const shimmerMs = props.shimmerFrameMs ?? 90;
   useEffect(() => {
-    if (activity.phase === 'idle' || activity.phase === 'approval') return undefined;
+    if (
+      activity.phase === 'idle' ||
+      activity.phase === 'approval' ||
+      activity.phase === 'question'
+    ) {
+      return undefined;
+    }
     const timer = setInterval(() => setShimmerStep((s) => s + 1), shimmerMs);
     return () => clearInterval(timer);
   }, [activity.phase, shimmerMs]);
@@ -1144,8 +1235,10 @@ export function App(props: AppProps) {
       titlePort.set(`${TITLE_IDLE_MARK} ${APP_NAME}`);
       return undefined;
     }
-    if (activity.phase === 'approval') {
-      titlePort.set(`${TITLE_APPROVAL_MARK} ${APP_NAME} · 승인 대기`);
+    if (activity.phase === 'approval' || activity.phase === 'question') {
+      titlePort.set(
+        `${TITLE_APPROVAL_MARK} ${APP_NAME} · ${activity.phase === 'approval' ? '승인' : '답'} 대기`,
+      );
       return undefined;
     }
     let i = 0;
@@ -1312,6 +1405,13 @@ export function App(props: AppProps) {
   const submit = useCallback(() => {
     const text = editorRef.current.text;
     if (text.trim() === '') return;
+    // An answer of the person's own to the model's question, not a new message.
+    const asked = questionRef.current;
+    if (asked.pending && asked.answering) {
+      edit(EMPTY_EDITOR);
+      asked.pending.reply({ kind: 'text', text: text.trim() });
+      return;
+    }
     const parsed = parseSlash(text);
     // A command with choices and no argument opens its selectable list instead of printing one.
     if (parsed && parsed.args === '' && commands.find(parsed.name)?.complete) {
@@ -1612,6 +1712,61 @@ export function App(props: AppProps) {
     [activate, edit, refresh, select],
   );
 
+  /** Highlights a choice of the model's question. */
+  const selectQuestion = useCallback((index: number) => {
+    questionRef.current.selected = index;
+    setQuestionSelected(index);
+  }, []);
+
+  /** Switches between the choice list and typing an answer in the editor. */
+  const setAnsweringMode = useCallback((on: boolean) => {
+    questionRef.current.answering = on;
+    setAnswering(on);
+  }, []);
+
+  const chooseQuestion = useCallback(
+    (pending: PendingQuestion, choice: QuestionChoice | undefined) => {
+      if (!choice) return;
+      if (choice.answer) pending.reply(choice.answer);
+      else setAnsweringMode(true);
+    },
+    [setAnsweringMode],
+  );
+
+  /** Keys while the model's question is open: they answer it, nothing else. */
+  const handleQuestionKey = useCallback(
+    (key: Key, pending: PendingQuestion) => {
+      const choices = questionChoices(pending.question);
+      const selected = questionRef.current.selected;
+      switch (key.type) {
+        case 'move':
+          if (key.to === 'up' || key.to === 'down') {
+            const delta = key.to === 'up' ? -1 : 1;
+            selectQuestion((selected + delta + choices.length) % choices.length);
+          }
+          return;
+        case 'enter':
+          chooseQuestion(pending, choices[selected]);
+          return;
+        case 'escape':
+          pending.reply({ kind: 'dismissed' });
+          return;
+        case 'text':
+          chooseQuestion(
+            pending,
+            choices.find((c) => c.key === key.text),
+          );
+          return;
+        case 'ctrl':
+          if (key.key === 'c') cancel();
+          return;
+        default:
+          return;
+      }
+    },
+    [cancel, chooseQuestion, selectQuestion],
+  );
+
   /**
    * Keys while an approval question is open: they answer it, nothing else.
    * Ctrl+C still cancels the turn (which refuses the pending call).
@@ -1751,6 +1906,12 @@ export function App(props: AppProps) {
         showAlerts(!alertsOpenRef.current);
         return;
       }
+      const asked = questionRef.current;
+      if (asked.pending && !asked.answering) {
+        const index = key.y - 1 - screenRef.current.popupTop - screenRef.current.questionChoicesTop;
+        chooseQuestion(asked.pending, questionChoices(asked.pending.question)[index]);
+        return;
+      }
       const pending = approvalRef.current.pending;
       if (pending) {
         // The heading (and the diff) come first; the choices follow.
@@ -1775,6 +1936,7 @@ export function App(props: AppProps) {
     },
     [
       activate,
+      chooseQuestion,
       copySelection,
       showSelection,
       resumeFromBrowser,
@@ -1803,6 +1965,16 @@ export function App(props: AppProps) {
           showSelection(null);
           return;
         }
+      }
+      const asked = questionRef.current;
+      if (asked.pending && !asked.answering) {
+        handleQuestionKey(key, asked.pending);
+        return;
+      }
+      // Typing an answer: Esc goes back to the choices.
+      if (asked.pending && asked.answering && key.type === 'escape') {
+        setAnsweringMode(false);
+        return;
       }
       if (browserRef.current && !approvalRef.current.pending) {
         handleBrowserKey(key, browserRef.current);
@@ -2077,15 +2249,19 @@ export function App(props: AppProps) {
     }
   }
   const approvalShape = approval ? approvalLayout(approval, viewHeight) : null;
+  const shownQuestion = question && !answering ? question : null;
+  const questionShape = shownQuestion ? questionLayout(shownQuestion.question, columns) : null;
   const popupRows = approvalShape
     ? approvalShape.total
-    : browserOpen
-      ? viewHeight + ACTIVITY_BLOCK_ROWS
-      : effortOpen
-        ? effortRows.length
-        : alertsOpen
-          ? alertRowCount(alerts)
-          : popupRowCount(popup);
+    : questionShape
+      ? questionShape.total
+      : browserOpen
+        ? viewHeight + ACTIVITY_BLOCK_ROWS
+        : effortOpen
+          ? effortRows.length
+          : alertsOpen
+            ? alertRowCount(alerts)
+            : popupRowCount(popup);
   const sessionRows =
     browserOpen && browser ? browserRows(browser, popupRows, columns, sessions?.currentId) : [];
   const approvalMaxOffset = approvalShape
@@ -2148,7 +2324,7 @@ export function App(props: AppProps) {
   screenRef.current = {
     viewHeight,
     total: all.length,
-    popupTop: popup || approval || alertsOpen ? popupTop : -1,
+    popupTop: popup || approval || shownQuestion || alertsOpen ? popupTop : -1,
     popup,
     statusRow,
     headerRows: header.length,
@@ -2156,6 +2332,7 @@ export function App(props: AppProps) {
     alertsX,
     alertsWidth: textWidth(alertText),
     approvalChoicesTop: approvalShape?.choicesTop ?? 1,
+    questionChoicesTop: questionShape?.choicesTop ?? 1,
     approvalPage: approvalShape?.diffShown ?? 1,
     approvalMaxOffset,
     browserRows: sessionRows,
@@ -2176,7 +2353,11 @@ export function App(props: AppProps) {
   // ---- Guidance row under the status line ----
   let hint = KEY_HINTS;
   let hintTone: 'dim' | 'scroll' = 'dim';
-  if (approval) {
+  if (shownQuestion) {
+    hint = '↑↓ 선택 · Enter 확인 · 숫자 키 · 클릭 · Esc 답하지 않기';
+  } else if (question && answering) {
+    hint = '질문에 대한 답을 입력하고 Enter · Esc 선택지로 돌아가기';
+  } else if (approval) {
     hint =
       approvalBody(approval.request).length > 0
         ? '↑↓ 선택 · Enter 확인 · 1/2/3 · 휠·PgUp/PgDn 내용 스크롤 · Esc 거부'
@@ -2236,7 +2417,17 @@ export function App(props: AppProps) {
           offset={shownApprovalOffset}
         />
       ) : null}
-      {!approval && alertsOpen ? <AlertsView alerts={alerts} columns={columns} /> : null}
+      {shownQuestion && questionShape ? (
+        <QuestionView
+          pending={shownQuestion}
+          selected={questionSelected}
+          columns={columns}
+          layout={questionShape}
+        />
+      ) : null}
+      {!approval && !shownQuestion && alertsOpen ? (
+        <AlertsView alerts={alerts} columns={columns} />
+      ) : null}
       {popup ? <PopupView popup={popup} columns={columns} /> : null}
       {effortRows.map((row, i) => (
         <Text key={`effort-${i}`} wrap="truncate" {...EFFORT_STYLE[row.tone]}>
@@ -2274,7 +2465,11 @@ export function App(props: AppProps) {
         </Text>
       )}
       <Text dimColor>{'─'.repeat(columns)}</Text>
-      <EditorView state={editor} placeholder="" dimmed={false} />
+      <EditorView
+        state={editor}
+        placeholder={question && answering ? '질문에 대한 답을 입력하세요' : ''}
+        dimmed={false}
+      />
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <Text wrap="truncate">
         {/* Mode first, colored by how much runs without a question. */}
