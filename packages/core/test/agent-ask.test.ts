@@ -34,7 +34,7 @@ class FakeQuestions implements UserQuestionPort {
   }
 }
 
-function harness(options: { questions?: UserQuestionPort; mode?: AgentMode; allowed?: string[] }) {
+function harness(options: { questions?: UserQuestionPort; mode?: AgentMode; askUser?: boolean }) {
   const provider = new MockProvider({ script: [asks, { text: '끝' }] });
   const dispatcher = new EventDispatcher();
   const events: AgentEvent[] = [];
@@ -47,7 +47,11 @@ function harness(options: { questions?: UserQuestionPort; mode?: AgentMode; allo
     policy: policyFrom({
       schemaVersion: 3,
       modelProfiles: { 'mock-echo': { maxMode: 'auto' } },
-      tools: { allowed: options.allowed ?? ['ask_user'] },
+      // ask_user is on by default: it needs no allowlist entry.
+      tools: {
+        allowed: ['current_time'],
+        ...(options.askUser === false ? { askUser: false } : {}),
+      },
     }),
     ...(options.mode ? { mode: options.mode } : {}),
     ...(options.questions ? { questions: options.questions } : {}),
@@ -98,9 +102,9 @@ describe('ask_user (ADR 0019)', () => {
     });
   });
 
-  it('needs the admin allowlist like every other tool', async () => {
+  it('is off when the admin turns it off', async () => {
     const questions = new FakeQuestions({ kind: 'dismissed' });
-    const h = harness({ questions, allowed: ['current_time'] });
+    const h = harness({ questions, askUser: false });
     await h.agent.runTurn('정해줘', new AbortController().signal);
     expect(h.offered()).not.toContain('ask_user');
     expect(questions.asked).toEqual([]);

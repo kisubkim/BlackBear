@@ -48,8 +48,7 @@
       "git_log",
       "edit_file",
       "create_file",
-      "git_commit",
-      "ask_user"
+      "git_commit"
     ]
   },
   "modes": {

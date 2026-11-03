@@ -25,6 +25,9 @@ import {
 } from './schema.js';
 import type { AdminPolicy, UserConfig } from './schema.js';
 
+/** The question tool that is on by default (ADR 0019). */
+export const ASK_USER_TOOL = 'ask_user';
+
 /**
  * Policy precedence (highest first). Resolution is deterministic: inputs are
  * de-duplicated and sorted, so the order of entries in a file never matters.
@@ -296,7 +299,10 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   }
 
   const disabled = new Set(user.config.restrictions.disabledTools);
-  const tools = sortedUnique(policy.tools.allowed.filter((t) => !disabled.has(t)));
+  // ask_user is on unless the admin turns it off (ADR 0019); the user may still disable it.
+  const askUser = policy.tools.askUser ? [ASK_USER_TOOL] : [];
+  const adminTools = [...policy.tools.allowed.filter((t) => t !== ASK_USER_TOOL), ...askUser];
+  const tools = sortedUnique(adminTools.filter((t) => !disabled.has(t)));
 
   const ceiling = Math.min(policy.agent.maxIterations, HARD_MAX_ITERATIONS);
   if (user.config.agent.maxIterations > ceiling) {
@@ -312,9 +318,10 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   for (const id of Object.keys(policy.modelProfiles).sort()) {
     const input = policy.modelProfiles[id];
     if (!input) continue;
-    const requested = input.tools ?? tools;
+    // A profile with its own tool list still gets ask_user while it is on.
+    const requested = input.tools ? [...input.tools, ...askUser] : tools;
     for (const t of requested) {
-      if (!policy.tools.allowed.includes(t)) {
+      if (!adminTools.includes(t)) {
         notes.push({ kind: 'profile_tool_not_allowed', detail: `${id}: ${t}` });
       }
     }

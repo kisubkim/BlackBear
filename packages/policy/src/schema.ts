@@ -251,7 +251,14 @@ export const AdminPolicySchema = z
       .default({}),
     modelProfiles: z.record(z.string().min(1), modelProfile).default({}),
     tools: z
-      .object({ allowed: z.array(z.string().min(1)).default([]) })
+      .object({
+        allowed: z.array(z.string().min(1)).default([]),
+        /**
+         * The model may ask the person a question with choices (ask_user, ADR 0019).
+         * On by default: it has no effect outside the conversation. false turns it off.
+         */
+        askUser: z.boolean().default(true),
+      })
       .strict()
       .default({}),
     modes: z
