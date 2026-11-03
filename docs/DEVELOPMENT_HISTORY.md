@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-04 · 0.6.0 릴리스
+
+- 사람의 결정: engine-split, vscode-extension, ask-user를 main에 병합하고 push, 0.6.0 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS).
+- 포함: 엔진 분리와 `serve --stdio`(ADR 0017), VS Code 확장(ADR 0018), 모델의 선택지 질문 `ask_user`(ADR 0019, 기본 켜짐).
+- 의존성 변경: 없음(이 릴리스 범위의 변경은 위 항목들에 기록).
+
+---
+
 ## 2026-11-04 · 모델의 선택지 질문 `ask_user` (ADR 0019)
 
 - 수행: Claude Code (Claude Opus 5.5)
