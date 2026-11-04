@@ -33,3 +33,6 @@ Thumbs.db
 
 # 빌드 캐시 (배포용 Node.js 런타임)
 .cache/
+
+# Windows PowerShell 모듈 분석 캐시(설치 테스트 중 생길 수 있음, test:install이 지움)
+/Microsoft/

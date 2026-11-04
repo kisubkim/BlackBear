@@ -6,6 +6,16 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-05 · 설치 테스트가 저장소에 남긴 PowerShell 캐시 정리
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 발견: 0.7.0 설치 테스트 중 저장소 맨 위에 `Microsoft/Windows/PowerShell/ModuleAnalysisCache`(Windows PowerShell의 모듈 분석 캐시)가 생김. 제품 코드에는 이 캐시를 다루는 곳이 없고, 임시 프로필로 실행한 PowerShell이 사용자 폴더를 찾지 못해 현재 폴더(저장소)에 쓴 것으로 추정. 다시 재현되지는 않음.
+- 사람의 결정: 생기지 않게 막고, 생기면 지우기.
+- `test:install`: 시나리오를 임시 폴더에서 실행하고 `PSModuleAnalysisCachePath`를 그 폴더로 지정. 끝날 때 저장소 맨 위에 이 캐시가 있으면 그 파일과 빈 상위 폴더만 지움. `.gitignore`에 `/Microsoft/` 추가.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-04 · 0.7.0 릴리스
 
 - 사람의 결정: vscode-features를 main에 병합하고 push, 0.7.0 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS).
