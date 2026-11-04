@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-04 · 0.7.0 릴리스
+
+- 사람의 결정: vscode-features를 main에 병합하고 push, 0.7.0 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS).
+- 포함: VS Code 확장 보강(Markdown 답변, diff 편집기, 선택지 질문, 이전 대화 열기)과 `serve --stdio` 추가 메시지, 응답 종료 표시 순서 수정.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-04 · VS Code 확장 기능 보강 (ADR 0018 추가)
 
 - 수행: Claude Code (Claude Opus 5.5)
