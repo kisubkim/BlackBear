@@ -16,7 +16,7 @@ import type { MockTurn } from '@blackbear/providers';
 import { ChatModel } from '../src/chat.js';
 import { BlackbearClient, PROTOCOL_MISMATCH } from '../src/client.js';
 import type { ClientHandlers, Spawn } from '../src/client.js';
-import type { ApprovalRequest } from '../src/protocol.js';
+import type { ApprovalRequest, UserQuestion } from '../src/protocol.js';
 
 /**
  * The extension's client against the real engine server (ADR 0017), wired
@@ -325,5 +325,121 @@ describe('extension client protocol checks', () => {
     await expect(pending).rejects.toThrow('흑곰이 종료되었습니다.');
     expect(r.exits).toEqual([{ code: 3, expected: false }]);
     expect(client.running).toBe(false);
+  });
+});
+
+describe('extension client: questions and saved conversations', () => {
+  const asks: MockTurn[] = [
+    {
+      toolCalls: [
+        { name: 'ask_user', arguments: { question: '어느 쪽?', options: ['왼쪽', '오른쪽'] } },
+      ],
+    },
+    { text: '알겠습니다' },
+  ];
+
+  function withQuestions() {
+    const r = recorder();
+    const questions: { id: string; question: UserQuestion }[] = [];
+    const closed: string[] = [];
+    const handlers: ClientHandlers = {
+      ...r.handlers,
+      onQuestion: (id, question) => {
+        questions.push({ id, question });
+        r.model.openQuestion(id, question);
+      },
+      onQuestionClosed: (id) => {
+        closed.push(id);
+        r.model.closeQuestion(id);
+      },
+    };
+    return { ...r, questions, closed, handlers };
+  }
+
+  it('shows the model question and sends the chosen option', async () => {
+    const engine = engineSpawn({}, asks);
+    const r = withQuestions();
+    const client = new BlackbearClient({
+      command: 'bb',
+      args: [],
+      cwd: engine.home,
+      spawn: engine.spawn,
+      handlers: r.handlers,
+    });
+    const info = await client.start();
+    expect(info.features).toEqual(['questions', 'sessions']);
+    const turn = client.prompt('골라');
+    await waitUntil(() => r.questions.length === 1);
+    expect(r.questions[0]!.question).toEqual({ question: '어느 쪽?', options: ['왼쪽', '오른쪽'] });
+    expect(r.model.snapshot().questions).toHaveLength(1);
+    client.answerQuestion(r.questions[0]!.id, { kind: 'choice', index: 0 });
+    expect((await turn).status).toBe('completed');
+    const tool = r.model.snapshot().rows.find((row) => row.kind === 'tool');
+    expect(tool).toMatchObject({ name: 'ask_user', result: '답: 왼쪽' });
+    expect(r.model.snapshot().questions).toEqual([]);
+    await client.stop();
+  });
+
+  it('closes the question when the turn is cancelled', async () => {
+    const engine = engineSpawn({}, asks);
+    const r = withQuestions();
+    const client = new BlackbearClient({
+      command: 'bb',
+      args: [],
+      cwd: engine.home,
+      spawn: engine.spawn,
+      handlers: r.handlers,
+    });
+    await client.start();
+    const turn = client.prompt('골라');
+    await waitUntil(() => r.questions.length === 1);
+    client.cancel();
+    expect((await turn).status).toBe('cancelled');
+    await waitUntil(() => r.closed.length === 1);
+    expect(r.model.snapshot().questions).toEqual([]);
+    await client.stop();
+  });
+
+  it('does not get questions when it cannot show them', async () => {
+    const engine = engineSpawn({}, asks);
+    const r = recorder();
+    const client = new BlackbearClient({
+      command: 'bb',
+      args: [],
+      cwd: engine.home,
+      spawn: engine.spawn,
+      handlers: r.handlers,
+    });
+    await client.start();
+    await client.prompt('골라');
+    const tool = r.model.snapshot().rows.find((row) => row.kind === 'tool');
+    expect(tool).toMatchObject({ status: 'denied' });
+    await client.stop();
+  });
+
+  it('lists saved conversations and resumes one into the chat model', async () => {
+    const engine = engineSpawn({});
+    const r = recorder();
+    const client = new BlackbearClient({
+      command: 'bb',
+      args: [],
+      cwd: engine.home,
+      spawn: engine.spawn,
+      handlers: r.handlers,
+    });
+    await client.start();
+    const first = (await client.prompt('첫 대화')).sessionId;
+    await client.newSession();
+    await client.prompt('두 번째');
+    const list = await client.sessions();
+    expect(list.sessions.map((s) => s.id)).toContain(first);
+    const resumed = await client.resume(first!);
+    r.model.clear();
+    r.model.load(resumed.messages);
+    const rows = r.model.snapshot().rows;
+    expect(rows[0]).toEqual({ kind: 'user', text: '첫 대화' });
+    expect(rows[1]).toMatchObject({ kind: 'assistant', streaming: false });
+    expect(resumed.sessionId).toBe(first);
+    await client.stop();
   });
 });

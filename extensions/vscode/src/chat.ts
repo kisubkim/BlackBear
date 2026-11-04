@@ -1,7 +1,16 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import type { AgentEvent, ApprovalRequest, ChangePreview, ServerState } from './protocol.js';
+import { parseMarkdown } from './markdown.js';
+import type { Block } from './markdown.js';
+import type {
+  AgentEvent,
+  ApprovalRequest,
+  ChangePreview,
+  ServerState,
+  ShownMessage,
+  UserQuestion,
+} from './protocol.js';
 
 /**
  * What the chat view shows, built from protocol events in the extension host.
@@ -10,7 +19,13 @@ import type { AgentEvent, ApprovalRequest, ChangePreview, ServerState } from './
  */
 export type Row =
   | { kind: 'user'; text: string }
-  | { kind: 'assistant'; text: string; streaming: boolean }
+  | {
+      kind: 'assistant';
+      text: string;
+      streaming: boolean;
+      /** The text read as Markdown (filled in snapshots). */
+      blocks?: Block[];
+    }
   | {
       kind: 'tool';
       callId: string;
@@ -30,6 +45,11 @@ export interface PendingApproval {
   request: ApprovalRequest;
 }
 
+export interface PendingQuestion {
+  id: string;
+  question: UserQuestion;
+}
+
 export type Connection = 'stopped' | 'starting' | 'ready' | 'failed';
 
 export interface Snapshot {
@@ -40,6 +60,7 @@ export interface Snapshot {
   busy: boolean;
   rows: Row[];
   approvals: PendingApproval[];
+  questions: PendingQuestion[];
 }
 
 /** Same wording as the terminal (policy APPROVAL_DENY_TEXT / TOOL_REASON_TEXT). */
@@ -75,6 +96,7 @@ export class ChatModel {
   busy = false;
   private rows: Row[] = [];
   private readonly approvals = new Map<string, ApprovalRequest>();
+  private readonly questions = new Map<string, UserQuestion>();
 
   addUser(text: string): void {
     this.rows.push({ kind: 'user', text });
@@ -91,6 +113,37 @@ export class ChatModel {
   clear(): void {
     this.rows = [];
     this.approvals.clear();
+    this.questions.clear();
+  }
+
+  /** Shows a saved conversation (user and assistant text). */
+  load(messages: readonly ShownMessage[]): void {
+    for (const m of messages) {
+      if (m.role === 'user') this.rows.push({ kind: 'user', text: m.text });
+      else this.rows.push({ kind: 'assistant', text: m.text, streaming: false });
+    }
+  }
+
+  openQuestion(id: string, question: UserQuestion): void {
+    this.questions.set(id, question);
+  }
+
+  closeQuestion(id: string): void {
+    this.questions.delete(id);
+  }
+
+  question(id: string): UserQuestion | undefined {
+    return this.questions.get(id);
+  }
+
+  /** The change shown in a row (file rows) or an open approval, for the diff editor. */
+  rowPreview(index: number): ChangePreview | undefined {
+    const row = this.rows[index];
+    return row?.kind === 'file' ? row.preview : undefined;
+  }
+
+  approvalPreview(id: string): ChangePreview | undefined {
+    return this.approvals.get(id)?.preview;
   }
 
   openApproval(id: string, request: ApprovalRequest): void {
@@ -178,8 +231,11 @@ export class ChatModel {
       problem: this.problem,
       state: this.state,
       busy: this.busy,
-      rows: this.rows.map((r) => ({ ...r })),
+      rows: this.rows.map((r) =>
+        r.kind === 'assistant' ? { ...r, blocks: parseMarkdown(r.text) } : { ...r },
+      ),
       approvals: [...this.approvals].map(([id, request]) => ({ id, request })),
+      questions: [...this.questions].map(([id, question]) => ({ id, question })),
     };
   }
 

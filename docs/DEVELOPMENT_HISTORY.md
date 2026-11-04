@@ -6,6 +6,18 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-04 · VS Code 확장 기능 보강 (ADR 0018 추가)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 요청: 남은 VS Code 확장 기능 보강 진행.
+- 확장: 답변 Markdown 표시(직접 만든 블록 트리 파서, DOM은 `textContent`로만), 코드 복사, diff 편집기(미리보기 hunk를 앞뒤로 적용, 안 맞으면 미리보기 문서), 선택지 질문 카드, 이전 대화 열기(QuickPick).
+- 엔진(`serve --stdio`, 프로토콜 버전 1 유지): `initialize`의 `capabilities.questions`·결과의 `features`·`messages`, `question` 요청과 `questionCancelled`, `sessions`·`resume` 메서드. `newSession`·`resume`은 "이 세션 동안 허용"을 초기화(터미널과 같게).
+- 고친 것: `prompt` 결과를 보낸 뒤에야 응답이 끝난 것으로 표시되어, 결과를 받자마자 보낸 `newSession`이 "응답 중"으로 거부될 수 있었음(확장 호환 테스트에서 발견). 이제 결과 전에 끝난 것으로 표시.
+- 확인: 엔진 프로토콜 테스트 5개, 확장 테스트 12개 추가. VS Code 1.143 + 로컬 Ollama(gemma4:12b)로 질문 카드·승인·diff·Markdown·이전 대화를 화면 캡처로 확인. 첫 시험 실행 중 사람이 직접 질문과 승인 버튼을 눌렀고, 감사 로그에 `by: user`로 기록됨.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-04 · 0.6.0 릴리스
 
 - 사람의 결정: engine-split, vscode-extension, ask-user를 main에 병합하고 push, 0.6.0 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS).

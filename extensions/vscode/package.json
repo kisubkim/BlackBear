@@ -51,6 +51,12 @@
         "icon": "$(add)"
       },
       {
+        "command": "blackbear.resume",
+        "title": "이전 대화 열기",
+        "category": "흑곰",
+        "icon": "$(history)"
+      },
+      {
         "command": "blackbear.cancel",
         "title": "응답 취소",
         "category": "흑곰",
@@ -76,6 +82,11 @@
       "view/title": [
         {
           "command": "blackbear.newSession",
+          "when": "view == blackbear.chat",
+          "group": "navigation"
+        },
+        {
+          "command": "blackbear.resume",
           "when": "view == blackbear.chat",
           "group": "navigation"
         },

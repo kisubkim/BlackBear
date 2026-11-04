@@ -38,7 +38,7 @@
 - 고르는 방법: ↑↓와 Enter, 번호 키, 마우스 클릭
 - "직접 입력…"을 고르면 입력창에 답을 씁니다. 그때 입력창의 Enter는 새 메시지가 아니라 질문의 답이 되고, Esc를 누르면 선택지로 돌아갑니다.
 - `0`이나 Esc는 "답하지 않기"입니다. Ctrl+C로 응답을 취소하면 질문도 닫힙니다.
-- 질문을 받을 화면이 없는 실행에서는 도구를 제공하지 않습니다(`ask_unavailable`). 한 번 묻고 끝나는 `blackbear ask`, 그리고 `serve --stdio`가 그렇습니다. 편집기 연동 프로토콜에 질문 요청을 넣는 일은 확장이 그 화면을 갖출 때 따로 정합니다.
+- 질문을 받을 화면이 없는 실행에서는 도구를 제공하지 않습니다(`ask_unavailable`). 한 번 묻고 끝나는 `blackbear ask`, 그리고 `serve --stdio`가 그렇습니다. `serve --stdio`는 0.7.0부터 편집기가 `initialize`에서 질문을 보여 줄 수 있다고 알릴 때만 제공합니다(`question` 요청, [EDITOR_PROTOCOL](../EDITOR_PROTOCOL.md) §3.3). VS Code 확장은 이를 알립니다.
 
 ### 4. 로그
 

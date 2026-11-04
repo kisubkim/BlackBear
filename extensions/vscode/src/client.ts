@@ -9,7 +9,11 @@ import type {
   ApprovalRequest,
   InitializeResult,
   PromptResult,
+  QuestionAnswer,
+  ResumeResult,
   ServerState,
+  SessionList,
+  UserQuestion,
 } from './protocol.js';
 import { SUPPORTED_PROTOCOL_VERSIONS } from './protocol.js';
 import { RpcConnection, RpcRequestError } from './rpc.js';
@@ -22,6 +26,9 @@ export interface ClientHandlers {
   onApproval: (id: string, request: ApprovalRequest) => void;
   /** The question is no longer open (answered, or the turn was cancelled). */
   onApprovalClosed: (id: string) => void;
+  /** A model question (ask_user); answer it with `answerQuestion`. */
+  onQuestion?: (id: string, question: UserQuestion) => void;
+  onQuestionClosed?: (id: string) => void;
   /** Diagnostics from the process's stderr (never shown in the chat). */
   onStderr: (text: string) => void;
   /** The process ended; `expected` is false when it was not asked to stop. */
@@ -53,6 +60,7 @@ export class BlackbearClient {
   private stopping = false;
   private exited: Promise<void> | undefined;
   private readonly approvals = new Map<string, (answer: ApprovalAnswer) => void>();
+  private readonly questions = new Map<string, (answer: QuestionAnswer) => void>();
 
   constructor(private readonly options: ClientOptions) {}
 
@@ -91,6 +99,7 @@ export class BlackbearClient {
         done = true;
         rpc.close();
         this.refuseApprovals();
+        this.dismissQuestions();
         if (this.child === child) {
           this.child = undefined;
           this.rpc = undefined;
@@ -107,7 +116,10 @@ export class BlackbearClient {
     this.exited = exited;
     let result: InitializeResult;
     try {
-      result = (await rpc.request('initialize')) as InitializeResult;
+      // Questions are offered to the model only when we say we can show them.
+      result = (await rpc.request('initialize', {
+        capabilities: { questions: this.options.handlers.onQuestion !== undefined },
+      })) as InitializeResult;
     } catch (err) {
       // Policy or configuration problem: nothing can run, so the process goes away.
       await this.stop();
@@ -140,6 +152,22 @@ export class BlackbearClient {
     return this.call('newSession') as Promise<ServerState>;
   }
 
+  sessions(all = false): Promise<SessionList> {
+    return this.call('sessions', { all }) as Promise<SessionList>;
+  }
+
+  resume(id: string): Promise<ResumeResult> {
+    return this.call('resume', { id }) as Promise<ResumeResult>;
+  }
+
+  answerQuestion(id: string, answer: QuestionAnswer): void {
+    const resolve = this.questions.get(id);
+    if (!resolve) return;
+    this.questions.delete(id);
+    resolve(answer);
+    this.options.handlers.onQuestionClosed?.(id);
+  }
+
   answerApproval(id: string, answer: ApprovalAnswer): void {
     const resolve = this.approvals.get(id);
     if (!resolve) return;
@@ -154,6 +182,7 @@ export class BlackbearClient {
     if (!child) return;
     this.stopping = true;
     this.refuseApprovals();
+    this.dismissQuestions();
     // Let the refusals reach the process before its input closes.
     await new Promise((resolve) => setImmediate(resolve));
     const exited = this.exited ?? Promise.resolve();
@@ -184,10 +213,14 @@ export class BlackbearClient {
     } else if (method === 'approvalCancelled') {
       const id = (params as { id?: unknown } | undefined)?.id;
       if (typeof id === 'string') this.answerApproval(id, { approved: false });
+    } else if (method === 'questionCancelled') {
+      const id = (params as { id?: unknown } | undefined)?.id;
+      if (typeof id === 'string') this.answerQuestion(id, { kind: 'dismissed' });
     }
   }
 
   private request(method: string, params: unknown, id: string): Promise<unknown> {
+    if (method === 'question') return this.question(params, id);
     if (method !== 'approval') return Promise.reject(new Error(`unknown method ${method}`));
     const request = (params as { request?: ApprovalRequest } | undefined)?.request;
     // A question without content cannot be shown, so it is refused.
@@ -196,6 +229,24 @@ export class BlackbearClient {
       this.approvals.set(id, resolve);
       this.options.handlers.onApproval(id, request);
     });
+  }
+
+  private question(params: unknown, id: string): Promise<unknown> {
+    const p = (params ?? {}) as { question?: unknown; options?: unknown };
+    const onQuestion = this.options.handlers.onQuestion;
+    const valid =
+      typeof p.question === 'string' &&
+      Array.isArray(p.options) &&
+      p.options.every((o) => typeof o === 'string');
+    if (!onQuestion || !valid) return Promise.resolve({ kind: 'dismissed' });
+    return new Promise((resolve) => {
+      this.questions.set(id, resolve);
+      onQuestion(id, { question: p.question as string, options: p.options as string[] });
+    });
+  }
+
+  private dismissQuestions(): void {
+    for (const id of [...this.questions.keys()]) this.answerQuestion(id, { kind: 'dismissed' });
   }
 
   private refuseApprovals(): void {

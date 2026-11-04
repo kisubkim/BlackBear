@@ -30,7 +30,46 @@ export interface InitializeResult extends ServerState {
   version: string;
   workspace: string;
   resumedMessages: number;
+  /** Additions the server supports (0.7.0+): "questions", "sessions". */
+  features?: string[];
+  /** The conversation the server resumed, if any. */
+  messages?: ShownMessage[];
 }
+
+/** User and assistant text of a saved conversation. */
+export interface ShownMessage {
+  role: 'user' | 'assistant';
+  text: string;
+}
+
+export interface SessionInfo {
+  id: string;
+  title: string;
+  preview: string;
+  updatedAt: string;
+  messageCount: number;
+  model: string;
+  sameWorkspace: boolean;
+  current: boolean;
+}
+
+export interface SessionList {
+  persistence: boolean;
+  sessions: SessionInfo[];
+}
+
+export interface ResumeResult extends ServerState {
+  messages: ShownMessage[];
+}
+
+/** A model question (ask_user, ADR 0019). */
+export interface UserQuestion {
+  question: string;
+  options: string[];
+}
+
+export type QuestionAnswer =
+  { kind: 'choice'; index: number } | { kind: 'text'; text: string } | { kind: 'dismissed' };
 
 export interface PromptResult {
   status: string;

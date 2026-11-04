@@ -255,3 +255,113 @@ describe('serve --stdio (ADR 0017)', () => {
     expect(logs).not.toContain(SECRET_PROMPT);
   });
 });
+
+describe('serve --stdio additions: questions and saved conversations', () => {
+  const asks: MockTurn[] = [
+    {
+      toolCalls: [
+        { name: 'ask_user', arguments: { question: '어느 쪽?', options: ['왼쪽', '오른쪽'] } },
+      ],
+    },
+    { text: '알겠습니다' },
+  ];
+  const toolResult = (s: ReturnType<typeof setup>) =>
+    s.out.find((m) => m.method === 'event' && m.params?.['type'] === 'tool_result')?.params;
+
+  it('sends questions to a client that can show them and passes the chosen option on', async () => {
+    const s = setup({}, asks);
+    s.input.send(req(1, 'initialize', { capabilities: { questions: true } }));
+    expect((await s.response(1)).result?.['features']).toEqual(['questions', 'sessions']);
+    s.input.send(req(2, 'prompt', { text: '골라' }));
+    const q = await s.waitFor((m) => m.method === 'question');
+    expect(String(q.id)).toMatch(/^bbq-/);
+    expect(q.params).toEqual({ question: '어느 쪽?', options: ['왼쪽', '오른쪽'] });
+    s.input.send({ jsonrpc: '2.0', id: q.id, result: { kind: 'choice', index: 1 } });
+    expect((await s.response(2)).result).toMatchObject({ status: 'completed' });
+    expect(toolResult(s)).toMatchObject({ toolName: 'ask_user', summary: '답: 오른쪽' });
+    s.input.end();
+    await s.done;
+  });
+
+  it('treats a typed answer as text and anything else as no answer', async () => {
+    const cases: [object, string][] = [
+      [{ result: { kind: 'text', text: '  가운데  ' } }, '답: 가운데'],
+      [{ result: { kind: 'choice', index: 7 } }, '답하지 않음'],
+      [{ result: { kind: 'text', text: '' } }, '답하지 않음'],
+      [{ error: { code: 1, message: 'x' } }, '답하지 않음'],
+    ];
+    for (const [answer, shown] of cases) {
+      const s = setup({}, asks);
+      s.input.send(req(1, 'initialize', { capabilities: { questions: true } }));
+      await s.response(1);
+      s.input.send(req(2, 'prompt', { text: '골라' }));
+      const q = await s.waitFor((m) => m.method === 'question');
+      s.input.send({ jsonrpc: '2.0', id: q.id, ...answer });
+      await s.response(2);
+      expect(toolResult(s)?.['summary']).toBe(shown);
+      s.input.end();
+      await s.done;
+    }
+  });
+
+  it('closes an open question when the turn is cancelled', async () => {
+    const s = setup({}, asks);
+    s.input.send(req(1, 'initialize', { capabilities: { questions: true } }));
+    await s.response(1);
+    s.input.send(req(2, 'prompt', { text: '골라' }));
+    const q = await s.waitFor((m) => m.method === 'question');
+    s.input.send({ jsonrpc: '2.0', method: 'cancel' });
+    await s.waitFor((m) => m.method === 'questionCancelled' && m.params?.['id'] === q.id);
+    expect((await s.response(2)).result).toMatchObject({ status: 'cancelled' });
+    s.input.end();
+    await s.done;
+  });
+
+  it('does not offer questions to a client that did not ask for them', async () => {
+    const s = setup({}, asks);
+    s.input.send(req(1, 'initialize'));
+    await s.response(1);
+    s.input.send(req(2, 'prompt', { text: '골라' }));
+    await s.response(2);
+    expect(s.out.some((m) => m.method === 'question')).toBe(false);
+    const denied = s.out.find((m) => m.method === 'event' && m.params?.['type'] === 'tool_denied');
+    expect(denied?.params).toMatchObject({ toolName: 'ask_user', reason: 'ask_unavailable' });
+    s.input.end();
+    await s.done;
+  });
+
+  it('lists saved conversations and resumes one with its messages', async () => {
+    const s = setup();
+    s.input.send(req(1, 'initialize'));
+    await s.response(1);
+    s.input.send(req(2, 'prompt', { text: '첫 대화' }));
+    const first = (await s.response(2)).result?.['sessionId'];
+    s.input.send(req(3, 'newSession'));
+    await s.response(3);
+    s.input.send(req(4, 'prompt', { text: '두 번째 대화' }));
+    await s.response(4);
+    s.input.send(req(5, 'sessions'));
+    const list = (await s.response(5)).result as {
+      persistence: boolean;
+      sessions: { id: string; current: boolean; messageCount: number; updatedAt: string }[];
+    };
+    expect(list.persistence).toBe(true);
+    expect(list.sessions).toHaveLength(2);
+    expect(list.sessions.filter((x) => x.current)).toHaveLength(1);
+    expect(Number.isNaN(Date.parse(list.sessions[0]!.updatedAt))).toBe(false);
+    s.input.send(req(6, 'resume', { id: first }));
+    const resumed = (await s.response(6)).result as {
+      sessionId: string;
+      messages: { role: string; text: string }[];
+    };
+    expect(resumed.sessionId).toBe(first);
+    expect(resumed.messages[0]).toEqual({ role: 'user', text: '첫 대화' });
+    expect(resumed.messages[1]?.role).toBe('assistant');
+    s.input.send(req(7, 'resume', { id: 'nope-nope' }));
+    expect((await s.response(7)).error?.code).toBe(RpcError.Blackbear);
+    s.input.send(req(8, 'resume', {}));
+    expect((await s.response(8)).error?.code).toBe(RpcError.InvalidParams);
+    s.input.end();
+    await s.done;
+  });
+});

@@ -3,7 +3,9 @@
 
 import { AGENT_MODES } from '@blackbear/policy';
 import type { AgentMode, ApprovalAnswer, ApprovalPort, ApprovalRequest } from '@blackbear/policy';
-import { toBlackbearError } from '@blackbear/shared';
+import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
+import type { ChatMessage } from '@blackbear/providers';
+import type { UserAnswer, UserQuestion, UserQuestionPort } from '@blackbear/tools';
 import type { Telemetry } from '@blackbear/telemetry';
 import { createProvider, createTelemetry } from './runtime.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
@@ -17,6 +19,16 @@ import type { Session, SessionOptions } from './session.js';
  * are the installed Blackbear's, exactly as in the terminal.
  */
 export const PROTOCOL_VERSION = 1;
+
+/**
+ * Additions within protocol version 1 that a client can look for in the
+ * `initialize` result (`features`): model questions (when the client says it
+ * can show them) and the saved-conversation list.
+ */
+export const PROTOCOL_FEATURES = ['questions', 'sessions'] as const;
+
+/** Longest typed answer accepted for a model question. */
+const ANSWER_MAX_CHARS = 2000;
 
 /** JSON-RPC error codes: the standard ones and the protocol's own (-32000 range). */
 export const RpcError = {
@@ -104,6 +116,84 @@ class ClientApprovals implements ApprovalPort {
   }
 }
 
+/**
+ * ask_user questions go to the client as requests (only when the client said
+ * in `initialize` that it can show them). A choice must name one of the
+ * options; anything else, an error answer or a cancelled turn is "no answer".
+ */
+class ClientQuestions implements UserQuestionPort {
+  private next = 1;
+  private readonly open = new Map<
+    string,
+    { question: UserQuestion; done: (a: UserAnswer) => void }
+  >();
+
+  constructor(private readonly send: (message: object) => void) {}
+
+  ask(question: UserQuestion, signal: AbortSignal): Promise<UserAnswer> {
+    if (signal.aborted) return Promise.resolve({ kind: 'dismissed' });
+    const id = `bbq-${this.next++}`;
+    return new Promise((resolve) => {
+      const done = (answer: UserAnswer): void => {
+        if (!this.open.delete(id)) return;
+        signal.removeEventListener('abort', onAbort);
+        resolve(answer);
+      };
+      const onAbort = (): void => {
+        done({ kind: 'dismissed' });
+        this.send({ jsonrpc: '2.0', method: 'questionCancelled', params: { id } });
+      };
+      this.open.set(id, { question, done });
+      signal.addEventListener('abort', onAbort, { once: true });
+      this.send({
+        jsonrpc: '2.0',
+        id,
+        method: 'question',
+        params: { question: question.question, options: question.options },
+      });
+    });
+  }
+
+  static owns(id: Id): boolean {
+    return String(id).startsWith('bbq-');
+  }
+
+  answer(id: Id, result: unknown): void {
+    const entry = this.open.get(String(id));
+    if (!entry) return;
+    const r = record(result);
+    const index = r['index'];
+    const text = r['text'];
+    if (r['kind'] === 'choice' && typeof index === 'number' && Number.isInteger(index)) {
+      const option = entry.question.options[index];
+      entry.done(
+        option === undefined ? { kind: 'dismissed' } : { kind: 'choice', index, text: option },
+      );
+    } else if (r['kind'] === 'text' && typeof text === 'string' && text.trim() !== '') {
+      entry.done({ kind: 'text', text: text.trim().slice(0, ANSWER_MAX_CHARS) });
+    } else {
+      entry.done({ kind: 'dismissed' });
+    }
+  }
+
+  refuseAll(): void {
+    for (const entry of [...this.open.values()]) entry.done({ kind: 'dismissed' });
+  }
+}
+
+/** User and assistant text of a saved conversation, for the editor to show. */
+function displayMessages(
+  messages: readonly ChatMessage[],
+): { role: 'user' | 'assistant'; text: string }[] {
+  const shown: { role: 'user' | 'assistant'; text: string }[] = [];
+  for (const m of messages) {
+    if ((m.role === 'user' || m.role === 'assistant') && m.content.trim() !== '') {
+      shown.push({ role: m.role, text: m.content });
+    }
+  }
+  return shown;
+}
+
 /** Runs the editor protocol until the input ends or the client asks to shut down. */
 export async function serve(options: ServeOptions): Promise<number> {
   const { runtime, input, write } = options;
@@ -111,6 +201,7 @@ export async function serve(options: ServeOptions): Promise<number> {
   const { logger } = runtime;
   const send = (message: object): void => write(JSON.stringify(message));
   const approvals = new ClientApprovals(send);
+  const questions = new ClientQuestions(send);
   let session: Session | undefined;
   let telemetry: Telemetry | undefined;
   let turn: AbortController | undefined;
@@ -136,19 +227,23 @@ export async function serve(options: ServeOptions): Promise<number> {
     sessionId: s.recorder?.currentId ?? null,
   });
 
-  const initialize = async (id: Id): Promise<void> => {
+  const initialize = async (id: Id, params: Record<string, unknown>): Promise<void> => {
     if (session)
       return reply(id, {
         protocolVersion: PROTOCOL_VERSION,
         version: runtime.version,
         workspace: runtime.io.cwd,
+        features: [...PROTOCOL_FEATURES],
         ...state(session),
       });
+    // Questions are offered to the model only when the client can show them.
+    const canAsk = record(record(params['capabilities']))['questions'] === true;
     try {
       telemetry = createTelemetry(runtime, deps);
       session = await createSession(runtime, options.provider ?? createProvider(runtime, deps), {
         ...options.sessionOptions,
         approvals,
+        ...(canAsk ? { questions } : {}),
         telemetry,
       });
     } catch (err) {
@@ -162,6 +257,8 @@ export async function serve(options: ServeOptions): Promise<number> {
       version: runtime.version,
       workspace: runtime.io.cwd,
       resumedMessages: session.resumed?.messages.length ?? 0,
+      messages: displayMessages(session.resumed?.messages ?? []),
+      features: [...PROTOCOL_FEATURES],
       ...state(session),
     });
   };
@@ -169,9 +266,15 @@ export async function serve(options: ServeOptions): Promise<number> {
   const prompt = (id: Id, s: Session, text: string): void => {
     const controller = new AbortController();
     turn = controller;
+    // The turn is over before the reply goes out, so the client may send the
+    // next request (new conversation, mode) as soon as it has the reply.
+    const finish = (): void => {
+      if (turn === controller) turn = undefined;
+    };
     const run = s.agent
       .runTurn(text, controller.signal)
       .then((result) => {
+        finish();
         reply(id, {
           status: result.status,
           text: result.text,
@@ -182,9 +285,9 @@ export async function serve(options: ServeOptions): Promise<number> {
             : {}),
         });
       })
-      .catch((err: unknown) => failWith(id, err))
-      .finally(() => {
-        if (turn === controller) turn = undefined;
+      .catch((err: unknown) => {
+        finish();
+        failWith(id, err);
       });
     turns.push(run);
   };
@@ -197,8 +300,11 @@ export async function serve(options: ServeOptions): Promise<number> {
     }
     if (method === undefined) {
       // A response to one of our approval questions.
-      if (id !== undefined)
-        approvals.answer(id, message.error === undefined ? message.result : null);
+      if (id !== undefined) {
+        const result = message.error === undefined ? message.result : null;
+        if (ClientQuestions.owns(id)) questions.answer(id, result);
+        else approvals.answer(id, result);
+      }
       return;
     }
     const params = record(message.params);
@@ -209,7 +315,7 @@ export async function serve(options: ServeOptions): Promise<number> {
     if (id === undefined) return; // other notifications are ignored
     switch (method) {
       case 'initialize':
-        return initialize(id);
+        return initialize(id, params);
       case 'shutdown':
         stopping = true;
         turn?.abort();
@@ -241,7 +347,41 @@ export async function serve(options: ServeOptions): Promise<number> {
         if (turn) return fail(id, RpcError.Busy, '응답 중에는 새 대화를 시작할 수 없습니다.');
         if (session.recorder) session.recorder.startNew();
         else session.agent.conversation.clear();
+        // As /new in the terminal: "for this session" approvals end with the conversation.
+        session.agent.resetApprovals();
         return reply(id, state(session));
+      case 'sessions': {
+        const recorder = session.recorder;
+        if (!recorder) return reply(id, { persistence: false, sessions: [] });
+        const list = recorder.list(params['all'] === true, 50);
+        return reply(id, {
+          persistence: true,
+          sessions: list.map((s) => ({
+            id: s.id,
+            title: s.title,
+            preview: s.preview,
+            updatedAt: s.updatedAt.toISOString(),
+            messageCount: s.messageCount,
+            model: s.model,
+            sameWorkspace: s.sameWorkspace,
+            current: s.id === recorder.currentId,
+          })),
+        });
+      }
+      case 'resume': {
+        const target = params['id'];
+        if (typeof target !== 'string' || target.trim() === '') {
+          return fail(id, RpcError.InvalidParams, 'id가 비어 있습니다.');
+        }
+        if (turn) return fail(id, RpcError.Busy, '응답 중에는 다른 대화를 열 수 없습니다.');
+        if (!session.recorder) {
+          throw new BlackbearError(ErrorCode.SessionStoreFailed, '대화 저장이 꺼져 있습니다.');
+        }
+        // The mode stays as it is, as in the terminal's /resume.
+        const loaded = session.recorder.resume(target);
+        session.agent.resetApprovals();
+        return reply(id, { ...state(session), messages: displayMessages(loaded.messages) });
+      }
       default:
         return fail(id, RpcError.MethodNotFound, `알 수 없는 메서드입니다: ${method}`);
     }
@@ -269,6 +409,7 @@ export async function serve(options: ServeOptions): Promise<number> {
   } finally {
     turn?.abort();
     approvals.refuseAll();
+    questions.refuseAll();
     await Promise.allSettled(turns);
     session?.close();
     await telemetry?.shutdown();

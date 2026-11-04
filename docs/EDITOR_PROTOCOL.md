@@ -13,26 +13,37 @@ VS Code 같은 편집기 확장이 흑곰을 쓰는 방법입니다. 설계 이�
 
 ## 2. 편집기 → 흑곰
 
-| 메서드       | 종류 | 파라미터   | 결과                                                                |
-| ------------ | ---- | ---------- | ------------------------------------------------------------------- |
-| `initialize` | 요청 | 없음       | `protocolVersion`, `version`, `workspace`, `resumedMessages`, 상태  |
-| `prompt`     | 요청 | `{ text }` | 응답이 끝나면 `status`, `text`, `iterations`, `sessionId`, `error?` |
-| `cancel`     | 알림 | 없음       | (응답 없음) 진행 중인 응답 취소                                     |
-| `setMode`    | 요청 | `{ mode }` | 상태 (모드는 관리자 정책이 허용하는 범위로 낮춰짐)                  |
-| `status`     | 요청 | 없음       | 상태                                                                |
-| `newSession` | 요청 | 없음       | 상태 (새 대화 시작, 이전 대화는 저장된 채로)                        |
-| `shutdown`   | 요청 | 없음       | `{}` 후 종료                                                        |
+| 메서드       | 종류 | 파라미터            | 결과                                                                                       |
+| ------------ | ---- | ------------------- | ------------------------------------------------------------------------------------------ |
+| `initialize` | 요청 | `{ capabilities? }` | `protocolVersion`, `version`, `workspace`, `resumedMessages`, `messages`, `features`, 상태 |
+| `prompt`     | 요청 | `{ text }`          | 응답이 끝나면 `status`, `text`, `iterations`, `sessionId`, `error?`                        |
+| `cancel`     | 알림 | 없음                | (응답 없음) 진행 중인 응답 취소                                                            |
+| `setMode`    | 요청 | `{ mode }`          | 상태 (모드는 관리자 정책이 허용하는 범위로 낮춰짐)                                         |
+| `status`     | 요청 | 없음                | 상태                                                                                       |
+| `newSession` | 요청 | 없음                | 상태 (새 대화 시작, 이전 대화는 저장된 채로)                                               |
+| `shutdown`   | 요청 | 없음                | `{}` 후 종료                                                                               |
+| `sessions`   | 요청 | `{ all? }`          | 저장된 대화 목록 (0.7.0부터, §2.1)                                                         |
+| `resume`     | 요청 | `{ id }`            | 상태와 `messages` (저장된 대화 열기, 0.7.0부터)                                            |
 
 - **상태**: `{ model, mode, modes, exec, sessionId }`
   - `modes`: 지금 고를 수 있는 모드(`plan`, `manual`, `auto-edit`, `auto` 중 정책이 허용한 것)
   - `exec`: 명령 실행이 꺼져 있으면 `null`, 켜져 있으면 `{ label, level }`. `level`이 `L0`이면 격리 없음이므로 **화면에 항상 "격리 없음"을 표시**해야 합니다.
 - `initialize`를 먼저 보내야 합니다. 이때 정책을 검사하고 모델 서버 연결을 준비합니다. 정책이 서버를 허용하지 않는 등 문제가 있으면 오류 응답(`-32000`, `data.code`에 `BB_` 코드)이 옵니다.
-- `prompt`는 한 번에 하나만 처리합니다. 응답 중에 또 보내면 `-32002` 오류입니다. 응답 중에도 `cancel`, 승인 답, `status`는 보낼 수 있습니다.
+- `prompt`는 한 번에 하나만 처리합니다. 응답 중에 또 보내면 `-32002` 오류입니다. 응답 중에도 `cancel`, 승인 답, 질문 답, `status`는 보낼 수 있습니다. `prompt`의 결과가 오면 그 응답은 끝난 것이라 바로 다음 요청을 보낼 수 있습니다.
+- `initialize`의 `capabilities.questions: true`는 편집기가 모델의 선택지 질문(§3.3)을 보여 줄 수 있다는 뜻입니다. 보내지 않으면 흑곰은 모델에 `ask_user` 도구를 주지 않습니다.
+- `features`: 이 흑곰이 지원하는 추가 기능(0.7.0부터 `["questions", "sessions"]`). 0.6.0은 이 값을 보내지 않으니, 없으면 지원하지 않는 것으로 봅니다.
+- `messages`: 흑곰이 이어서 연 대화(`--resume`, `--continue`)가 있으면 그 사용자·답변 글(`{ role: "user" | "assistant", text }` 배열). 도구 호출과 결과는 들어가지 않습니다.
+
+### 2.1 저장된 대화
+
+- `sessions`: `{ persistence, sessions: [{ id, title, preview, updatedAt, messageCount, model, sameWorkspace, current }] }`. 이 작업 폴더의 최근 대화가 최대 50개 옵니다(`all: true`면 모든 폴더). 대화 저장이 꺼져 있으면 `persistence: false`와 빈 목록입니다.
+- `resume`: 그 대화를 열고 상태와 `messages`를 돌려줍니다. 이후 요청은 그 대화에 이어집니다. 모드는 그대로이고, "이 세션 동안 허용"은 초기화됩니다(터미널의 `/resume`과 같음). 없는 ID는 `-32000`(`BB_` 코드), 응답 중에는 `-32002`입니다.
+- `newSession`도 "이 세션 동안 허용"을 초기화합니다(터미널의 `/new`와 같음).
 
 예:
 
 ```json
-{"jsonrpc":"2.0","id":1,"method":"initialize"}
+{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"questions":true}}}
 {"jsonrpc":"2.0","id":2,"method":"prompt","params":{"text":"README 요약해줘"}}
 {"jsonrpc":"2.0","method":"cancel"}
 ```
@@ -72,9 +83,26 @@ VS Code 같은 편집기 확장이 흑곰을 쓰는 방법입니다. 설계 이�
 - `approved: true`가 아닌 답, 오류 응답은 모두 **거부**로 처리합니다.
 - 답하기 전에 응답이 취소되면 흑곰이 `approvalCancelled` 알림(`{ id }`)을 보내고 거부로 처리합니다. 편집기는 열린 승인 창을 닫으면 됩니다.
 
-### 3.3 아직 없는 것
+### 3.3 `question` 요청 (모델의 선택지 질문, 0.7.0부터)
 
-- 모델의 선택지 질문(`ask_user`, [ADR 0019](ADR/0019-ask-user.md))은 편집기 연동에서는 아직 제공하지 않습니다. 모델에 도구가 제공되지 않으므로 질문은 응답 본문에 나옵니다.
+편집기가 `initialize`에서 `capabilities.questions: true`를 보냈을 때만 옵니다([ADR 0019](ADR/0019-ask-user.md)).
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "bbq-1",
+  "method": "question",
+  "params": { "question": "어느 언어로 쓸까요?", "options": ["English", "Korean"] }
+}
+```
+
+- 편집기는 같은 `id`로 답합니다.
+  - 선택: `{"kind":"choice","index":1}` (`options`의 0부터 센 번호)
+  - 직접 입력: `{"kind":"text","text":"둘 다"}` (2000자까지)
+  - 답하지 않음: `{"kind":"dismissed"}`
+- 범위를 벗어난 번호, 빈 글, 그 밖의 값, 오류 응답은 모두 "답하지 않음"으로 처리합니다. 모델은 답을 추측하지 않고 응답을 마칩니다.
+- 답하기 전에 응답이 취소되면 `questionCancelled` 알림(`{ id }`)이 옵니다. 편집기는 질문을 닫으면 됩니다.
+- 질문 ID는 `bbq-`로 시작해 승인 요청 ID(`bb-`)와 겹치지 않습니다.
 
 ## 4. 오류 코드
 
@@ -91,3 +119,4 @@ VS Code 같은 편집기 확장이 흑곰을 쓰는 방법입니다. 설계 이�
 ## 5. 버전
 
 - `protocolVersion`은 지금 `1`입니다. 호환되지 않게 바뀌면 올립니다. 확장은 `initialize` 결과의 값을 확인하세요.
+- 호환되는 추가(새 메서드, 새 요청)는 버전을 올리지 않고 `features`로 알립니다.

@@ -9,8 +9,15 @@ import { ChatModel } from './chat.js';
 import type { Snapshot } from './chat.js';
 import { BlackbearClient } from './client.js';
 import { locateBlackbear, serveArgs } from './locate.js';
+import { applyHunks } from './patch.js';
 import { MODE_DESCRIPTIONS, MODE_LABELS, isUnisolated } from './protocol.js';
-import type { ApprovalRequest, InitializeResult } from './protocol.js';
+import type {
+  ApprovalRequest,
+  ChangePreview,
+  InitializeResult,
+  QuestionAnswer,
+  UserQuestion,
+} from './protocol.js';
 
 /**
  * VS Code side (ADR 0018): a chat view that talks to the installed Blackbear
@@ -26,7 +33,34 @@ type ViewMessage =
   | { type: 'cancel' }
   | { type: 'approve'; id: string; scope: 'once' | 'session' }
   | { type: 'deny'; id: string }
-  | { type: 'command'; command: 'newSession' | 'setMode' | 'restart' | 'showLog' };
+  | { type: 'answerQuestion'; id: string; answer: QuestionAnswer }
+  | { type: 'openDiff'; row?: number; approval?: string }
+  | { type: 'openFile'; row: number }
+  | { type: 'copy'; text: string }
+  | { type: 'command'; command: 'newSession' | 'setMode' | 'restart' | 'showLog' | 'resume' };
+
+/** Read-only documents for the diff editor: the other side of a change. */
+export const DIFF_SCHEME = 'blackbear-diff';
+
+class DiffDocuments implements vscode.TextDocumentContentProvider {
+  private next = 1;
+  private readonly texts = new Map<string, string>();
+
+  /** Keeps the latest documents only; older ones are dropped. */
+  add(path: string, text: string, label: string): vscode.Uri {
+    const key = String(this.next++);
+    this.texts.set(key, text);
+    if (this.texts.size > 40) this.texts.delete(this.texts.keys().next().value as string);
+    return vscode.Uri.from({ scheme: DIFF_SCHEME, path: `/${label}/${path}`, query: key });
+  }
+
+  provideTextDocumentContent(uri: vscode.Uri): string {
+    return this.texts.get(uri.query) ?? '';
+  }
+}
+
+/** How a change was shown: side by side, or the preview itself when that was not possible. */
+export type DiffShown = 'side-by-side' | 'preview' | 'refused';
 
 /** Programmatic access for the extension's own integration test (test mode only). */
 export interface TestApi {
@@ -36,6 +70,12 @@ export interface TestApi {
   answer(id: string, approved: boolean): void;
   /** Same request as the mode picker, without the picker. */
   setMode(mode: string): Promise<void>;
+  answerQuestion(id: string, answer: QuestionAnswer): void;
+  /** Opens the change of a file row (or an open approval) in the diff editor. */
+  openDiff(target: { row?: number; approval?: string }): Promise<DiffShown>;
+  /** Saved conversations of this folder, then opens the one with `id`. */
+  sessionIds(): Promise<string[]>;
+  resume(id: string): Promise<void>;
 }
 
 class Controller implements vscode.WebviewViewProvider {
@@ -45,10 +85,12 @@ class Controller implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private renderTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly status: vscode.StatusBarItem;
+  private features: readonly string[] = [];
 
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly output: vscode.OutputChannel,
+    private readonly diffs: DiffDocuments,
   ) {
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.status.command = 'blackbear.setMode';
@@ -110,6 +152,11 @@ class Controller implements vscode.WebviewViewProvider {
           this.model.closeApproval(id);
           this.render();
         },
+        onQuestion: (id, question) => this.onQuestion(id, question),
+        onQuestionClosed: (id) => {
+          this.model.closeQuestion(id);
+          this.render();
+        },
         onStderr: (text) => this.output.append(text),
         onExit: (code, expected) => {
           if (this.client !== client) return;
@@ -139,6 +186,8 @@ class Controller implements vscode.WebviewViewProvider {
     );
     this.model.connection = 'ready';
     this.model.state = info;
+    this.features = info.features ?? [];
+    if (info.messages && info.messages.length > 0) this.model.load(info.messages);
     if (info.resumedMessages > 0) {
       this.model.addNotice(`이전 대화(메시지 ${info.resumedMessages}개)를 이어서 진행합니다.`);
     }
@@ -232,6 +281,151 @@ class Controller implements vscode.WebviewViewProvider {
     this.render();
   }
 
+  /** Lists the saved conversations of this folder and opens the chosen one. */
+  async chooseSession(): Promise<void> {
+    await this.ensureStarted();
+    const client = this.client;
+    if (!client) return;
+    if (!this.features.includes('sessions')) {
+      void vscode.window.showWarningMessage(
+        '설치된 흑곰이 이전 대화 열기를 지원하지 않습니다. 흑곰을 확장과 같은 버전으로 올리세요.',
+      );
+      return;
+    }
+    if (this.model.busy) {
+      void vscode.window.showWarningMessage('응답이 끝난 뒤에 다른 대화를 열 수 있습니다.');
+      return;
+    }
+    try {
+      const list = await client.sessions();
+      if (!list.persistence) {
+        void vscode.window.showInformationMessage('대화 저장이 꺼져 있어 이전 대화가 없습니다.');
+        return;
+      }
+      const picked = await vscode.window.showQuickPick(
+        list.sessions.map((s) => ({
+          label: s.title || s.preview || s.id.slice(0, 8),
+          description: `${s.current ? '현재 · ' : ''}${new Date(s.updatedAt).toLocaleString()} · 메시지 ${s.messageCount}개`,
+          detail: s.preview,
+          id: s.id,
+        })),
+        { title: '흑곰: 이전 대화 열기 (이 작업 폴더)', matchOnDetail: true },
+      );
+      if (picked) await this.resume(picked.id);
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  async resume(id: string): Promise<void> {
+    if (!this.client) return;
+    const result = await this.client.resume(id);
+    const { messages, ...state } = result;
+    this.model.state = state;
+    this.model.clear();
+    this.model.load(messages);
+    this.model.addNotice('이전 대화를 열었습니다. 이어서 요청할 수 있습니다.');
+    this.updateStatus();
+    this.render();
+  }
+
+  answerQuestion(id: string, answer: QuestionAnswer): void {
+    const question = this.model.question(id);
+    if (!question) return;
+    // Only answers the question can have go back to Blackbear.
+    let checked: QuestionAnswer = { kind: 'dismissed' };
+    if (answer.kind === 'choice' && question.options[answer.index] !== undefined) {
+      checked = { kind: 'choice', index: answer.index };
+    } else if (answer.kind === 'text' && typeof answer.text === 'string' && answer.text.trim()) {
+      checked = { kind: 'text', text: answer.text.trim() };
+    }
+    this.client?.answerQuestion(id, checked);
+  }
+
+  private onQuestion(id: string, question: UserQuestion): void {
+    this.model.openQuestion(id, question);
+    this.render();
+    if (this.view) this.view.show(true);
+    else void vscode.commands.executeCommand('blackbear.chat.focus');
+  }
+
+  /** Workspace file of a change; null when the path would leave the folder. */
+  private fileOf(preview: ChangePreview): vscode.Uri | null {
+    const folder = vscode.workspace.workspaceFolders?.[0];
+    const parts = preview.path.split('/');
+    if (!folder || preview.path.startsWith('/') || /^[A-Za-z]:/.test(preview.path)) return null;
+    if (parts.some((p) => p === '..' || p === '')) return null;
+    return vscode.Uri.joinPath(folder.uri, ...parts);
+  }
+
+  private async readText(uri: vscode.Uri): Promise<string | null> {
+    try {
+      return new TextDecoder('utf-8').decode(await vscode.workspace.fs.readFile(uri));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Shows a change in the diff editor. A written change (file row) compares
+   * the file before it with the file now; an open approval compares the file
+   * now with what Blackbear proposes. When the preview was cut or the file
+   * changed since, the preview itself opens as a diff document.
+   */
+  async openDiff(target: { row?: number; approval?: string }): Promise<DiffShown> {
+    const applied = target.row !== undefined;
+    const preview =
+      target.row !== undefined
+        ? this.model.rowPreview(target.row)
+        : target.approval !== undefined
+          ? this.model.approvalPreview(target.approval)
+          : undefined;
+    if (!preview) return 'refused';
+    const file = this.fileOf(preview);
+    if (!file) return 'refused';
+    const current = preview.created && !applied ? '' : await this.readText(file);
+    if (current !== null) {
+      if (applied) {
+        const before = preview.created ? '' : applyHunks(current, preview.lines, 'reverse');
+        if (before !== null) {
+          const left = this.diffs.add(preview.path, before, '변경 전');
+          await vscode.commands.executeCommand(
+            'vscode.diff',
+            left,
+            file,
+            `${preview.path} (흑곰 변경 전 ↔ 지금)`,
+          );
+          return 'side-by-side';
+        }
+      } else {
+        const after = applyHunks(current, preview.lines, 'forward');
+        if (after !== null) {
+          const left = preview.created ? this.diffs.add(preview.path, '', '새 파일') : file;
+          const right = this.diffs.add(preview.path, after, '흑곰 제안');
+          await vscode.commands.executeCommand(
+            'vscode.diff',
+            left,
+            right,
+            `${preview.path} (지금 ↔ 흑곰 제안)`,
+          );
+          return 'side-by-side';
+        }
+      }
+    }
+    const doc = await vscode.workspace.openTextDocument(
+      this.diffs.add(`${preview.path}.diff`, `${preview.lines.join('\n')}\n`, '미리보기'),
+    );
+    await vscode.languages.setTextDocumentLanguage(doc, 'diff');
+    await vscode.window.showTextDocument(doc, { preview: true });
+    return 'preview';
+  }
+
+  async openFile(row: number): Promise<void> {
+    const preview = this.model.rowPreview(row);
+    const file = preview ? this.fileOf(preview) : null;
+    if (file) await vscode.window.showTextDocument(file, { preview: true });
+  }
+
   answer(id: string, approved: boolean, scope: 'once' | 'session' = 'once'): void {
     if (!this.model.hasApproval(id)) return;
     this.client?.answerApproval(id, approved ? { approved: true, scope } : { approved: false });
@@ -262,6 +456,26 @@ class Controller implements vscode.WebviewViewProvider {
         return;
       case 'deny':
         this.answer(String(message.id), false);
+        return;
+      case 'answerQuestion':
+        if (message.answer && typeof message.answer === 'object') {
+          this.answerQuestion(String(message.id), message.answer);
+        }
+        return;
+      case 'openDiff':
+        void this.openDiff({
+          ...(typeof message.row === 'number' ? { row: message.row } : {}),
+          ...(typeof message.approval === 'string' ? { approval: message.approval } : {}),
+        });
+        return;
+      case 'copy':
+        if (typeof message.text === 'string') {
+          void vscode.env.clipboard.writeText(message.text);
+          void vscode.window.setStatusBarMessage('흑곰: 코드를 복사했습니다.', 2000);
+        }
+        return;
+      case 'openFile':
+        if (typeof message.row === 'number') void this.openFile(message.row);
         return;
       case 'command':
         void vscode.commands.executeCommand(`blackbear.${message.command}`);
@@ -334,6 +548,7 @@ class Controller implements vscode.WebviewViewProvider {
 <div id="banner" hidden></div>
 <div id="problem" hidden></div>
 <main id="rows" aria-live="polite"></main>
+<section id="questions"></section>
 <section id="approvals"></section>
 <form id="composer">
 <textarea id="input" rows="3" placeholder="흑곰에게 요청하기 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
@@ -360,6 +575,13 @@ class Controller implements vscode.WebviewViewProvider {
         this.updateStatus();
         this.render();
       },
+      answerQuestion: (id, answer) => this.answerQuestion(id, answer),
+      openDiff: (target) => this.openDiff(target),
+      sessionIds: async () => {
+        await this.ensureStarted();
+        return ((await this.client?.sessions())?.sessions ?? []).map((s) => s.id);
+      },
+      resume: (id) => this.resume(id),
     };
   }
 }
@@ -372,11 +594,14 @@ let controller: Controller | undefined;
 
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   const output = vscode.window.createOutputChannel('흑곰');
-  const c = new Controller(context, output);
+  const diffs = new DiffDocuments();
+  const c = new Controller(context, output, diffs);
   controller = c;
   context.subscriptions.push(
     output,
     vscode.window.registerWebviewViewProvider('blackbear.chat', c),
+    vscode.workspace.registerTextDocumentContentProvider(DIFF_SCHEME, diffs),
+    vscode.commands.registerCommand('blackbear.resume', () => c.chooseSession()),
     vscode.commands.registerCommand('blackbear.newSession', () => c.newSession()),
     vscode.commands.registerCommand('blackbear.cancel', () => c.cancel()),
     vscode.commands.registerCommand('blackbear.setMode', () => c.chooseMode()),

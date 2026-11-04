@@ -193,7 +193,9 @@ describe('ChatModel', () => {
     m.apply({ type: 'turn_end', status: 'cancelled', iterations: 2 });
     const rows = m.snapshot().rows;
     expect(rows.map((r) => r.kind)).toEqual(['user', 'assistant', 'tool', 'tool', 'notice']);
-    expect(rows[1]).toEqual({ kind: 'assistant', text: '읽어 볼게요', streaming: false });
+    expect(rows[1]).toMatchObject({ kind: 'assistant', text: '읽어 볼게요', streaming: false });
+    // Snapshots carry the answer read as Markdown.
+    expect(rows[1]).toHaveProperty('blocks', [{ t: 'p', c: [{ t: 'text', s: '읽어 볼게요' }] }]);
     expect(rows[2]).toMatchObject({ status: 'ok', summary: 'a.ts', result: 'a.ts (3줄)' });
     expect((rows[2] as { detail: string }).detail).toHaveLength(4000);
     expect(rows[3]).toMatchObject({ status: 'denied', detail: '사용자가 승인하지 않았습니다' });
