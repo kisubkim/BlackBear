@@ -25,6 +25,27 @@ import {
 } from './schema.js';
 import type { AdminPolicy, UserConfig } from './schema.js';
 
+/**
+ * Iteration limits: the admin value is the ceiling and the user's setting can
+ * only lower it. An unset user value leaves the admin value as it is.
+ */
+function iterationLimits(
+  admin: number,
+  user: number | undefined,
+  notes: PolicyNote[],
+): EffectivePolicy['agent'] {
+  const ceiling = Math.min(admin, HARD_MAX_ITERATIONS);
+  if (user === undefined) return { maxIterations: ceiling, adminMaxIterations: ceiling };
+  if (user > ceiling) {
+    notes.push({ kind: 'user_limit_capped', detail: `agent.maxIterations ${user} → ${ceiling}` });
+  }
+  return {
+    maxIterations: Math.min(user, ceiling),
+    adminMaxIterations: ceiling,
+    userMaxIterations: user,
+  };
+}
+
 /** The question tool that is on by default (ADR 0019). */
 export const ASK_USER_TOOL = 'ask_user';
 
@@ -112,7 +133,14 @@ export interface EffectivePolicy {
   approval: ApprovalRules;
   /** Modes the admin lets users pick; always contains "plan". */
   modes: readonly AgentMode[];
-  agent: { maxIterations: number };
+  agent: {
+    /** Model calls per turn: the admin limit, lowered by the user's setting. */
+    maxIterations: number;
+    /** The admin limit (or the built-in default without an admin value), capped by HARD_MAX_ITERATIONS. */
+    adminMaxIterations: number;
+    /** The user's own lower limit, if set. */
+    userMaxIterations?: number;
+  };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
   /** Files pasted with Alt+V. */
   attachments: { outsideWorkspace: boolean; maxTextBytes: number };
@@ -240,7 +268,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       files: filePolicy([], user.config.restrictions.deniedFiles, notes),
       approval: { read: 'deny', write: 'deny', commit: 'deny', execute: 'deny', network: 'deny' },
       modes: ['plan'],
-      agent: { maxIterations: Math.min(user.config.agent.maxIterations, DEFAULT_MAX_ITERATIONS) },
+      agent: iterationLimits(DEFAULT_MAX_ITERATIONS, user.config.agent.maxIterations, notes),
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
       telemetry: TELEMETRY_OFF,
@@ -304,14 +332,8 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   const adminTools = [...policy.tools.allowed.filter((t) => t !== ASK_USER_TOOL), ...askUser];
   const tools = sortedUnique(adminTools.filter((t) => !disabled.has(t)));
 
-  const ceiling = Math.min(policy.agent.maxIterations, HARD_MAX_ITERATIONS);
-  if (user.config.agent.maxIterations > ceiling) {
-    notes.push({
-      kind: 'user_limit_capped',
-      detail: `agent.maxIterations ${user.config.agent.maxIterations} → ${ceiling}`,
-    });
-  }
-  const maxIterations = Math.min(user.config.agent.maxIterations, ceiling);
+  const agent = iterationLimits(policy.agent.maxIterations, user.config.agent.maxIterations, notes);
+  const { maxIterations } = agent;
 
   // Level 3: model profiles, each bounded by the global tool list and limits.
   const profiles: Record<string, ModelProfile> = {};
@@ -371,7 +393,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     files: filePolicy(policy.files.deny, user.config.restrictions.deniedFiles, notes),
     approval: approvalRules(policy, user.config, notes),
     modes: adminModes(policy),
-    agent: { maxIterations },
+    agent,
     session: sessionPolicy(
       user.config,
       policy.session.persistence,

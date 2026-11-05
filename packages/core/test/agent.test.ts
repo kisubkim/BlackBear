@@ -70,7 +70,7 @@ function harness(
     policy: options.policy ?? policyFrom(ADMIN),
     events: dispatcher,
     logger: new Logger({ level: 'debug', sink }),
-    maxIterations: options.maxIterations ?? 8,
+    ...(options.maxIterations === undefined ? {} : { maxIterations: options.maxIterations }),
     turnTimeoutMs: options.turnTimeoutMs ?? 5_000,
     maxContextChars: 100_000,
     contextTokens: options.contextTokens,
@@ -138,6 +138,36 @@ describe('Agent loop', () => {
       policy: policyFrom({ ...ADMIN, agent: { maxIterations: 4 } }),
     });
     expect(agent.maxIterations).toBe(4);
+  });
+
+  it('says which setting set the limit when a turn stops at it, and that it can go on', async () => {
+    const { agent } = harness({
+      script: Array(10).fill(loopForever),
+      policy: policyFrom(
+        { ...ADMIN, agent: { maxIterations: 20 } },
+        { agent: { maxIterations: 2 } },
+      ),
+    });
+    // Without a caller limit the policy decides: the user's 2 below the admin's 20.
+    const limit = agent.iterationLimit();
+    expect(limit.value).toBe(2);
+    expect(limit.by).toBe('사용자 설정 agent.maxIterations');
+    const result = await agent.runTurn('loop');
+    expect(result.status).toBe('max_iterations');
+    expect(result.iterations).toBe(2);
+    const message = result.error?.message ?? '';
+    expect(message).toContain('최대 반복 횟수(2회');
+    expect(message).toContain('관리자 정책 agent.maxIterations 20');
+    expect(message).toContain('사용자 설정 agent.maxIterations 2 (적용)');
+    expect(message).toContain('"계속"');
+  });
+
+  it('runs up to the admin limit when the user sets none', () => {
+    const { agent } = harness({ policy: policyFrom({ ...ADMIN, agent: { maxIterations: 20 } }) });
+    expect(agent.iterationLimit()).toMatchObject({
+      value: 20,
+      by: '관리자 정책 agent.maxIterations',
+    });
   });
 
   it('denies shell tools even when allowlisted, and never executes them', async () => {

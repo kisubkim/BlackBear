@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_POLICY_OVERRIDE_ENV,
+  DEFAULT_MAX_ITERATIONS,
   HARD_MAX_ITERATIONS,
   UserConfigSchema,
   effectiveMode,
@@ -143,10 +144,33 @@ describe('model security profiles', () => {
       // No ceiling of its own: only the admin's modes limit it.
       maxMode: 'auto',
       tools: ['ask_user', 'current_time'],
-      // Global limit = min(admin 10, user default 8).
-      maxIterations: 8,
+      // Global limit = the admin's 10: an unset user value does not lower it.
+      maxIterations: 10,
     });
     expect(kinds(p)).toEqual(['profile_tool_not_allowed']);
+  });
+
+  it('takes the admin iteration limit unless the user sets a lower one', () => {
+    const admin20 = { ...ADMIN, agent: { maxIterations: 20 }, modelProfiles: { '*': {} } };
+    // The user setting has no default of its own (it used to cap every admin limit at 8).
+    expect(policyFrom(admin20).agent).toEqual({ maxIterations: 20, adminMaxIterations: 20 });
+    expect(policyFrom(admin20).models.profiles['*']?.maxIterations).toBe(20);
+    expect(policyFrom(admin20, { agent: { maxIterations: 5 } }).agent).toEqual({
+      maxIterations: 5,
+      adminMaxIterations: 20,
+      userMaxIterations: 5,
+    });
+    const higher = policyFrom(admin20, { agent: { maxIterations: 30 } });
+    expect(higher.agent.maxIterations).toBe(20);
+    expect(higher.notes.map((n) => n.detail)).toContain('agent.maxIterations 30 → 20');
+    // No admin value: the built-in default; no admin policy at all: the same default.
+    expect(policyFrom({ ...ADMIN, agent: {} }).agent.maxIterations).toBe(DEFAULT_MAX_ITERATIONS);
+    expect(policyFrom(null, { agent: { maxIterations: 30 } }).agent.maxIterations).toBe(
+      DEFAULT_MAX_ITERATIONS,
+    );
+    // A profile limit below the global one still applies to its model.
+    const profiled = policyFrom({ ...admin20, modelProfiles: { small: { maxIterations: 6 } } });
+    expect(profiled.models.profiles['small']?.maxIterations).toBe(6);
   });
 
   it('defaults profile tools to every allowed tool', () => {

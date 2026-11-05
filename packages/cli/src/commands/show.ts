@@ -249,7 +249,7 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     ...updateLines(policy),
     '',
     '[에이전트]',
-    `  최대 반복 횟수: ${policy.agent.maxIterations}`,
+    `  최대 반복 횟수: ${policy.agent.maxIterations} (관리자 정책 ${policy.agent.adminMaxIterations}${policy.agent.userMaxIterations === undefined ? '' : `, 사용자 설정 ${policy.agent.userMaxIterations}`})`,
   ];
   if (policy.notes.length > 0) {
     lines.push('', '[참고]', ...policy.notes.map((n) => `  - ${n.kind}: ${n.detail}`));

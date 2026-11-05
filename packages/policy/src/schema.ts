@@ -382,7 +382,11 @@ export const UserConfigSchema = z
         .object({
           /** Mode a session starts in; lowered to what the policy allows. */
           mode: z.enum(AGENT_MODES).default('manual'),
-          maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
+          /**
+           * Lowers the admin limit for this user only. Unset = the admin limit;
+           * a default here would cap every admin limit above it.
+           */
+          maxIterations: iterations.optional(),
           turnTimeoutMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
           maxContextChars: z.number().int().min(1_000).default(120_000),
           systemPrompt: z.string().max(20_000).optional(),

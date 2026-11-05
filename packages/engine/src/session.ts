@@ -219,7 +219,6 @@ export async function createSession(
     ...(options.questions ? { questions: options.questions } : {}),
     events,
     logger,
-    maxIterations: config.agent.maxIterations,
     turnTimeoutMs: config.agent.turnTimeoutMs,
     maxContextChars: config.agent.maxContextChars,
     contextTokens: config.provider.contextTokens,

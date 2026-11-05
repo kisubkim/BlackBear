@@ -100,8 +100,12 @@ export interface AgentOptions {
   questions?: UserQuestionPort;
   events: EventDispatcher;
   logger?: Logger;
-  /** Capped by the policy, the model profile and HARD_MAX_ITERATIONS. One iteration = one model call. */
-  maxIterations: number;
+  /**
+   * Extra limit from the caller (tests); the effective limit comes from the
+   * policy (admin, lowered by the user's setting), the model profile and
+   * HARD_MAX_ITERATIONS. One iteration = one model call.
+   */
+  maxIterations?: number | undefined;
   /** Wall-clock limit for a whole turn, including tool calls. */
   turnTimeoutMs: number;
   /** Character budget used when the server context window is unknown. */
@@ -492,13 +496,41 @@ export class Agent {
   }
 
   get maxIterations(): number {
-    const limits = [
-      this.options.maxIterations,
-      this.options.policy.agent.maxIterations,
-      this.profile.maxIterations,
-      HARD_MAX_ITERATIONS,
+    return this.iterationLimit().value;
+  }
+
+  /**
+   * The iteration limit and where it comes from, so the person can tell which
+   * setting to change when a turn stops at it.
+   */
+  iterationLimit(): { value: number; sources: { label: string; value: number }[]; by: string } {
+    const { agent } = this.options.policy;
+    const sources: { label: string; value: number }[] = [
+      { label: '관리자 정책 agent.maxIterations', value: agent.adminMaxIterations },
     ];
-    return Math.max(1, Math.min(...limits));
+    if (agent.userMaxIterations !== undefined) {
+      sources.push({ label: '사용자 설정 agent.maxIterations', value: agent.userMaxIterations });
+    }
+    if (this.profile.maxIterations < agent.maxIterations) {
+      sources.push({
+        label: `모델 보안 프로필(${this.currentModel}) maxIterations`,
+        value: this.profile.maxIterations,
+      });
+    }
+    if (this.options.maxIterations !== undefined) {
+      sources.push({ label: '실행 옵션', value: this.options.maxIterations });
+    }
+    const value = Math.max(
+      1,
+      Math.min(
+        HARD_MAX_ITERATIONS,
+        agent.maxIterations,
+        this.profile.maxIterations,
+        ...sources.map((s) => s.value),
+      ),
+    );
+    const by = sources.find((s) => s.value === value)?.label ?? `내장 상한 ${HARD_MAX_ITERATIONS}`;
+    return { value, sources, by };
   }
 
   private scope(): ToolContextScope {
@@ -656,7 +688,7 @@ export class Agent {
         'max_iterations',
         new BlackbearError(
           ErrorCode.AgentMaxIterations,
-          `최대 반복 횟수(${maxIterations})에 도달해 턴을 종료했습니다.`,
+          maxIterationsMessage(maxIterations, this.iterationLimit()),
         ),
       );
     } catch (err) {
@@ -1029,6 +1061,24 @@ export class Agent {
     result(true, shown, preview(masked.text), masked.count);
     return masked.text;
   }
+}
+
+/**
+ * Says which setting set the limit (the smallest one) and that the work can
+ * go on: the conversation keeps every tool result, so "계속" picks it up.
+ */
+export function maxIterationsMessage(
+  value: number,
+  limit: { sources: { label: string; value: number }[]; by: string },
+): string {
+  const parts = limit.sources.map(
+    (s) => `${s.label} ${s.value}${s.label === limit.by ? ' (적용)' : ''}`,
+  );
+  return [
+    `최대 반복 횟수(${value}회, 모델 호출 기준)에 도달해 멈췄습니다.`,
+    `한도: ${parts.join(' · ')}.`,
+    '지금까지 한 작업은 대화에 남아 있습니다. "계속"이라고 보내면 이어서 진행합니다. 한도를 바꾸려면 위 설정을 고치세요(사용자 설정은 관리자 한도보다 낮게만 정할 수 있음).',
+  ].join('\n');
 }
 
 const SUMMARY_MAX = 80;

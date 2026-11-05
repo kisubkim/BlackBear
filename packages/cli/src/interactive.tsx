@@ -105,7 +105,11 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
       label: '서버',
       value: `${agent.llm.label}${runtime.config.provider.connection ? ` (연결: ${runtime.config.provider.connection})` : ''}`,
     },
-    { label: '최대 반복', value: `${agent.maxIterations}회` },
+    {
+      label: '최대 반복',
+      // Which setting the limit comes from, so it can be raised in the right place.
+      value: `${agent.maxIterations}회 (${agent.iterationLimit().by})`,
+    },
     { label: 'context', value: context },
     { label: '도구', value: agent.profile.tools.join(', ') || '없음' },
     {

@@ -11,7 +11,6 @@
   },
   "agent": {
     "mode": "manual",
-    "maxIterations": 8,
     "turnTimeoutMs": 300000
   },
   "logging": {
