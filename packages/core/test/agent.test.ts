@@ -156,7 +156,7 @@ describe('Agent loop', () => {
     expect(result.status).toBe('max_iterations');
     expect(result.iterations).toBe(2);
     const message = result.error?.message ?? '';
-    expect(message).toContain('최대 반복 횟수(2회');
+    expect(message).toContain('모델 호출 2회');
     expect(message).toContain('관리자 정책 agent.maxIterations 20');
     expect(message).toContain('사용자 설정 agent.maxIterations 2 (적용)');
     expect(message).toContain('"계속"');

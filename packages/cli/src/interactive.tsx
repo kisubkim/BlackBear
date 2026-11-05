@@ -24,6 +24,7 @@ import type { Session, SessionOptions } from '@blackbear/engine';
 import { createModelPort } from './model-port.js';
 import { ConnectionManager } from './connections.js';
 import { createSandboxPort } from './sandbox-port.js';
+import { createConfigPort } from './config-port.js';
 import {
   AlertCenter,
   App,
@@ -301,6 +302,7 @@ export async function runInteractive(
         save: (spec) => connections.setEfforts(session.agent.model, spec),
       }}
       sandbox={createSandboxPort(runtime, session.agent)}
+      config={createConfigPort(runtime, session.agent)}
       saveMode={(mode) => saveStartMode(runtime, mode)}
       clipboard={createClipboardPort(io.cwd, runtime.policy, logger, process.platform, io.env)}
       initialMessages={session.resumed?.messages ?? []}

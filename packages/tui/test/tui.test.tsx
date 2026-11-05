@@ -28,6 +28,7 @@ import type {
   DiagramPort,
   EffortPort,
   ModelPort,
+  ConfigPort,
   SandboxPort,
   ServerPort,
   SessionPort,
@@ -135,6 +136,8 @@ function setup(
     web?: boolean;
     /** Allow ask_user (ADR 0019); true also answers it through the TUI, false gives no port. */
     questions?: boolean;
+    /** `/config` backend. */
+    config?: ConfigPort;
   } = {},
 ) {
   const events = new EventDispatcher();
@@ -256,6 +259,7 @@ function setup(
       {...(options.clipboard !== undefined ? { clipboard: options.clipboard } : {})}
       {...(options.efforts ? { efforts: options.efforts } : {})}
       {...(options.diagram ? { diagram: options.diagram } : {})}
+      {...(options.config ? { config: options.config } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -1043,6 +1047,65 @@ describe('TUI', () => {
     keys.send('1');
     await waitFor(() => screen().includes('✓ list_dir packages'));
     expect(frame(app)).not.toContain('? 도구 실행 승인');
+    app.unmount();
+  });
+
+  it('shows my settings next to the admin policy with /config and changes one', async () => {
+    const changes: string[] = [];
+    const config: ConfigPort = {
+      settings: () => [
+        {
+          key: 'iterations',
+          label: '반복 한도(한 요청에서 모델 호출 수)',
+          mine: '8회',
+          admin: '20회까지',
+          effective: '8회',
+          applies: '바로 적용',
+          values: '1~20 | default',
+        },
+      ],
+      adminRows: () => [{ label: '도구', value: 'read_file, ask_user' }],
+      set: (key, value) => {
+        if (value === '99') throw new Error('반복 한도은(는) 1~20 사이의 정수여야 합니다');
+        changes.push(`${key}=${value}`);
+        return `반복 한도를 ${value}회로 정했습니다`;
+      },
+      policyText: () => ['[에이전트]', '  최대 반복 횟수: 8'].join('\n'),
+      paths: () => ({ user: 'C:/u/config.json', admin: 'C:/ProgramData/Blackbear/policy.json' }),
+    };
+    const { app, keys, screen } = setup({ config });
+    keys.send('/config');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('관리자 정책 (바꿀 수 없음)'));
+    expect(screen()).toContain('반복 한도(한 요청에서 모델 호출 수) (iterations)');
+    expect(screen()).toContain('내 설정 8회 · 관리자 20회까지');
+    expect(screen()).toContain('read_file, ask_user');
+    keys.send('/config iterations 12');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('반복 한도를 12회로 정했습니다'));
+    expect(changes).toEqual(['iterations=12']);
+    keys.send('/config iterations 99');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('1~20 사이의 정수'));
+    keys.send('/config policy');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('최대 반복 횟수: 8'));
+    app.unmount();
+  });
+
+  it('shows how many model calls of the limit a turn has used', async () => {
+    const { app, keys, screen } = setup({
+      chunkDelayMs: 30,
+      script: [
+        { text: '보는 중', toolCalls: [{ name: 'current_time', arguments: {} }] },
+        { text: '끝났습니다' },
+      ],
+    });
+    keys.send('시간');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('끝났습니다'));
+    expect(screen()).toMatch(/\[반복 1\/\d+\]/);
+    expect(screen()).toMatch(/\[반복 2\/\d+\]/);
     app.unmount();
   });
 

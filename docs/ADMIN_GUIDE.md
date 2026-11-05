@@ -165,16 +165,17 @@ AppContainer는 허용 목록을 지원하지 않습니다(항상 차단). 격�
 
 ### 그 밖의 항목
 
-| 항목                           | 기본 | 설명                                                                   |
-| ------------------------------ | ---- | ---------------------------------------------------------------------- |
-| `session.persistence`          | true | 대화를 PC에 저장할지                                                   |
-| `session.maxRetentionDays`     | 30   | 대화 보관 상한(일)                                                     |
-| `logging.maxRetentionDays`     | 30   | 로그 보관 상한(일)                                                     |
-| `attachments.outsideWorkspace` | true | Alt+V로 작업 폴더 밖 파일 첨부 허용                                    |
-| `attachments.maxTextKB`        | 1024 | 첨부 텍스트 크기 상한(KB)                                              |
-| `agent.maxIterations`          | 8    | 한 질문에서 모델을 부르는 최대 횟수(상한 50). 큰 프로젝트는 20~30 권장 |
-| `telemetry.otlp`               | 없음 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측))             |
-| `updates`                      | 꺼짐 | 새 버전 확인·설치([7.2](#72-흑곰이-스스로-확인설치-updates-adr-0015))  |
+| 항목                           | 기본 | 설명                                                                                                                 |
+| ------------------------------ | ---- | -------------------------------------------------------------------------------------------------------------------- |
+| `session.persistence`          | true | 대화를 PC에 저장할지                                                                                                 |
+| `session.maxRetentionDays`     | 30   | 대화 보관 상한(일)                                                                                                   |
+| `logging.maxRetentionDays`     | 30   | 로그 보관 상한(일)                                                                                                   |
+| `attachments.outsideWorkspace` | true | Alt+V로 작업 폴더 밖 파일 첨부 허용                                                                                  |
+| `attachments.maxTextKB`        | 1024 | 첨부 텍스트 크기 상한(KB)                                                                                            |
+| `agent.maxIterations`          | 8    | 한 질문에서 모델을 부르는 최대 횟수(상한 50). 큰 프로젝트는 20~30 권장                                               |
+| `agent.askToContinue`          | true | 한도에 닿으면 대화형 실행에서 "계속할까요?"를 물음. false면 멈춤([ADR 0020](ADR/0020-iteration-limit-and-config.md)) |
+| `telemetry.otlp`               | 없음 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측))                                                           |
+| `updates`                      | 꺼짐 | 새 버전 확인·설치([7.2](#72-흑곰이-스스로-확인설치-updates-adr-0015))                                                |
 
 ---
 

@@ -165,9 +165,43 @@ export interface SandboxPort {
   check(): Promise<string>;
 }
 
+/** One user setting `/config` can change, next to the admin limit and the value in effect. */
+export interface ConfigSetting {
+  /** Name used in `/config <key> <value>`. */
+  key: string;
+  label: string;
+  /** The user's own value ("설정 안 함" when unset). */
+  mine: string;
+  /** What the admin policy allows or sets. */
+  admin: string;
+  /** The value in effect now. */
+  effective: string;
+  /** When a change takes effect ("바로", "다음 실행부터"). */
+  applies: string;
+  /** Accepted values, for the help line. */
+  values: string;
+}
+
+/**
+ * `/config` backend: user settings checked against the admin policy (a
+ * user value can only narrow it), and the admin policy itself to read.
+ */
+export interface ConfigPort {
+  settings(): readonly ConfigSetting[];
+  /** Admin-only items: shown, never changed here. */
+  adminRows(): readonly TableRow[];
+  /** Saves one setting ("default" removes it); returns what happened. Throws with the reason when refused. */
+  set(key: string, value: string): string;
+  /** The whole effective policy, as `blackbear policy show` prints it. */
+  policyText(): string;
+  paths(): { user: string; admin: string };
+}
+
 export interface AppContext {
   agent: Agent;
   sandbox: SandboxPort | null;
+  /** User settings and the admin policy (`/config`); null where nothing is saved. */
+  config: ConfigPort | null;
   /** Saves the mode a session starts in (user settings); null where nothing is saved. */
   saveMode: ((mode: AgentMode) => void) | null;
   sessions: SessionPort | null;
@@ -1202,6 +1236,83 @@ const alerts: SlashCommand<AppContext> = {
   run: (_args, ctx) => ctx.openAlerts(),
 };
 
+const CONFIG_USAGE = [
+  '사용법: /config                 내 설정·관리자 정책·적용 값',
+  '        /config <항목> <값>     내 설정 바꾸기 (default = 내 설정 지우고 관리자 값 사용)',
+  '        /config policy          관리자 정책 전체(blackbear policy show와 같음)',
+  '내 설정은 관리자 정책보다 좁게만 정할 수 있습니다.',
+];
+
+const config: SlashCommand<AppContext> = {
+  name: 'config',
+  aliases: ['settings'],
+  args: '[항목 값 | policy]',
+  description: '내 설정 보기·바꾸기, 관리자 정책 확인',
+  runsBare: true,
+  complete: (prefix, ctx) => {
+    const port = ctx.config;
+    if (!port) return [];
+    const items = [
+      ...port.settings().map((s) => ({
+        value: `${s.key} `,
+        label: s.key,
+        description: `${s.label} · 지금 ${s.effective} (${s.values})`,
+      })),
+      { value: 'policy', label: 'policy', description: '관리자 정책 전체 보기' },
+    ];
+    return items.filter((i) => i.value.startsWith(prefix));
+  },
+  run: (args, ctx, io) => {
+    const port = ctx.config;
+    if (!port) {
+      io.print('info', '이 실행에서는 설정을 바꿀 수 없습니다.');
+      return;
+    }
+    const [key, ...rest] = args.split(/\s+/).filter((t) => t !== '');
+    if (key === 'policy') {
+      io.print('info', port.policyText());
+      return;
+    }
+    if (key !== undefined) {
+      const value = rest.join(' ');
+      if (value === '') {
+        const s = port.settings().find((x) => x.key === key);
+        io.print(
+          s ? 'info' : 'error',
+          s
+            ? `${s.label}: 지금 ${s.effective} (내 설정 ${s.mine} · 관리자 ${s.admin})\n바꾸기: /config ${s.key} <${s.values}>`
+            : `알 수 없는 항목입니다: ${key}\n${CONFIG_USAGE.join('\n')}`,
+        );
+        return;
+      }
+      try {
+        io.print('info', port.set(key, value));
+      } catch (err) {
+        io.print('error', err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+    const paths = port.paths();
+    io.table(
+      '내 설정 (바꿀 수 있음)',
+      port.settings().map((s) => ({
+        label: `${s.label} (${s.key})`,
+        value: `적용 ${s.effective}\n내 설정 ${s.mine} · 관리자 ${s.admin}\n${s.applies} · /config ${s.key} <${s.values}>`,
+      })),
+    );
+    io.table('관리자 정책 (바꿀 수 없음)', [
+      ...port.adminRows(),
+      { label: '전체 보기', value: '/config policy' },
+    ]);
+    io.print(
+      'info',
+      [`내 설정 파일: ${paths.user}`, `관리자 정책: ${paths.admin}`, '', ...CONFIG_USAGE].join(
+        '\n',
+      ),
+    );
+  },
+};
+
 const status: SlashCommand<AppContext> = {
   name: 'status',
   description: '모델·서버·정책·세션 상태',
@@ -1226,6 +1337,7 @@ const registry = new CommandRegistry<AppContext>([
   save,
   compact,
   sandbox,
+  config,
   search,
   undo,
   changes,

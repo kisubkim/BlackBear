@@ -35,6 +35,11 @@ export interface SlashCommand<Ctx> {
   description: string;
   /** Choices for the argument, shown as a selectable list once "/name " is typed. */
   complete?(prefix: string, ctx: Ctx): ArgChoice[];
+  /**
+   * Enter on the bare command runs it (e.g. `/config` shows the overview)
+   * instead of opening the choice list; the list still opens after "/name ".
+   */
+  runsBare?: boolean;
   run(args: string, ctx: Ctx, io: CommandIo): void | Promise<void>;
 }
 

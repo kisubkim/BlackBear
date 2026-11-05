@@ -20,6 +20,7 @@ import {
 } from '@blackbear/policy';
 import type { EffectivePolicy, ModelProfile, ToolCategory } from '@blackbear/policy';
 import { ExitCode } from '../io.js';
+import { adminRows, configSettings } from '../config-port.js';
 import type { Runtime } from '@blackbear/engine';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
 
@@ -144,6 +145,16 @@ export function configShow(runtime: Runtime, json: boolean): number {
     `사용자 설정: ${user.source.path} (${STATUS_TEXT[user.source.status]}${user.source.status === 'absent' ? ', 기본값 사용' : ''})`,
     `로그 파일:   ${runtime.logFile}`,
     '',
+    '[내 설정 - 관리자 정책보다 좁게만 정할 수 있음, 대화 화면의 /config 로 바꿈]',
+    ...configSettings(runtime).flatMap((s) => [
+      `  ${s.label} (${s.key}): 적용 ${s.effective}`,
+      `    내 설정 ${s.mine} · 관리자 ${s.admin}`,
+    ]),
+    '',
+    '[관리자 정책 - 자세히는 blackbear policy show]',
+    ...adminRows(runtime).map((r) => `  ${r.label}: ${r.value.split('\n').join(', ')}`),
+    '',
+    '[설정 파일 내용]',
     JSON.stringify(config, null, 2),
   ];
   if (apiKeyEnv)
@@ -165,10 +176,9 @@ function adminOnlyScope(policy: EffectivePolicy) {
   };
 }
 
-export function policyShow(runtime: Runtime, json: boolean): number {
-  const { policy, admin, io } = runtime;
+function builtinToolDecisions(policy: EffectivePolicy) {
   const registry = new ToolRegistry(builtinTools());
-  const tools = registry.list().map((tool) => {
+  return registry.list().map((tool) => {
     const decision = registry.check(tool, policy, adminOnlyScope(policy));
     return {
       name: tool.spec.name,
@@ -177,8 +187,12 @@ export function policyShow(runtime: Runtime, json: boolean): number {
       ...(decision.allowed ? {} : { reason: decision.reason }),
     };
   });
+}
 
+export function policyShow(runtime: Runtime, json: boolean): number {
+  const { policy, admin, io } = runtime;
   if (json) {
+    const tools = builtinToolDecisions(policy);
     const view = {
       ...policy,
       network: {
@@ -191,7 +205,14 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     io.stdout.write(`${JSON.stringify(view, null, 2)}\n`);
     return ExitCode.Ok;
   }
+  io.stdout.write(`${policyLines(runtime).join('\n')}\n`);
+  return ExitCode.Ok;
+}
 
+/** The effective policy as text (`blackbear policy show`, `/config policy`). */
+export function policyLines(runtime: Runtime): string[] {
+  const { policy, admin } = runtime;
+  const tools = builtinToolDecisions(policy);
   const src = policy.sources;
   const profiles = Object.entries(policy.models.profiles);
   const lines = [
@@ -250,12 +271,12 @@ export function policyShow(runtime: Runtime, json: boolean): number {
     '',
     '[에이전트]',
     `  최대 반복 횟수: ${policy.agent.maxIterations} (관리자 정책 ${policy.agent.adminMaxIterations}${policy.agent.userMaxIterations === undefined ? '' : `, 사용자 설정 ${policy.agent.userMaxIterations}`})`,
+    `  한도에 닿으면: ${policy.agent.askToContinue ? '대화형 실행에서 계속할지 물음' : '멈춤'}`,
   ];
   if (policy.notes.length > 0) {
     lines.push('', '[참고]', ...policy.notes.map((n) => `  - ${n.kind}: ${n.detail}`));
   }
-  io.stdout.write(`${lines.join('\n')}\n`);
-  return ExitCode.Ok;
+  return lines;
 }
 
 /**

@@ -279,7 +279,14 @@ export const AdminPolicySchema = z
     /** Update checks and installs (ADR 0015); off by default. */
     updates: updatesAdminSchema.default({}),
     agent: z
-      .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
+      .object({
+        maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
+        /**
+         * When a turn reaches maxIterations in an interactive session, ask the
+         * person whether to go on for another maxIterations calls. false = stop.
+         */
+        askToContinue: z.boolean().default(true),
+      })
       .strict()
       .default({}),
   })

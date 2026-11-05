@@ -111,6 +111,7 @@ Phase 3 종료 시점(2026-10-24) 기준입니다.
 }
 ```
 
+- 반복 한도(`agent.maxIterations`)는 묻지 않고 진행하는 모델 호출 수입니다. 대화형 실행에서 한도에 닿으면 사용자에게 계속할지 묻고, 동의한 만큼만 더 진행합니다. 관리자는 `agent.askToContinue: false`로 한도를 멈춤으로 바꿀 수 있습니다([ADR 0020](ADR/0020-iteration-limit-and-config.md)).
 - `ask_user`(모델의 선택지 질문)는 관리자 정책이 있으면 기본으로 켜집니다(`tools.askUser`, 기본 `true`). 파일·명령·네트워크 접근이 없는 도구라서입니다. 관리자는 `false`로, 사용자는 `restrictions.disabledTools`로 끌 수 있습니다([ADR 0019](ADR/0019-ask-user.md)).
 - 프로필의 `tools`는 전역 `tools.allowed`의 부분집합으로 잘리고, `maxIterations`는 전역 상한으로 잘립니다(벗어난 항목은 `notes`에 기록).
 - 고를 수 있는 모드 = 관리자 `modes.allowed` ∩ 프로필 `maxMode` 이하, Plan은 항상.

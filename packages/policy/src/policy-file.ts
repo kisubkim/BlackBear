@@ -189,7 +189,7 @@ export function convertV2(v2: AdminPolicyV2): AdminPolicy {
     files: v2.files,
     execution: v2.execution,
     session: v2.session,
-    agent: v2.agent,
+    agent: { ...v2.agent, askToContinue: true },
   });
 }
 

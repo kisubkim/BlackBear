@@ -1,0 +1,256 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+import type { Agent } from '@blackbear/core';
+import {
+  AGENT_MODES,
+  DEFAULT_RETENTION_DAYS,
+  ISOLATION_LABEL,
+  MODE_LABEL,
+  formatEndpoint,
+  resolvePolicy,
+  updateUserConfigFile,
+} from '@blackbear/policy';
+import type { AgentMode, UserConfig } from '@blackbear/policy';
+import { BlackbearError, ErrorCode } from '@blackbear/shared';
+import type { ConfigPort, ConfigSetting, TableRow } from '@blackbear/tui';
+import type { Runtime } from '@blackbear/engine';
+import { policyLines } from './commands/show.js';
+
+/** The user setting's own default for the turn time limit (schema `agent.turnTimeoutMs`). */
+const DEFAULT_TURN_TIMEOUT_MS = 300_000;
+const MAX_TIMEOUT_MINUTES = 60;
+
+const minutes = (ms: number): string =>
+  ms % 60_000 === 0 ? `${ms / 60_000}분` : `${Math.round(ms / 1000)}초`;
+
+function refuse(message: string): never {
+  throw new BlackbearError(ErrorCode.ConfigInvalid, message);
+}
+
+/** A whole number within [min, max], or a clear refusal. */
+function wholeNumber(value: string, min: number, max: number, what: string): number {
+  const n = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isInteger(n) || n < min || n > max) {
+    refuse(`${what}은(는) ${min}~${max} 사이의 정수여야 합니다(받은 값: ${value}).`);
+  }
+  return n;
+}
+
+/**
+ * The settings `/config` (and `blackbear config show`) lists: what the user
+ * set, what the admin policy allows, and the value in effect.
+ */
+export function configSettings(runtime: Runtime, agent?: Agent): ConfigSetting[] {
+  const { policy, config } = runtime;
+  const limits = policy.agent;
+  const timeoutMs = agent?.turnTimeoutMs ?? config.agent.turnTimeoutMs;
+  return [
+    {
+      key: 'iterations',
+      label: '반복 한도(한 요청에서 모델 호출 수)',
+      mine: limits.userMaxIterations === undefined ? '설정 안 함' : `${limits.userMaxIterations}회`,
+      admin: `${limits.adminMaxIterations}회까지${limits.askToContinue ? ', 한도에서 계속할지 물음' : ', 한도에서 멈춤'}`,
+      effective: `${agent?.maxIterations ?? limits.maxIterations}회`,
+      applies: '바로 적용',
+      values: `1~${limits.adminMaxIterations} | default`,
+    },
+    {
+      key: 'timeout',
+      label: '한 요청의 시간 제한',
+      mine:
+        config.agent.turnTimeoutMs === DEFAULT_TURN_TIMEOUT_MS
+          ? `기본(${minutes(DEFAULT_TURN_TIMEOUT_MS)})`
+          : minutes(config.agent.turnTimeoutMs),
+      admin: `제한 없음(최대 ${MAX_TIMEOUT_MINUTES}분)`,
+      effective: minutes(timeoutMs),
+      applies: '바로 적용',
+      values: `1~${MAX_TIMEOUT_MINUTES}(분) | default`,
+    },
+    {
+      key: 'mode',
+      label: '시작 모드',
+      mine: MODE_LABEL[config.agent.mode],
+      admin: `고를 수 있는 모드: ${policy.modes.map((m) => MODE_LABEL[m]).join(', ')}`,
+      effective: agent ? `지금 ${MODE_LABEL[agent.mode]}` : MODE_LABEL[config.agent.mode],
+      applies: '다음 실행부터(지금 모드는 /mode, Shift+Tab)',
+      values: `${policy.modes.join(' | ')} | default`,
+    },
+    {
+      key: 'retention',
+      label: '대화 보관 기간',
+      mine: `${config.session.retentionDays}일`,
+      admin: policy.session.persistence
+        ? `최대 ${policy.session.maxRetentionDays}일`
+        : '대화 저장 안 함(관리자 정책)',
+      effective: policy.session.persistence ? `${policy.session.retentionDays}일` : '저장 안 함',
+      applies: '다음 실행부터',
+      values: `1~${policy.session.maxRetentionDays}(일) | default`,
+    },
+  ];
+}
+
+const CATEGORY_TEXT: Readonly<Record<string, string>> = {
+  read: '읽기',
+  write: '파일 쓰기',
+  commit: '커밋',
+  execute: '명령 실행',
+  network: '웹',
+};
+const RULE_TEXT: Readonly<Record<string, string>> = {
+  allow: '모드대로',
+  ask: '항상 승인',
+  deny: '금지',
+};
+
+/** What only the admin decides, for `/config` and `blackbear config show`. */
+export function adminRows(runtime: Runtime): TableRow[] {
+  const { policy } = runtime;
+  const e = policy.execution;
+  const rules = Object.entries(policy.approval)
+    .map(([category, rule]) => `${CATEGORY_TEXT[category] ?? category} ${RULE_TEXT[rule] ?? rule}`)
+    .join(' · ');
+  return [
+    {
+      label: '관리자 정책',
+      value: `${policy.sources.admin.path} (${policy.sources.admin.status === 'loaded' ? '적용' : '없음 - 기본 거부'})`,
+    },
+    {
+      label: '허용 서버',
+      value: policy.network.allowedEndpoints.map(formatEndpoint).join('\n') || '(없음 - 모두 거부)',
+    },
+    {
+      label: '모델',
+      value:
+        policy.models.allowed === null
+          ? '목록 밖 모델도 허용("*" 프로필)'
+          : policy.models.allowed.join(', ') || '(없음)',
+    },
+    { label: '도구', value: policy.tools.allowed.join(', ') || '(없음)' },
+    { label: '승인 규칙', value: rules },
+    {
+      label: '명령 실행',
+      value:
+        e.shell === 'enabled'
+          ? `켜짐 · ${e.isolation ? ISOLATION_LABEL[e.isolation] : '쓸 수 있는 실행 위치 없음'}`
+          : '꺼짐',
+    },
+    { label: '웹 검색', value: policy.web.search ? '쓸 수 있음(/search on)' : '없음' },
+    {
+      label: '반복 한도',
+      value: `${policy.agent.adminMaxIterations}회, 한도에서 ${policy.agent.askToContinue ? '계속할지 물음' : '멈춤'}`,
+    },
+  ];
+}
+
+/** Applies a changed user config to the running session where it can take effect at once. */
+function apply(runtime: Runtime, agent: Agent, saved: UserConfig): void {
+  runtime.config = {
+    ...runtime.config,
+    agent: { ...runtime.config.agent, ...saved.agent, mode: runtime.config.agent.mode },
+    session: saved.session,
+  };
+  const resolved = resolvePolicy({
+    admin: runtime.admin,
+    user: { source: runtime.user.source, config: runtime.config },
+  });
+  runtime.policy = {
+    ...runtime.policy,
+    agent: resolved.agent,
+    models: resolved.models,
+    session: resolved.session,
+  };
+  agent.applyLimits(runtime.policy, runtime.config.agent.turnTimeoutMs);
+}
+
+/** Saves one user setting after checking it against the admin policy. */
+export function setConfig(runtime: Runtime, agent: Agent, key: string, value: string): string {
+  const { policy } = runtime;
+  const reset = value === 'default';
+  const save = (change: (agent: Record<string, unknown>, raw: Record<string, unknown>) => void) =>
+    updateUserConfigFile(runtime.user.source.path, (raw) => {
+      const section = { ...((raw['agent'] ?? {}) as Record<string, unknown>) };
+      change(section, raw);
+      raw['agent'] = section;
+    });
+  switch (key) {
+    case 'iterations': {
+      const n = reset
+        ? undefined
+        : wholeNumber(value, 1, policy.agent.adminMaxIterations, '반복 한도');
+      const saved = save((a) => {
+        if (n === undefined) delete a['maxIterations'];
+        else a['maxIterations'] = n;
+      });
+      if (n === undefined) delete runtime.config.agent.maxIterations;
+      apply(runtime, agent, saved);
+      runtime.logger.info('config.changed', { data: { key, reset } });
+      return n === undefined
+        ? `반복 한도: 내 설정을 지웠습니다. 관리자 정책의 ${policy.agent.adminMaxIterations}회를 씁니다(지금 ${agent.maxIterations}회).`
+        : `반복 한도를 ${n}회로 정했습니다(바로 적용, 지금 ${agent.maxIterations}회).`;
+    }
+    case 'timeout': {
+      const ms = reset
+        ? DEFAULT_TURN_TIMEOUT_MS
+        : wholeNumber(value, 1, MAX_TIMEOUT_MINUTES, '시간 제한(분)') * 60_000;
+      const saved = save((a) => {
+        if (reset) delete a['turnTimeoutMs'];
+        else a['turnTimeoutMs'] = ms;
+      });
+      apply(runtime, agent, saved);
+      runtime.logger.info('config.changed', { data: { key, reset } });
+      return `한 요청의 시간 제한을 ${minutes(ms)}으로 정했습니다(바로 적용).`;
+    }
+    case 'mode': {
+      let mode: AgentMode | undefined;
+      if (!reset) {
+        if (!(AGENT_MODES as readonly string[]).includes(value)) {
+          refuse(`알 수 없는 모드입니다: ${value} (${AGENT_MODES.join(', ')})`);
+        }
+        mode = value as AgentMode;
+        if (!policy.modes.includes(mode)) {
+          refuse(
+            `관리자 정책이 허용하지 않은 모드입니다: ${MODE_LABEL[mode]} (허용: ${policy.modes.map((m) => MODE_LABEL[m]).join(', ')})`,
+          );
+        }
+      }
+      save((a) => {
+        if (mode === undefined) delete a['mode'];
+        else a['mode'] = mode;
+        // Older files kept the approval mode apart; it is part of the mode now (ADR 0007).
+        delete a['approvalMode'];
+      });
+      runtime.logger.info('config.changed', { data: { key, reset } });
+      return `다음 실행부터 ${mode ? MODE_LABEL[mode] : '기본(수동)'} 모드로 시작합니다. 지금 모드는 /mode 로 바꿉니다.`;
+    }
+    case 'retention': {
+      if (!policy.session.persistence) refuse('관리자 정책이 대화를 저장하지 않게 했습니다.');
+      const days = reset
+        ? DEFAULT_RETENTION_DAYS
+        : wholeNumber(value, 1, policy.session.maxRetentionDays, '보관 기간(일)');
+      const saved = save((_a, raw) => {
+        const session = { ...((raw['session'] ?? {}) as Record<string, unknown>) };
+        if (reset) delete session['retentionDays'];
+        else session['retentionDays'] = days;
+        raw['session'] = session;
+      });
+      apply(runtime, agent, saved);
+      runtime.logger.info('config.changed', { data: { key, reset } });
+      return `대화 보관 기간을 ${Math.min(days, policy.session.maxRetentionDays)}일로 정했습니다(다음 실행 때 오래된 대화를 지움).`;
+    }
+    default:
+      return refuse(
+        `바꿀 수 없는 항목입니다: ${key} (바꿀 수 있는 것: iterations, timeout, mode, retention)`,
+      );
+  }
+}
+
+export function createConfigPort(runtime: Runtime, agent: Agent): ConfigPort {
+  return {
+    settings: () => configSettings(runtime, agent),
+    adminRows: () => adminRows(runtime),
+    set: (key, value) => setConfig(runtime, agent, key, value),
+    policyText: () => policyLines(runtime).join('\n'),
+    paths: () => ({ user: runtime.user.source.path, admin: runtime.policy.sources.admin.path }),
+  };
+}

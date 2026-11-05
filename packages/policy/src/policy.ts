@@ -29,11 +29,11 @@ import type { AdminPolicy, UserConfig } from './schema.js';
  * Iteration limits: the admin value is the ceiling and the user's setting can
  * only lower it. An unset user value leaves the admin value as it is.
  */
-function iterationLimits(
+export function iterationLimits(
   admin: number,
   user: number | undefined,
   notes: PolicyNote[],
-): EffectivePolicy['agent'] {
+): Omit<EffectivePolicy['agent'], 'askToContinue'> {
   const ceiling = Math.min(admin, HARD_MAX_ITERATIONS);
   if (user === undefined) return { maxIterations: ceiling, adminMaxIterations: ceiling };
   if (user > ceiling) {
@@ -140,6 +140,8 @@ export interface EffectivePolicy {
     adminMaxIterations: number;
     /** The user's own lower limit, if set. */
     userMaxIterations?: number;
+    /** Ask to go on when an interactive turn reaches the limit (admin `agent.askToContinue`). */
+    askToContinue: boolean;
   };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
   /** Files pasted with Alt+V. */
@@ -268,7 +270,11 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       files: filePolicy([], user.config.restrictions.deniedFiles, notes),
       approval: { read: 'deny', write: 'deny', commit: 'deny', execute: 'deny', network: 'deny' },
       modes: ['plan'],
-      agent: iterationLimits(DEFAULT_MAX_ITERATIONS, user.config.agent.maxIterations, notes),
+      // Without an admin policy nothing runs; a turn is not offered to go on.
+      agent: {
+        ...iterationLimits(DEFAULT_MAX_ITERATIONS, user.config.agent.maxIterations, notes),
+        askToContinue: false,
+      },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
       telemetry: TELEMETRY_OFF,
@@ -332,7 +338,10 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   const adminTools = [...policy.tools.allowed.filter((t) => t !== ASK_USER_TOOL), ...askUser];
   const tools = sortedUnique(adminTools.filter((t) => !disabled.has(t)));
 
-  const agent = iterationLimits(policy.agent.maxIterations, user.config.agent.maxIterations, notes);
+  const agent = {
+    ...iterationLimits(policy.agent.maxIterations, user.config.agent.maxIterations, notes),
+    askToContinue: policy.agent.askToContinue,
+  };
   const { maxIterations } = agent;
 
   // Level 3: model profiles, each bounded by the global tool list and limits.

@@ -153,13 +153,24 @@ describe('model security profiles', () => {
   it('takes the admin iteration limit unless the user sets a lower one', () => {
     const admin20 = { ...ADMIN, agent: { maxIterations: 20 }, modelProfiles: { '*': {} } };
     // The user setting has no default of its own (it used to cap every admin limit at 8).
-    expect(policyFrom(admin20).agent).toEqual({ maxIterations: 20, adminMaxIterations: 20 });
+    expect(policyFrom(admin20).agent).toEqual({
+      maxIterations: 20,
+      adminMaxIterations: 20,
+      askToContinue: true,
+    });
     expect(policyFrom(admin20).models.profiles['*']?.maxIterations).toBe(20);
     expect(policyFrom(admin20, { agent: { maxIterations: 5 } }).agent).toEqual({
       maxIterations: 5,
       adminMaxIterations: 20,
       userMaxIterations: 5,
+      askToContinue: true,
     });
+    // The admin can make the limit a hard stop; without an admin policy nothing asks.
+    expect(
+      policyFrom({ ...admin20, agent: { maxIterations: 20, askToContinue: false } }).agent
+        .askToContinue,
+    ).toBe(false);
+    expect(policyFrom(null).agent.askToContinue).toBe(false);
     const higher = policyFrom(admin20, { agent: { maxIterations: 30 } });
     expect(higher.agent.maxIterations).toBe(20);
     expect(higher.notes.map((n) => n.detail)).toContain('agent.maxIterations 30 → 20');

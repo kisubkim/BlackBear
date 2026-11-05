@@ -32,6 +32,7 @@ import type {
   AppContext,
   ModelChoice,
   ModelPort,
+  ConfigPort,
   SandboxPort,
   EffortPort,
   DiagramPort,
@@ -151,6 +152,8 @@ export interface AppProps {
   diagram?: DiagramPort | null;
   /** Command execution settings (`/sandbox`). */
   sandbox?: SandboxPort | null;
+  /** User settings and the admin policy (`/config`). */
+  config?: ConfigPort | null;
   /** Clipboard images for Alt+V; null where it is not supported. */
   clipboard?: ClipboardPort | null;
   /** Saves the start mode (`/mode default`). */
@@ -1080,8 +1083,12 @@ export function App(props: AppProps) {
     };
   }, [models, modelsVersion]);
 
+  // Model calls of the running turn against its limit ("반복 3/20").
+  const [iteration, setIteration] = useState<{ n: number; max: number } | null>(null);
+
   useEffect(() => {
     const offs = [
+      events.on('iteration_start', (e) => setIteration({ n: e.iteration, max: e.maxIterations })),
       events.on('turn_start', () => {
         buffer.current = '';
         const verb =
@@ -1169,6 +1176,7 @@ export function App(props: AppProps) {
         buffer.current = '';
         setStreaming('');
         setActivity({ phase: 'idle' });
+        setIteration(null);
         if (e.status === 'completed' && e.usage && e.usage.completionTokens > 0) {
           push('info', `${e.iterations}회 반복 · 출력 ${e.usage.completionTokens} 토큰`);
         }
@@ -1324,6 +1332,7 @@ export function App(props: AppProps) {
         showEffortEdit(openEffortEditor(view));
       },
       sandbox: props.sandbox ?? null,
+      config: props.config ?? null,
       saveMode: props.saveMode ?? null,
       modelChoices,
       reloadModels,
@@ -1414,7 +1423,8 @@ export function App(props: AppProps) {
     }
     const parsed = parseSlash(text);
     // A command with choices and no argument opens its selectable list instead of printing one.
-    if (parsed && parsed.args === '' && commands.find(parsed.name)?.complete) {
+    const found = parsed ? commands.find(parsed.name) : undefined;
+    if (parsed && parsed.args === '' && found?.complete && !found.runsBare) {
       edit(setText(`/${commands.find(parsed.name)?.name ?? parsed.name} `));
       return;
     }
@@ -2203,7 +2213,12 @@ export function App(props: AppProps) {
   const now = Date.now();
   const workMs =
     workDoneRef.current + (turnStartRef.current === null ? 0 : now - turnStartRef.current);
-  const activityParts = activityText(activity, workMs, lastDoneRef.current);
+  const activityBase = activityText(activity, workMs, lastDoneRef.current);
+  // How many model calls of the limit the turn has used, while it works.
+  const activityParts =
+    iteration && activity.phase !== 'idle'
+      ? { ...activityBase, label: `${activityBase.label} [반복 ${iteration.n}/${iteration.max}]` }
+      : activityBase;
   // Cut to the screen width; the label keeps its shimmer only while it is whole.
   const activityRoom = Math.max(1, columns - 3);
   const activityFull = truncateToWidth(activityParts.label + activityParts.detail, activityRoom);

@@ -129,7 +129,7 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 | 설정 항목 전체, 명령줄                                       | [README](../README.md)                                                                                      |
 | 모듈·인터페이스·이벤트 설계                                  | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
 | 정책 모델, 결정과 집행                                       | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md)                   |
-| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0019                                                                                      |
+| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0020                                                                                      |
 | VS Code에서 쓰기(확장 설치·사용)                             | [extensions/vscode/README.md](../extensions/vscode/README.md)                                               |
 | 편집기(VS Code 등) 연동 메시지 형식                          | [EDITOR_PROTOCOL.md](EDITOR_PROTOCOL.md)                                                                    |
 | 단계별 계획과 진행                                           | [ROADMAP.md](ROADMAP.md) · [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md)                                 |

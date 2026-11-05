@@ -533,6 +533,48 @@ export class Agent {
     return { value, sources, by };
   }
 
+  /**
+   * At the iteration limit: asks the person (when the admin allows it and
+   * someone can answer) whether to go on for another `step` model calls.
+   */
+  private async askToContinue(
+    reached: number,
+    step: number,
+    opId: string,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const questions = this.options.questions;
+    if (!questions || !this.options.policy.agent.askToContinue || signal.aborted) return false;
+    const answer = await questions.ask(
+      {
+        question: `반복 한도(모델 호출 ${reached}회)에 도달했습니다. 작업을 계속할까요?`,
+        options: [`${step}회 더 진행`, '여기서 멈추기'],
+      },
+      signal,
+    );
+    if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
+    const goOn = answer.kind === 'choice' && answer.index === 0;
+    this.logger.info('agent.iterations_continue', {
+      opId,
+      data: { reached, continued: goOn },
+    });
+    return goOn;
+  }
+
+  /**
+   * Takes changed limits (`/config`): the iteration limits (also inside the
+   * model profiles) and the turn time limit. Nothing else of the policy changes
+   * here; it was resolved from the same admin policy.
+   */
+  applyLimits(policy: Pick<EffectivePolicy, 'agent' | 'models'>, turnTimeoutMs?: number): void {
+    this.options.policy = { ...this.options.policy, agent: policy.agent, models: policy.models };
+    if (turnTimeoutMs !== undefined) this.options.turnTimeoutMs = turnTimeoutMs;
+  }
+
+  get turnTimeoutMs(): number {
+    return this.options.turnTimeoutMs;
+  }
+
   private scope(): ToolContextScope {
     return { profile: this.profile, mode: this.mode };
   }
@@ -552,7 +594,8 @@ export class Agent {
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);
     const scope = this.scope();
     const model = this.currentModel;
-    const maxIterations = this.maxIterations;
+    const step = this.maxIterations;
+    let maxIterations = step;
     const toolSpecs: ToolSpec[] = provider.supportsTools ? this.offeredSpecs(scope) : [];
     const toolTokens = estimateToolSpecTokens(toolSpecs);
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
@@ -609,80 +652,88 @@ export class Agent {
     };
 
     try {
-      while (iterations < maxIterations) {
-        iterations++;
-        const checkpoint = this.conversation.length;
-        events.emit({
-          type: 'iteration_start',
-          opId,
-          iteration: iterations,
-          maxIterations,
-        });
-
-        text = '';
-        const calls: ToolCall[] = [];
-        try {
-          const ctx = this.context.build(this.conversation, toolTokens);
-          if (ctx.droppedMessages > 0 && !trimmedReported) {
-            trimmedReported = true;
-            events.emit({
-              type: 'context_trimmed',
-              opId,
-              droppedMessages: ctx.droppedMessages,
-              estimatedTokens: ctx.estimatedTokens,
-            });
-          }
-          const request = {
-            model,
-            messages: ctx.messages,
-            tools: toolSpecs,
-            ...(this.options.temperature === undefined
-              ? {}
-              : { temperature: this.options.temperature }),
-            ...(this.options.maxTokens === undefined ? {} : { maxTokens: this.options.maxTokens }),
-            ...(this.effort === undefined ? {} : { reasoningEffort: this.effort }),
-          };
-          for await (const chunk of provider.streamChat(request, deadline.signal)) {
-            if (chunk.type === 'text') {
-              text += chunk.delta;
-              events.emit({ type: 'assistant_delta', opId, delta: chunk.delta });
-            } else if (chunk.type === 'tool_call') {
-              calls.push(chunk.call);
-            } else if (chunk.usage) {
-              usage.promptTokens += chunk.usage.promptTokens;
-              usage.completionTokens += chunk.usage.completionTokens;
-              this.context.observe(ctx, chunk.usage.promptTokens);
-            }
-          }
-          this.conversation.append(
-            calls.length > 0
-              ? { role: 'assistant', content: text, toolCalls: calls }
-              : { role: 'assistant', content: text },
-          );
-          events.emit({ type: 'assistant_message', opId, text, toolCallCount: calls.length });
-          if (calls.length === 0) return finish('completed');
-
-          for (const call of calls) {
-            if (deadline.signal.aborted)
-              throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
-            const content = await this.executeTool(call, opId, deadline.signal, scope);
-            this.conversation.append({
-              role: 'tool',
-              toolCallId: call.id,
-              name: call.name,
-              content,
-            });
-          }
-        } catch (err) {
-          // Keep the history well-formed: drop the half-finished iteration and
-          // record what the user saw so far.
-          this.conversation.truncate(checkpoint);
-          this.conversation.append({
-            role: 'assistant',
-            content: text === '' ? CANCELLED_MARKER : text,
+      for (;;) {
+        while (iterations < maxIterations) {
+          iterations++;
+          const checkpoint = this.conversation.length;
+          events.emit({
+            type: 'iteration_start',
+            opId,
+            iteration: iterations,
+            maxIterations,
           });
-          throw err;
+
+          text = '';
+          const calls: ToolCall[] = [];
+          try {
+            const ctx = this.context.build(this.conversation, toolTokens);
+            if (ctx.droppedMessages > 0 && !trimmedReported) {
+              trimmedReported = true;
+              events.emit({
+                type: 'context_trimmed',
+                opId,
+                droppedMessages: ctx.droppedMessages,
+                estimatedTokens: ctx.estimatedTokens,
+              });
+            }
+            const request = {
+              model,
+              messages: ctx.messages,
+              tools: toolSpecs,
+              ...(this.options.temperature === undefined
+                ? {}
+                : { temperature: this.options.temperature }),
+              ...(this.options.maxTokens === undefined
+                ? {}
+                : { maxTokens: this.options.maxTokens }),
+              ...(this.effort === undefined ? {} : { reasoningEffort: this.effort }),
+            };
+            for await (const chunk of provider.streamChat(request, deadline.signal)) {
+              if (chunk.type === 'text') {
+                text += chunk.delta;
+                events.emit({ type: 'assistant_delta', opId, delta: chunk.delta });
+              } else if (chunk.type === 'tool_call') {
+                calls.push(chunk.call);
+              } else if (chunk.usage) {
+                usage.promptTokens += chunk.usage.promptTokens;
+                usage.completionTokens += chunk.usage.completionTokens;
+                this.context.observe(ctx, chunk.usage.promptTokens);
+              }
+            }
+            this.conversation.append(
+              calls.length > 0
+                ? { role: 'assistant', content: text, toolCalls: calls }
+                : { role: 'assistant', content: text },
+            );
+            events.emit({ type: 'assistant_message', opId, text, toolCallCount: calls.length });
+            if (calls.length === 0) return finish('completed');
+
+            for (const call of calls) {
+              if (deadline.signal.aborted)
+                throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
+              const content = await this.executeTool(call, opId, deadline.signal, scope);
+              this.conversation.append({
+                role: 'tool',
+                toolCallId: call.id,
+                name: call.name,
+                content,
+              });
+            }
+          } catch (err) {
+            // Keep the history well-formed: drop the half-finished iteration and
+            // record what the user saw so far.
+            this.conversation.truncate(checkpoint);
+            this.conversation.append({
+              role: 'assistant',
+              content: text === '' ? CANCELLED_MARKER : text,
+            });
+            throw err;
+          }
         }
+        // The limit is how far a turn goes without asking (ADR 0007 note in
+        // docs/ADMIN_GUIDE): an interactive session may go on, block by block.
+        if (!(await this.askToContinue(maxIterations, step, opId, deadline.signal))) break;
+        maxIterations += step;
       }
       return finish(
         'max_iterations',
@@ -1075,7 +1126,7 @@ export function maxIterationsMessage(
     (s) => `${s.label} ${s.value}${s.label === limit.by ? ' (적용)' : ''}`,
   );
   return [
-    `최대 반복 횟수(${value}회, 모델 호출 기준)에 도달해 멈췄습니다.`,
+    `반복 한도에 도달해 멈췄습니다(이번 요청에서 모델 호출 ${value}회).`,
     `한도: ${parts.join(' · ')}.`,
     '지금까지 한 작업은 대화에 남아 있습니다. "계속"이라고 보내면 이어서 진행합니다. 한도를 바꾸려면 위 설정을 고치세요(사용자 설정은 관리자 한도보다 낮게만 정할 수 있음).',
   ].join('\n');

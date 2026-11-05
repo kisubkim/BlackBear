@@ -52,8 +52,8 @@ function commandItems<Ctx>(registry: CommandRegistry<Ctx>, prefix: string): Popu
         description: c.description,
         fill: `/${c.name} `,
         // Commands with a required argument (`<…>`) or a list of choices open that list
-        // (via the fill text); the rest run right away.
-        run: c.args?.startsWith('<') || c.complete ? null : `/${c.name}`,
+        // (via the fill text); the rest, and those that also run bare, run right away.
+        run: c.args?.startsWith('<') || (c.complete && !c.runsBare) ? null : `/${c.name}`,
       }))
   );
 }
