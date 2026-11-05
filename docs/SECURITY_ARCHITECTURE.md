@@ -111,7 +111,7 @@ Phase 3 종료 시점(2026-10-24) 기준입니다.
 }
 ```
 
-- 반복 한도(`agent.maxIterations`)는 묻지 않고 진행하는 모델 호출 수입니다. 대화형 실행에서 한도에 닿으면 사용자에게 계속할지 묻고, 동의한 만큼만 더 진행합니다. 관리자는 `agent.askToContinue: false`로 한도를 멈춤으로 바꿀 수 있습니다([ADR 0020](ADR/0020-iteration-limit-and-config.md)).
+- 모델 호출 한도(`agent.maxIterations`, 기본 50)는 묻지 않고 진행하는 모델 호출 수입니다. 같은 도구를 같은 인자로 되풀이하는 것은 한 요청에서 3번까지만 실행하고, 그 뒤로는 거절합니다. 대화형 실행에서 한도에 닿으면 사용자에게 계속할지 묻고, 동의한 만큼만 더 진행합니다. 관리자는 `agent.askToContinue: false`로 한도를 멈춤으로 바꿀 수 있습니다([ADR 0020](ADR/0020-iteration-limit-and-config.md)).
 - `ask_user`(모델의 선택지 질문)는 관리자 정책이 있으면 기본으로 켜집니다(`tools.askUser`, 기본 `true`). 파일·명령·네트워크 접근이 없는 도구라서입니다. 관리자는 `false`로, 사용자는 `restrictions.disabledTools`로 끌 수 있습니다([ADR 0019](ADR/0019-ask-user.md)).
 - 프로필의 `tools`는 전역 `tools.allowed`의 부분집합으로 잘리고, `maxIterations`는 전역 상한으로 잘립니다(벗어난 항목은 `notes`에 기록).
 - 고를 수 있는 모드 = 관리자 `modes.allowed` ∩ 프로필 `maxMode` 이하, Plan은 항상.
@@ -165,7 +165,7 @@ Phase 6에서 추가한 항목([ADR 0011](ADR/0011-observability.md)): `logging.
 - 규칙은 범주별 `allow | ask | deny`(관리자 `modes.approval`). 범주는 `read`·`write`·`commit`·`execute`이고 모두 기본 `allow`(= 모드가 정함, ADR 0007). 관리자 `modes.approval`이 상한이고 사용자 `restrictions.approval.*`는 더 엄격하게만. 규칙이 없는 범주는 `ask`.
 - 모드([ADR 0007](ADR/0007-unified-modes.md)): `plan`/`manual`/`auto-edit`/`auto`. 규칙 `allow`는 "모드가 그 범주를 자동으로 진행할 때만 묻지 않음"(쓰기는 편집 자동·자동, 커밋·명령은 자동)이고 `ask`는 모드와 관계없이 묻습니다. 고를 수 있는 모드는 관리자 `modes.allowed`(기본 전부)와 모델 프로필 `maxMode`로 제한. Plan은 문서가 아닌 쓰기를 승인 전에 거부합니다.
 - `ApprovalPort`: TUI(입력창 위 선택 목록, 1/2/3·클릭·Esc), 비대화형(`ask` 명령: 항상 거부), 테스트 대역.
-- 승인 범위: 이번 1회 / 이 세션 동안 같은 도구(쓰기는 같은 파일). `/new`와 모드 변경 시 초기화. 턴 취소 시 대기 중 승인은 거부로 끝남.
+- 승인 범위: 이번 1회 / 이 세션 동안 같은 종류(모든 읽기, 모든 파일 쓰기, 커밋, 웹). 명령 실행은 매번 묻습니다. `/new`와 모드 변경 시 초기화. 턴 취소 시 대기 중 승인은 거부로 끝남([ADR 0020](ADR/0020-iteration-limit-and-config.md)).
 - 쓰기는 먼저 준비(`prepare`: 검사·새 내용·diff·해시)해 승인 질문에 **실제로 쓸 diff**를 보여 주고, 승인 후 쓰기 직전에 해시를 다시 비교합니다. 화면에 그리는 diff의 제어 문자는 `�`로 바꿔 이스케이프 시퀀스로 diff를 숨길 수 없게 합니다.
 - 감사: `approval.requested`, `approval.resolved`(도구·범주·결정·주체 `policy|auto|session|user`·범위), `file.write_requested`·`file.written`·`file.write_rejected`·`file.undone`(경로 대신 경로 SHA-256 앞 12자, 줄 수). 인자·경로·내용 없음.
 

@@ -107,7 +107,7 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
       value: `${agent.llm.label}${runtime.config.provider.connection ? ` (연결: ${runtime.config.provider.connection})` : ''}`,
     },
     {
-      label: '최대 반복',
+      label: '모델 호출 한도',
       // Which setting the limit comes from, so it can be raised in the right place.
       value: `${agent.maxIterations}회 (${agent.iterationLimit().by})`,
     },

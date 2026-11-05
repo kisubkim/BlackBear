@@ -13,8 +13,14 @@ export const LLM_SERVERS = ['vllm', 'ollama', 'llama.cpp', 'openai-compatible'] 
 export type LlmServer = (typeof LLM_SERVERS)[number];
 
 /** Hard ceiling on agent iterations; no configuration can exceed it. */
-export const HARD_MAX_ITERATIONS = 50;
-export const DEFAULT_MAX_ITERATIONS = 8;
+/** Highest model-call limit an admin may set for one request. */
+export const HARD_MAX_ITERATIONS = 200;
+/**
+ * Model calls per request without asking, when the admin policy sets none.
+ * A safety net against runaway turns; repeated calls are stopped separately
+ * (core REPEAT_LIMIT).
+ */
+export const DEFAULT_MAX_ITERATIONS = 50;
 /** Hard ceiling on local session retention. */
 export const HARD_MAX_RETENTION_DAYS = 3650;
 export const DEFAULT_RETENTION_DAYS = 30;

@@ -132,7 +132,7 @@ describe('agent with read tools', () => {
     });
     await agent.runTurn('목록');
     expect(request).toHaveBeenCalledWith(
-      { tool: 'list_dir', category: 'read', summary: '.' },
+      { tool: 'list_dir', category: 'read', summary: '.', grantLabel: '모든 읽기' },
       expect.any(AbortSignal),
     );
     expect(events.find((e) => e.type === 'tool_result')).toMatchObject({ ok: true });

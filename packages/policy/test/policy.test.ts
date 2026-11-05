@@ -176,9 +176,9 @@ describe('model security profiles', () => {
     expect(higher.notes.map((n) => n.detail)).toContain('agent.maxIterations 30 → 20');
     // No admin value: the built-in default; no admin policy at all: the same default.
     expect(policyFrom({ ...ADMIN, agent: {} }).agent.maxIterations).toBe(DEFAULT_MAX_ITERATIONS);
-    expect(policyFrom(null, { agent: { maxIterations: 30 } }).agent.maxIterations).toBe(
-      DEFAULT_MAX_ITERATIONS,
-    );
+    // Without an admin policy: the built-in default, which the user may still lower.
+    expect(policyFrom(null).agent.maxIterations).toBe(DEFAULT_MAX_ITERATIONS);
+    expect(policyFrom(null, { agent: { maxIterations: 30 } }).agent.maxIterations).toBe(30);
     // A profile limit below the global one still applies to its model.
     const profiled = policyFrom({ ...admin20, modelProfiles: { small: { maxIterations: 6 } } });
     expect(profiled.models.profiles['small']?.maxIterations).toBe(6);

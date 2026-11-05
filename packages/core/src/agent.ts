@@ -533,6 +533,25 @@ export class Agent {
     return { value, sources, by };
   }
 
+  /** A repeated call is not run; the model is told to use what it already has. */
+  private refuseRepeat(call: ToolCall, opId: string, times: number): string {
+    const { events } = this.options;
+    events.emit({ type: 'tool_call', opId, callId: call.id, toolName: call.name, summary: '' });
+    events.emit({
+      type: 'tool_denied',
+      opId,
+      callId: call.id,
+      toolName: call.name,
+      reason: 'repeated_call',
+    });
+    recordAudit(
+      this.logger,
+      { type: 'tool.denied', tool: call.name, callId: call.id, reason: 'repeated_call' },
+      opId,
+    );
+    return `오류 [${ErrorCode.AgentRepeatedCalls}]: 이 요청에서 같은 도구(${call.name})를 같은 인자로 이미 ${times}번 호출했습니다. 다시 호출하지 말고 앞의 결과를 쓰거나 다른 방법으로 진행하세요.`;
+  }
+
   /**
    * At the iteration limit: asks the person (when the admin allows it and
    * someone can answer) whether to go on for another `step` model calls.
@@ -547,7 +566,7 @@ export class Agent {
     if (!questions || !this.options.policy.agent.askToContinue || signal.aborted) return false;
     const answer = await questions.ask(
       {
-        question: `반복 한도(모델 호출 ${reached}회)에 도달했습니다. 작업을 계속할까요?`,
+        question: `모델 호출 한도(${reached}회)에 도달했습니다. 작업을 계속할까요?`,
         options: [`${step}회 더 진행`, '여기서 멈추기'],
       },
       signal,
@@ -601,6 +620,9 @@ export class Agent {
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
     let trimmedReported = false;
     let iterations = 0;
+    // Same tool with the same arguments, counted per turn (loop guard).
+    const repeats = new Map<string, number>();
+    let repeatedRounds = 0;
     let text = '';
 
     this.conversation.setRole(MODE_INSTRUCTIONS[scope.mode]);
@@ -708,16 +730,39 @@ export class Agent {
             events.emit({ type: 'assistant_message', opId, text, toolCallCount: calls.length });
             if (calls.length === 0) return finish('completed');
 
+            let refused = 0;
             for (const call of calls) {
               if (deadline.signal.aborted)
                 throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
-              const content = await this.executeTool(call, opId, deadline.signal, scope);
+              const key = callKey(call);
+              const seen = (repeats.get(key) ?? 0) + 1;
+              repeats.set(key, seen);
+              let content: string;
+              if (seen > REPEAT_LIMIT) {
+                refused++;
+                content = this.refuseRepeat(call, opId, seen - 1);
+              } else {
+                content = await this.executeTool(call, opId, deadline.signal, scope);
+                // Anything but a read may change what a read returns: reading again is fine.
+                if (this.options.tools.get(call.name)?.category !== 'read') repeats.clear();
+              }
               this.conversation.append({
                 role: 'tool',
                 toolCallId: call.id,
                 name: call.name,
                 content,
               });
+            }
+            // Only repeats in this answer, twice in a row: the model is stuck.
+            repeatedRounds = refused === calls.length ? repeatedRounds + 1 : 0;
+            if (repeatedRounds >= REPEAT_STOP_ROUNDS) {
+              return finish(
+                'repeated',
+                new BlackbearError(
+                  ErrorCode.AgentRepeatedCalls,
+                  `같은 도구 호출(${calls.map((c) => c.name).join(', ')})을 같은 인자로 되풀이해 멈췄습니다. 지금까지 한 작업은 대화에 남아 있습니다. 방법을 바꿔 다시 요청하세요.`,
+                ),
+              );
             }
           } catch (err) {
             // Keep the history well-formed: drop the half-finished iteration and
@@ -1114,6 +1159,31 @@ export class Agent {
   }
 }
 
+/** The same call (tool and arguments) may run this many times in one turn. */
+export const REPEAT_LIMIT = 3;
+/** Answers made only of refused repeats, in a row, before the turn stops. */
+const REPEAT_STOP_ROUNDS = 2;
+
+/** Tool name plus arguments with sorted keys, so key order does not hide a repeat. */
+function callKey(call: ToolCall): string {
+  const sorted = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (value && typeof value === 'object') {
+      return Object.fromEntries(
+        Object.entries(value as Record<string, unknown>)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => [k, sorted(v)]),
+      );
+    }
+    return value;
+  };
+  try {
+    return `${call.name} ${JSON.stringify(sorted(JSON.parse(call.arguments || '{}')))}`;
+  } catch {
+    return `${call.name} ${call.arguments}`;
+  }
+}
+
 /**
  * Says which setting set the limit (the smallest one) and that the work can
  * go on: the conversation keeps every tool result, so "계속" picks it up.
@@ -1126,7 +1196,7 @@ export function maxIterationsMessage(
     (s) => `${s.label} ${s.value}${s.label === limit.by ? ' (적용)' : ''}`,
   );
   return [
-    `반복 한도에 도달해 멈췄습니다(이번 요청에서 모델 호출 ${value}회).`,
+    `모델 호출 한도에 도달해 멈췄습니다(이번 요청에서 모델 호출 ${value}회).`,
     `한도: ${parts.join(' · ')}.`,
     '지금까지 한 작업은 대화에 남아 있습니다. "계속"이라고 보내면 이어서 진행합니다. 한도를 바꾸려면 위 설정을 고치세요(사용자 설정은 관리자 한도보다 낮게만 정할 수 있음).',
   ].join('\n');

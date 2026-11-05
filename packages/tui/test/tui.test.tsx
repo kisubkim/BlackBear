@@ -1037,7 +1037,7 @@ describe('TUI', () => {
     const heading = rows.findIndex((r) => r.includes('? 도구 실행 승인'));
     expect(rows.slice(heading + 1, heading + 4)).toEqual([
       '› 1. 이번만 허용',
-      '  2. 이 세션 동안 list_dir 허용',
+      '  2. 이 세션 동안 모든 읽기 허용',
       '  3. 거부 (Esc)',
     ]);
     expect(frame(app)).toContain('승인 기다리는 중: list_dir');
@@ -1104,8 +1104,8 @@ describe('TUI', () => {
     keys.send('시간');
     keys.send(ENTER);
     await waitFor(() => screen().includes('끝났습니다'));
-    expect(screen()).toMatch(/\[반복 1\/\d+\]/);
-    expect(screen()).toMatch(/\[반복 2\/\d+\]/);
+    expect(screen()).toMatch(/\[호출 1\/\d+\]/);
+    expect(screen()).toMatch(/\[호출 2\/\d+\]/);
     app.unmount();
   });
 
@@ -1497,7 +1497,7 @@ describe('TUI: file changes (Phase 4)', () => {
       '  -const port = 8080;',
       '  +const port = 9090;',
       '› 1. 이번 변경 적용',
-      '  2. 이 세션 동안 app.ts 쓰기 허용',
+      '  2. 이 세션 동안 모든 파일 쓰기 허용',
       '  3. 거부 (Esc)',
     ]);
     // The rows are colored: red for removed, green for added.

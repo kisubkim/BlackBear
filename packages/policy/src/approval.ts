@@ -45,8 +45,8 @@ export interface ApprovalRequest {
   /** Short, display-only description of the call (e.g. a path). Never logged. */
   summary: string;
   /**
-   * What a "for this session" answer covers; defaults to the tool name.
-   * Write tools use the file, so approving one file does not approve others.
+   * Commands only: a key unique to the call, so a command is never approved
+   * "for this session". Every other category grants per category.
    */
   grantKey?: string;
   /** Description of the grant for the question ("이 세션 동안 … 허용"). */
@@ -107,6 +107,14 @@ export function modeOutcome(
   if (rule !== 'allow') return rule;
   return proceedsAutomatically(mode, category) ? 'auto' : 'ask';
 }
+
+/** What a "for this session" answer covers, shown in the question. */
+const SESSION_GRANT_LABEL: Partial<Record<ToolCategory, string>> = {
+  read: '모든 읽기',
+  write: '모든 파일 쓰기',
+  commit: '커밋',
+  network: '웹 검색·페이지 열기',
+};
 
 const CATEGORY_LABEL: Record<(typeof APPROVAL_CATEGORIES)[number], string> = {
   read: '읽기',
@@ -189,10 +197,20 @@ export class ApprovalEngine {
         by: proceedsAutomatically('plan', request.category) ? 'policy' : 'auto',
       };
     }
-    const key = request.grantKey ?? request.tool;
+    // "For this session" covers the whole category (all reads, all file writes,
+    // ...), so a person answers once per kind of work. Commands stay one
+    // question each (ADR 0006): their key is unique per call.
+    const key =
+      request.category === 'execute'
+        ? (request.grantKey ?? request.tool)
+        : `category:${request.category}`;
     if (this.sessionGrants.has(key)) return { allowed: true, by: 'session' };
     if (!this.port.interactive) return { allowed: false, by: 'non_interactive' };
-    const answer = await this.port.request(request, signal);
+    const label = SESSION_GRANT_LABEL[request.category];
+    const answer = await this.port.request(
+      label === undefined ? request : { ...request, grantLabel: label },
+      signal,
+    );
     if (!answer.approved) return { allowed: false, by: 'user' };
     if (answer.scope === 'session') this.sessionGrants.add(key);
     return { allowed: true, by: 'user', scope: answer.scope };

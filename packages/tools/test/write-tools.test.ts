@@ -195,7 +195,6 @@ describe('edit_file', () => {
     });
     expect(prepared.preview?.lines).toContain('-const b = 2;');
     expect(prepared.preview?.lines).toContain('+const b = 20;');
-    expect(prepared.grantKey).toBe('write:src/app.ts');
     expect(read('src/app.ts')).toContain('const b = 2;'); // not yet written
     await prepared.run();
     expect(read('src/app.ts')).toBe('const a = 1;\nconst b = 20;\nconst c = 3;\n');

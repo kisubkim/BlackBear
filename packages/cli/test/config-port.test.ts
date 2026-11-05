@@ -46,7 +46,7 @@ describe('/config (user settings within the admin policy)', () => {
     const iterations = port.settings().find((s) => s.key === 'iterations');
     expect(iterations).toMatchObject({ mine: '8회', effective: '8회', values: '1~20 | default' });
     expect(iterations?.admin).toContain('20회까지');
-    expect(port.adminRows().map((r) => r.label)).toContain('반복 한도');
+    expect(port.adminRows().map((r) => r.label)).toContain('모델 호출 한도');
     expect(port.adminRows().find((r) => r.label === '승인 규칙')?.value).toContain('읽기');
     expect(port.policyText()).toContain('[에이전트]');
   });

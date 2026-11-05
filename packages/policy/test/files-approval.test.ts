@@ -140,12 +140,15 @@ describe('approval engine', () => {
     const remembering = new ApprovalEngine({ read: 'ask' }, session);
     expect(await remembering.authorize(request, signal)).toMatchObject({ by: 'user' });
     expect(await remembering.authorize(request, signal)).toEqual({ allowed: true, by: 'session' });
-    // Another tool is still asked about.
-    await remembering.authorize({ ...request, tool: 'search_text' }, signal);
-    expect(session.request).toHaveBeenCalledTimes(2);
+    // Another read tool is covered too: the grant is for all reads.
+    expect(await remembering.authorize({ ...request, tool: 'search_text' }, signal)).toEqual({
+      allowed: true,
+      by: 'session',
+    });
+    expect(session.request).toHaveBeenCalledTimes(1);
     remembering.reset();
     await remembering.authorize(request, signal);
-    expect(session.request).toHaveBeenCalledTimes(3);
+    expect(session.request).toHaveBeenCalledTimes(2);
   });
 
   it('records a refusal by the user', async () => {
@@ -267,24 +270,52 @@ describe('write approval and modes (ADR 0007)', () => {
     expect(asking.decide('execute', 'auto')).toBe('ask');
   });
 
-  it('marks automatic approvals and keeps session grants per file', async () => {
+  it('marks automatic approvals; a session grant covers the whole category', async () => {
     const signal = new AbortController().signal;
-    const write = (path: string) => ({
-      tool: 'edit_file',
+    const write = (path: string, tool = 'edit_file') => ({
+      tool,
       category: 'write' as const,
       summary: path,
-      grantKey: `write:${path}`,
     });
     const auto = new ApprovalEngine({ write: 'allow' }, NON_INTERACTIVE_APPROVALS);
     expect(await auto.authorize(write('a.ts'), signal, 'auto-edit')).toEqual({
       allowed: true,
       by: 'auto',
     });
-    const request = vi.fn(() => Promise.resolve({ approved: true, scope: 'session' } as const));
-    const engine = new ApprovalEngine({ write: 'ask' }, { interactive: true, request });
+    const request = vi.fn<ApprovalPort['request']>(() =>
+      Promise.resolve({ approved: true, scope: 'session' } as const),
+    );
+    const engine = new ApprovalEngine(
+      { read: 'ask', write: 'ask', execute: 'ask' },
+      { interactive: true, request },
+    );
     await engine.authorize(write('a.ts'), signal);
+    // The question says what "for this session" covers.
+    expect(request.mock.calls[0]?.[0].grantLabel).toBe('모든 파일 쓰기');
+    // Other files and other write tools need no new question.
     expect(await engine.authorize(write('a.ts'), signal)).toEqual({ allowed: true, by: 'session' });
-    await engine.authorize(write('b.ts'), signal);
+    expect(await engine.authorize(write('b.ts', 'create_file'), signal)).toEqual({
+      allowed: true,
+      by: 'session',
+    });
+    expect(request).toHaveBeenCalledTimes(1);
+    // Reads are their own category: one question covers every read tool.
+    const read = (tool: string) => ({ tool, category: 'read' as const, summary: '' });
+    await engine.authorize(read('list_dir'), signal);
+    expect(await engine.authorize(read('read_file'), signal)).toEqual({
+      allowed: true,
+      by: 'session',
+    });
     expect(request).toHaveBeenCalledTimes(2);
+    // Commands are still asked one by one (ADR 0006).
+    const command = (n: number) => ({
+      tool: 'run_command',
+      category: 'execute' as const,
+      summary: 'npm test',
+      grantKey: `exec:${n}`,
+    });
+    await engine.authorize(command(1), signal);
+    await engine.authorize(command(2), signal);
+    expect(request).toHaveBeenCalledTimes(4);
   });
 });

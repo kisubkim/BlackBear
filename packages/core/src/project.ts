@@ -52,7 +52,7 @@ export function initPrompt(exists: boolean): string {
       : `이 프로젝트를 살펴보고 작업 폴더 루트에 ${PROJECT_INSTRUCTIONS_FILE}를 만들어 주세요(create_file).`,
     '이 파일은 Blackbear가 매 요청마다 읽는 프로젝트 지침입니다. 다음 작업자(사람이나 AI)가 바로 일할 수 있게 쓰세요.',
     '',
-    '조사(작업 폴더와 하위 폴더 전체, 한 번에 여러 도구를 호출해 반복 횟수를 아끼세요):',
+    '조사(작업 폴더와 하위 폴더 전체, 한 번에 여러 도구를 호출해 모델 호출 횟수를 아끼세요):',
     '1. list_dir로 루트를 보고, glob_files(예: "**/*" 또는 "**/*.{ts,py,go,rs,java}")로 하위 폴더 구조 전체를 파악하세요. node_modules·dist·build·.git 같은 생성물은 건너뛰세요.',
     '2. 루트와 하위 프로젝트(packages/*, apps/*, services/* 등 설정 파일이 따로 있는 폴더)마다 README, 패키지·빌드 설정(package.json, pyproject.toml, Cargo.toml, go.mod, Makefile 등)을 read_file로 읽으세요.',
     '3. 기존 지침 파일(AGENTS.md, CLAUDE.md, CONTRIBUTING.md, .editorconfig)을 읽으세요.',

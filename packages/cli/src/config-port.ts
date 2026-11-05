@@ -48,7 +48,7 @@ export function configSettings(runtime: Runtime, agent?: Agent): ConfigSetting[]
   return [
     {
       key: 'iterations',
-      label: '반복 한도(한 요청에서 모델 호출 수)',
+      label: '모델 호출 한도(한 요청)',
       mine: limits.userMaxIterations === undefined ? '설정 안 함' : `${limits.userMaxIterations}회`,
       admin: `${limits.adminMaxIterations}회까지${limits.askToContinue ? ', 한도에서 계속할지 물음' : ', 한도에서 멈춤'}`,
       effective: `${agent?.maxIterations ?? limits.maxIterations}회`,
@@ -137,7 +137,7 @@ export function adminRows(runtime: Runtime): TableRow[] {
     },
     { label: '웹 검색', value: policy.web.search ? '쓸 수 있음(/search on)' : '없음' },
     {
-      label: '반복 한도',
+      label: '모델 호출 한도',
       value: `${policy.agent.adminMaxIterations}회, 한도에서 ${policy.agent.askToContinue ? '계속할지 물음' : '멈춤'}`,
     },
   ];
@@ -177,7 +177,7 @@ export function setConfig(runtime: Runtime, agent: Agent, key: string, value: st
     case 'iterations': {
       const n = reset
         ? undefined
-        : wholeNumber(value, 1, policy.agent.adminMaxIterations, '반복 한도');
+        : wholeNumber(value, 1, policy.agent.adminMaxIterations, '모델 호출 한도');
       const saved = save((a) => {
         if (n === undefined) delete a['maxIterations'];
         else a['maxIterations'] = n;
@@ -186,8 +186,8 @@ export function setConfig(runtime: Runtime, agent: Agent, key: string, value: st
       apply(runtime, agent, saved);
       runtime.logger.info('config.changed', { data: { key, reset } });
       return n === undefined
-        ? `반복 한도: 내 설정을 지웠습니다. 관리자 정책의 ${policy.agent.adminMaxIterations}회를 씁니다(지금 ${agent.maxIterations}회).`
-        : `반복 한도를 ${n}회로 정했습니다(바로 적용, 지금 ${agent.maxIterations}회).`;
+        ? `모델 호출 한도: 내 설정을 지웠습니다. 관리자 정책의 ${policy.agent.adminMaxIterations}회를 씁니다(지금 ${agent.maxIterations}회).`
+        : `모델 호출 한도를 ${n}회로 정했습니다(바로 적용, 지금 ${agent.maxIterations}회).`;
     }
     case 'timeout': {
       const ms = reset

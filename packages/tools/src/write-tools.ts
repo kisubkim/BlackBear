@@ -56,8 +56,6 @@ function prepared(ctx: ToolContext, change: FileChange): PreparedCall {
   const { preview } = change;
   return {
     preview,
-    grantKey: `write:${change.relative.toLowerCase()}`,
-    grantLabel: `${change.relative} 쓰기`,
     run: async () => {
       await journal(ctx).apply(change);
       const what = change.created ? '만들었습니다' : '수정했습니다';

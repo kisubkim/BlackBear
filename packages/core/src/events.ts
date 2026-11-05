@@ -14,10 +14,19 @@ export type ToolDeniedReason =
   /** Web tools while search is off for the session (/search). */
   | 'web_off'
   /** ask_user where nobody can answer (one-shot ask, editor without question support). */
-  | 'ask_unavailable';
+  | 'ask_unavailable'
+  /** The same call (tool and arguments) again, more often than REPEAT_LIMIT in one turn. */
+  | 'repeated_call';
 import type { Usage } from '@blackbear/providers';
 
-export type TurnStatus = 'completed' | 'cancelled' | 'timeout' | 'max_iterations' | 'error';
+export type TurnStatus =
+  | 'completed'
+  | 'cancelled'
+  | 'timeout'
+  | 'max_iterations'
+  /** The model kept making the same tool call; the turn was stopped. */
+  | 'repeated'
+  | 'error';
 
 export type AgentEvent =
   | { type: 'turn_start'; opId: string }

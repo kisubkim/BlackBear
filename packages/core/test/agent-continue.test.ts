@@ -61,10 +61,10 @@ describe('iteration limit in interactive sessions', () => {
     const result = await agent.runTurn('큰 작업');
     expect(questions.asked).toHaveLength(2);
     expect(questions.asked[0]).toEqual({
-      question: '반복 한도(모델 호출 2회)에 도달했습니다. 작업을 계속할까요?',
+      question: '모델 호출 한도(2회)에 도달했습니다. 작업을 계속할까요?',
       options: ['2회 더 진행', '여기서 멈추기'],
     });
-    expect(questions.asked[1]?.question).toContain('모델 호출 4회');
+    expect(questions.asked[1]?.question).toContain('모델 호출 한도(4회)');
     expect(result.status).toBe('max_iterations');
     expect(result.iterations).toBe(4);
     expect(result.error?.message).toContain('모델 호출 4회');

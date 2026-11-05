@@ -176,7 +176,7 @@ describe('no file changes without approval (manual)', () => {
     expect(agent.changes.list()).toHaveLength(1);
   });
 
-  it('remembers a session approval for that file only', async () => {
+  it('remembers a session approval for every file write', async () => {
     const { port, asked } = answering({ approved: true, scope: 'session' });
     const { agent } = harness({
       script: [
@@ -197,9 +197,10 @@ describe('no file changes without approval (manual)', () => {
       approvals: port,
     });
     await agent.runTurn('여러 번 바꿔줘');
-    // Asked for config.ts once, then again for the other file.
-    expect(asked.map((r) => r.preview?.path)).toEqual(['src/config.ts', 'src/other.ts']);
+    // One "for this session" answer covers every file write of the session.
+    expect(asked.map((r) => r.preview?.path)).toEqual(['src/config.ts']);
     expect(config()).toContain('7070');
+    expect(existsSync(join(workspace, 'src', 'other.ts'))).toBe(true);
   });
 });
 

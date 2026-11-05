@@ -37,6 +37,8 @@ export const ErrorCode = {
   ProviderCancelled: 'BB_PROVIDER_CANCELLED',
 
   AgentMaxIterations: 'BB_AGENT_MAX_ITERATIONS',
+  /** The model kept repeating the same tool call (same tool, same arguments). */
+  AgentRepeatedCalls: 'BB_AGENT_REPEATED_CALLS',
   AgentTimeout: 'BB_AGENT_TIMEOUT',
   AgentCancelled: 'BB_AGENT_CANCELLED',
 
