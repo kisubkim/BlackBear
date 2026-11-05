@@ -73,7 +73,7 @@ describe('iteration limit in interactive sessions', () => {
     expect(progress.map((e) => (e as { maxIterations: number }).maxIterations)).toEqual([
       2, 2, 4, 4,
     ]);
-    expect(JSON.stringify(sink.records)).toContain('agent.iterations_continue');
+    expect(JSON.stringify(sink.records)).toContain('agent.continue_asked');
   });
 
   it('stops when the person closes the question', async () => {

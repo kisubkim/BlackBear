@@ -18,7 +18,6 @@ import { AGENT_MODES } from './modes.js';
 import type { AgentMode } from './modes.js';
 import {
   ADMIN_SCHEMA_VERSION,
-  DEFAULT_MAX_ITERATIONS,
   DEFAULT_LOG_RETENTION_DAYS,
   DEFAULT_RETENTION_DAYS,
   HARD_MAX_ITERATIONS,
@@ -26,24 +25,31 @@ import {
 import type { AdminPolicy, UserConfig } from './schema.js';
 
 /**
- * Iteration limits: the admin value is the ceiling and the user's setting can
- * only lower it. An unset user value leaves the admin value as it is.
+ * Model-call limits (ADR 0020): none unless someone sets one. The admin value
+ * is the ceiling; the user's own value can only lower it (or set one where
+ * the admin set none). null = not counted.
  */
 export function iterationLimits(
-  admin: number,
+  admin: number | undefined,
   user: number | undefined,
   notes: PolicyNote[],
 ): Omit<EffectivePolicy['agent'], 'askToContinue'> {
-  const ceiling = Math.min(admin, HARD_MAX_ITERATIONS);
+  const ceiling = admin === undefined ? null : Math.min(admin, HARD_MAX_ITERATIONS);
   if (user === undefined) return { maxIterations: ceiling, adminMaxIterations: ceiling };
-  if (user > ceiling) {
+  if (ceiling !== null && user > ceiling) {
     notes.push({ kind: 'user_limit_capped', detail: `agent.maxIterations ${user} → ${ceiling}` });
   }
   return {
-    maxIterations: Math.min(user, ceiling),
+    maxIterations: ceiling === null ? user : Math.min(user, ceiling),
     adminMaxIterations: ceiling,
     userMaxIterations: user,
   };
+}
+
+/** The smaller of two limits, where null (or undefined) means none. */
+export function lowerLimit(a: number | null, b: number | null | undefined): number | null {
+  if (b === undefined || b === null) return a;
+  return a === null ? b : Math.min(a, b);
 }
 
 /** The question tool that is on by default (ADR 0019). */
@@ -109,7 +115,8 @@ export interface ModelProfile {
   maxMode: AgentMode;
   /** Tools this model may use; always a subset of `tools.allowed`. */
   tools: readonly string[];
-  maxIterations: number;
+  /** Model calls per request for this model; null = not counted. */
+  maxIterations: number | null;
 }
 
 export interface EffectivePolicy {
@@ -134,10 +141,10 @@ export interface EffectivePolicy {
   /** Modes the admin lets users pick; always contains "plan". */
   modes: readonly AgentMode[];
   agent: {
-    /** Model calls per turn: the admin limit, lowered by the user's setting. */
-    maxIterations: number;
-    /** The admin limit (or the built-in default without an admin value), capped by HARD_MAX_ITERATIONS. */
-    adminMaxIterations: number;
+    /** Model calls per request: the admin limit, lowered by the user's setting; null = not counted. */
+    maxIterations: number | null;
+    /** The admin limit, capped by HARD_MAX_ITERATIONS; null = none. */
+    adminMaxIterations: number | null;
     /** The user's own lower limit, if set. */
     userMaxIterations?: number;
     /** Ask to go on when an interactive turn reaches the limit (admin `agent.askToContinue`). */
@@ -272,7 +279,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       modes: ['plan'],
       // Without an admin policy nothing runs; a turn is not offered to go on.
       agent: {
-        ...iterationLimits(DEFAULT_MAX_ITERATIONS, user.config.agent.maxIterations, notes),
+        ...iterationLimits(undefined, user.config.agent.maxIterations, notes),
         askToContinue: false,
       },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
@@ -359,7 +366,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     profiles[id] = {
       maxMode: input.maxMode,
       tools: sortedUnique(requested.filter((t) => tools.includes(t))),
-      maxIterations: Math.min(input.maxIterations ?? maxIterations, maxIterations),
+      maxIterations: lowerLimit(maxIterations, input.maxIterations),
     };
   }
   const explicit = Object.keys(profiles).filter((k) => k !== '*');

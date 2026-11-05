@@ -71,7 +71,6 @@ const DENIED_TEXT: Readonly<Record<string, string>> = {
   approval_non_interactive: '승인이 필요하지만 비대화형 실행이라 거부했습니다',
   web_off: '웹 검색이 꺼져 있습니다',
   ask_unavailable: '이 실행에서는 사용자에게 물을 수 없습니다',
-  repeated_call: '같은 호출을 되풀이해 실행하지 않음',
   shell_disabled: '관리자 정책이 명령 실행을 허용하지 않습니다(execution.shell)',
   isolation_unavailable: '이 PC에서 쓸 수 있는 실행 위치(격리)가 없습니다',
   web_disabled: '관리자 정책에 웹 검색 서버가 없습니다(web.search)',
@@ -85,7 +84,7 @@ const TURN_END_TEXT: Readonly<Record<string, string>> = {
   cancelled: '응답을 취소했습니다.',
   timeout: '시간이 초과되어 응답을 멈췄습니다.',
   max_iterations: '모델 호출 한도에 도달해 응답을 멈췄습니다.',
-  repeated: '같은 호출을 되풀이해 응답을 멈췄습니다.',
+  stuck: '진전이 없어(같은 동작 반복 또는 연속 실패) 응답을 멈췄습니다.',
 };
 
 /** Longest tool result preview kept for the view. */

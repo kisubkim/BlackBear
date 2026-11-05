@@ -109,7 +109,10 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
     {
       label: '모델 호출 한도',
       // Which setting the limit comes from, so it can be raised in the right place.
-      value: `${agent.maxIterations}회 (${agent.iterationLimit().by})`,
+      value:
+        agent.maxIterations === null
+          ? '제한 없음 (같은 동작 반복·연속 실패만 확인)'
+          : `${agent.maxIterations}회 (${agent.iterationLimit().by})`,
     },
     { label: 'context', value: context },
     { label: '도구', value: agent.profile.tools.join(', ') || '없음' },

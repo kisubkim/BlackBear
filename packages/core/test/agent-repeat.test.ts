@@ -7,19 +7,38 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ErrorCode } from '@blackbear/shared';
 import { Logger, MemorySink } from '@blackbear/telemetry';
-import { Agent, Conversation, EventDispatcher, REPEAT_LIMIT } from '@blackbear/core';
+import {
+  ALTERNATE_ROUNDS,
+  Agent,
+  Conversation,
+  EventDispatcher,
+  FAILURE_LIMIT,
+  REPEAT_LIMIT,
+} from '@blackbear/core';
 import type { AgentEvent } from '@blackbear/core';
 import { MockProvider } from '@blackbear/providers';
 import type { MockTurn } from '@blackbear/providers';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
+import type { UserAnswer, UserQuestion, UserQuestionPort } from '@blackbear/tools';
 import { policyFrom } from '../../policy/test/helpers.js';
 
-const read = (path: string, extra: object = {}): MockTurn => ({
-  toolCalls: [{ name: 'read_file', arguments: { path, ...extra } }],
+type Args = Record<string, unknown>;
+const call = (name: string, args: Args): MockTurn => ({
+  toolCalls: [{ name, arguments: args }],
 });
+const read = (path: string, extra: Args = {}): MockTurn => call('read_file', { path, ...extra });
 const done: MockTurn = { text: '끝' };
 
-function harness(script: MockTurn[]) {
+class Answers implements UserQuestionPort {
+  readonly asked: UserQuestion[] = [];
+  constructor(private readonly answers: UserAnswer[]) {}
+  ask(question: UserQuestion): Promise<UserAnswer> {
+    this.asked.push(question);
+    return Promise.resolve(this.answers.shift() ?? { kind: 'dismissed' });
+  }
+}
+
+function harness(script: MockTurn[], questions?: UserQuestionPort) {
   const workspace = mkdtempSync(join(tmpdir(), 'bb-repeat-'));
   writeFileSync(join(workspace, 'a.txt'), 'hello\n');
   writeFileSync(join(workspace, 'b.txt'), 'world\n');
@@ -31,85 +50,95 @@ function harness(script: MockTurn[]) {
     provider: new MockProvider({ script }),
     model: 'mock-echo',
     tools: new ToolRegistry(builtinTools()),
+    // No agent.maxIterations: model calls are not counted (ADR 0020).
     policy: policyFrom({
       schemaVersion: 3,
       modelProfiles: { 'mock-echo': { maxMode: 'auto' } },
       tools: { allowed: ['read_file', 'list_dir', 'create_file'] },
     }),
     mode: 'auto',
+    ...(questions ? { questions } : {}),
     events: dispatcher,
     logger: new Logger({ level: 'debug', sink }),
-    turnTimeoutMs: 5_000,
-    maxContextChars: 100_000,
+    turnTimeoutMs: 10_000,
+    maxContextChars: 1_000_000,
     workspaceRoot: workspace,
   });
-  const denied = () =>
-    events.filter((e) => e.type === 'tool_denied' && e.reason === 'repeated_call').length;
   const ran = () => events.filter((e) => e.type === 'tool_result').length;
-  return { agent, events, sink, denied, ran };
+  return { agent, events, sink, ran };
 }
 
-describe('repeated tool calls (same tool, same arguments)', () => {
-  it('runs the same call up to the limit, then refuses it and stops a stuck model', async () => {
-    expect(REPEAT_LIMIT).toBe(3);
-    // The same call five times; argument order does not hide a repeat.
-    const reordered: MockTurn = {
-      toolCalls: [{ name: 'read_file', arguments: { startLine: 1, path: 'a.txt' } }],
-    };
+describe('no-progress detection (ADR 0020)', () => {
+  it('stops when the same call keeps giving the same result, warning the model first', async () => {
+    expect(REPEAT_LIMIT).toBe(4);
+    // Argument order does not hide a repeat.
+    const reordered = call('read_file', { startLine: 1, path: 'a.txt' });
     const same = read('a.txt', { startLine: 1 });
-    const script = [same, reordered, same, reordered, same, done];
-    const h = harness(script);
+    const h = harness([same, reordered, same, reordered, done]);
     const result = await h.agent.runTurn('읽어');
-    // Three run; the 4th and 5th are refused, and two refused answers in a row stop the turn.
-    expect(h.ran()).toBe(3);
-    expect(h.denied()).toBe(2);
-    expect(result.status).toBe('repeated');
+    expect(h.ran()).toBe(4);
+    expect(result.status).toBe('stuck');
     expect(result.error?.code).toBe(ErrorCode.AgentRepeatedCalls);
-    expect(result.error?.message).toContain('read_file');
-    // The model was told why, so it can change course.
-    const told = h.agent.conversation.messages.filter(
-      (m) => m.role === 'tool' && m.content.includes(ErrorCode.AgentRepeatedCalls),
-    );
-    expect(told).toHaveLength(2);
-    expect(JSON.stringify(h.sink.records)).toContain('repeated_call');
+    expect(result.error?.message).toContain('같은 결과를 4번');
+    // The third identical result carried a warning to the model.
+    const toolMessages = h.agent.conversation.messages.filter((m) => m.role === 'tool');
+    expect(toolMessages[2]?.content).toContain('[흑곰]');
+    expect(toolMessages[1]?.content).not.toContain('[흑곰]');
+    expect(JSON.stringify(h.sink.records)).toContain('agent.stuck');
   });
 
-  it('does not count different calls: many different reads all run', async () => {
-    const files = ['a.txt', 'b.txt'];
+  it('does not count different calls: a long run of different reads finishes', async () => {
     const script = [
-      ...Array.from({ length: 12 }, (_, i) => read(files[i % 2] ?? 'a.txt', { startLine: i + 1 })),
+      ...Array.from({ length: 60 }, (_, i) =>
+        read(i % 2 === 0 ? 'a.txt' : 'b.txt', { startLine: i + 1 }),
+      ),
       done,
     ];
     const h = harness(script);
     const result = await h.agent.runTurn('여러 번 읽어');
     expect(result.status).toBe('completed');
-    expect(h.denied()).toBe(0);
-    expect(h.ran()).toBe(12);
+    expect(h.ran()).toBe(60);
+    // Nobody set a limit: the progress events say so.
+    const first = h.events.find((e) => e.type === 'iteration_start');
+    expect(first).toMatchObject({ maxIterations: null });
   });
 
-  it('lets the model read a file again after something was written', async () => {
-    const write: MockTurn = {
-      toolCalls: [{ name: 'create_file', arguments: { path: 'new.txt', content: 'x\n' } }],
-    };
-    const script = [read('a.txt'), read('a.txt'), read('a.txt'), write, read('a.txt'), done];
+  it('treats the same call with a new result as progress', async () => {
+    const script: MockTurn[] = [];
+    for (let i = 0; i < 5; i++) {
+      script.push(call('list_dir', {}), call('create_file', { path: `n${i}.txt`, content: 'x\n' }));
+    }
+    script.push(call('list_dir', {}), done);
     const h = harness(script);
-    const result = await h.agent.runTurn('읽고 쓰고 다시 읽어');
+    const result = await h.agent.runTurn('목록 보고 만들기 반복');
     expect(result.status).toBe('completed');
-    expect(h.denied()).toBe(0);
   });
 
-  it('keeps going when only one repeat is refused and the model changes course', async () => {
+  it('stops two calls that alternate with the same results', async () => {
     const script = [
-      read('a.txt'),
-      read('a.txt'),
-      read('a.txt'),
-      read('a.txt'),
-      read('b.txt'),
+      ...Array.from({ length: ALTERNATE_ROUNDS * 2 }, (_, i) =>
+        read(i % 2 === 0 ? 'a.txt' : 'b.txt'),
+      ),
       done,
     ];
     const h = harness(script);
-    const result = await h.agent.runTurn('읽어');
-    expect(result.status).toBe('completed');
-    expect(h.denied()).toBe(1);
+    const result = await h.agent.runTurn('번갈아 읽어');
+    expect(result.status).toBe('stuck');
+    expect(result.error?.message).toContain('번갈아');
+    expect(h.ran()).toBe(ALTERNATE_ROUNDS * 2);
+  });
+
+  it('asks after a run of failures, and stops when nobody can say to go on', async () => {
+    const missing = Array.from({ length: FAILURE_LIMIT }, (_, i) => read(`없음${i}.txt`));
+    const stopped = harness([...missing, done]);
+    const result = await stopped.agent.runTurn('없는 파일 읽어');
+    expect(result.status).toBe('stuck');
+    expect(result.error?.code).toBe(ErrorCode.AgentConsecutiveFailures);
+
+    const questions = new Answers([{ kind: 'choice', index: 0, text: '' }]);
+    const asked = harness([...missing, read('a.txt'), done], questions);
+    const goOn = await asked.agent.runTurn('없는 파일 읽어');
+    expect(questions.asked[0]?.question).toContain(`연속 ${FAILURE_LIMIT}번`);
+    expect(goOn.status).toBe('completed');
   });
 });

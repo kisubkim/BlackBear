@@ -659,8 +659,6 @@ function deniedText(reason: ToolDeniedReason): string {
       return '웹 검색이 꺼져 있습니다(/search on)';
     case 'ask_unavailable':
       return '이 실행에서는 사용자에게 물을 수 없습니다';
-    case 'repeated_call':
-      return '같은 호출을 되풀이해 실행하지 않음';
     default:
       return TOOL_REASON_TEXT[reason];
   }
@@ -1086,7 +1084,7 @@ export function App(props: AppProps) {
   }, [models, modelsVersion]);
 
   // Model calls of the running turn against its limit ("호출 3/50").
-  const [iteration, setIteration] = useState<{ n: number; max: number } | null>(null);
+  const [iteration, setIteration] = useState<{ n: number; max: number | null } | null>(null);
 
   useEffect(() => {
     const offs = [
@@ -2219,7 +2217,10 @@ export function App(props: AppProps) {
   // How many model calls of the limit the turn has used, while it works.
   const activityParts =
     iteration && activity.phase !== 'idle'
-      ? { ...activityBase, label: `${activityBase.label} [호출 ${iteration.n}/${iteration.max}]` }
+      ? {
+          ...activityBase,
+          label: `${activityBase.label} [호출 ${iteration.n}${iteration.max === null ? '' : `/${iteration.max}`}]`,
+        }
       : activityBase;
   // Cut to the screen width; the label keeps its shimmer only while it is whole.
   const activityRoom = Math.max(1, columns - 3);

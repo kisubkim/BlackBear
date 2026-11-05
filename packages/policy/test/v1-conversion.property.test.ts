@@ -158,7 +158,10 @@ describe('v1 → v2 conversion (property)', () => {
         }
         const profile = modelProfileFor(model, v2);
         if (profile) {
-          expect(profile.maxIterations).toBeLessThanOrEqual(v1.agent.maxIterations);
+          // null = not counted; a v1 limit is kept (never widened).
+          expect(profile.maxIterations ?? Infinity).toBeLessThanOrEqual(
+            v1.agent.maxIterations ?? Infinity,
+          );
           expect(profile.maxMode).toBe('plan');
           expect(v2.approval.write).toBe('deny');
         }
@@ -187,8 +190,8 @@ describe('user settings only narrow (property)', () => {
     const g = new Gen(mulberry32(42));
     for (let run = 0; run < RUNS; run++) {
       const admin = convertV2(convertV1(g.v1Policy()));
-      // Baseline = the most permissive user config, i.e. only the admin ceiling applies.
-      const base = effective(admin, { agent: { maxIterations: 50 } });
+      // Baseline = the most permissive user config (no limit of its own): only the admin applies.
+      const base = effective(admin, {});
       const narrowed = effective(admin, g.userConfig());
       for (let q = 0; q < QUERIES; q++) {
         const url = g.url();
@@ -199,7 +202,10 @@ describe('user settings only narrow (property)', () => {
         const tool = g.pick(TOOLS);
         if (toolUsable(narrowed, model, tool)) expect(toolUsable(base, model, tool)).toBe(true);
       }
-      expect(narrowed.agent.maxIterations).toBeLessThanOrEqual(base.agent.maxIterations);
+      // null = no limit, the widest.
+      expect(narrowed.agent.maxIterations ?? Infinity).toBeLessThanOrEqual(
+        base.agent.maxIterations ?? Infinity,
+      );
     }
   });
 });

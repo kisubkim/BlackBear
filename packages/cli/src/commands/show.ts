@@ -165,7 +165,7 @@ export function configShow(runtime: Runtime, json: boolean): number {
 
 function profileLine(id: string, p: ModelProfile): string {
   const name = id === '*' ? '* (그 밖의 모든 모델)' : id;
-  return `  - ${name}: 최대 모드 ${MODE_LABEL[p.maxMode]}, 도구 [${p.tools.join(', ') || '없음'}], 모델 호출 한도 ${p.maxIterations}`;
+  return `  - ${name}: 최대 모드 ${MODE_LABEL[p.maxMode]}, 도구 [${p.tools.join(', ') || '없음'}], 모델 호출 한도 ${p.maxIterations ?? '제한 없음'}`;
 }
 
 /** Scope that only exercises locks and the admin allowlist (no profile or mode limits). */
@@ -270,7 +270,7 @@ export function policyLines(runtime: Runtime): string[] {
     ...updateLines(policy),
     '',
     '[에이전트]',
-    `  모델 호출 한도(한 요청): ${policy.agent.maxIterations} (관리자 정책 ${policy.agent.adminMaxIterations}${policy.agent.userMaxIterations === undefined ? '' : `, 사용자 설정 ${policy.agent.userMaxIterations}`})`,
+    `  모델 호출 한도(한 요청): ${policy.agent.maxIterations ?? '제한 없음(같은 동작 반복·연속 실패만 확인)'} (관리자 정책 ${policy.agent.adminMaxIterations ?? '없음'}${policy.agent.userMaxIterations === undefined ? '' : `, 사용자 설정 ${policy.agent.userMaxIterations}`})`,
     `  한도에 닿으면: ${policy.agent.askToContinue ? '대화형 실행에서 계속할지 물음' : '멈춤'}`,
   ];
   if (policy.notes.length > 0) {

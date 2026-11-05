@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_POLICY_OVERRIDE_ENV,
-  DEFAULT_MAX_ITERATIONS,
   HARD_MAX_ITERATIONS,
   UserConfigSchema,
   effectiveMode,
@@ -174,11 +173,19 @@ describe('model security profiles', () => {
     const higher = policyFrom(admin20, { agent: { maxIterations: 30 } });
     expect(higher.agent.maxIterations).toBe(20);
     expect(higher.notes.map((n) => n.detail)).toContain('agent.maxIterations 30 → 20');
-    // No admin value: the built-in default; no admin policy at all: the same default.
-    expect(policyFrom({ ...ADMIN, agent: {} }).agent.maxIterations).toBe(DEFAULT_MAX_ITERATIONS);
-    // Without an admin policy: the built-in default, which the user may still lower.
-    expect(policyFrom(null).agent.maxIterations).toBe(DEFAULT_MAX_ITERATIONS);
-    expect(policyFrom(null, { agent: { maxIterations: 30 } }).agent.maxIterations).toBe(30);
+    // No admin value: not counted (ADR 0020); the user may still set a limit of their own.
+    expect(policyFrom({ ...ADMIN, agent: {} }).agent).toMatchObject({
+      maxIterations: null,
+      adminMaxIterations: null,
+    });
+    expect(
+      policyFrom({ ...ADMIN, agent: {} }, { agent: { maxIterations: 30 } }).agent,
+    ).toMatchObject({ maxIterations: 30, adminMaxIterations: null, userMaxIterations: 30 });
+    expect(policyFrom(null).agent.maxIterations).toBeNull();
+    // Older policy files with no value convert to no limit, not to the old default of 8.
+    expect(
+      policyFrom({ schemaVersion: 2, modelProfiles: { '*': {} } }).agent.maxIterations,
+    ).toBeNull();
     // A profile limit below the global one still applies to its model.
     const profiled = policyFrom({ ...admin20, modelProfiles: { small: { maxIterations: 6 } } });
     expect(profiled.models.profiles['small']?.maxIterations).toBe(6);

@@ -9,8 +9,7 @@
     "toolCalling": false
   },
   "agent": {
-    "mode": "manual",
-    "turnTimeoutMs": 300000
+    "mode": "manual"
   },
   "logging": {
     "level": "info"

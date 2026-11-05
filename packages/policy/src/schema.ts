@@ -13,14 +13,11 @@ export const LLM_SERVERS = ['vllm', 'ollama', 'llama.cpp', 'openai-compatible'] 
 export type LlmServer = (typeof LLM_SERVERS)[number];
 
 /** Hard ceiling on agent iterations; no configuration can exceed it. */
-/** Highest model-call limit an admin may set for one request. */
+/** Time limit of one request (user setting `agent.turnTimeoutMs`, `/config timeout`). */
+export const DEFAULT_TURN_TIMEOUT_MS = 30 * 60_000;
+/** Highest model-call limit that can be set for one request. */
 export const HARD_MAX_ITERATIONS = 200;
-/**
- * Model calls per request without asking, when the admin policy sets none.
- * A safety net against runaway turns; repeated calls are stopped separately
- * (core REPEAT_LIMIT).
- */
-export const DEFAULT_MAX_ITERATIONS = 50;
+
 /** Hard ceiling on local session retention. */
 export const HARD_MAX_RETENTION_DAYS = 3650;
 export const DEFAULT_RETENTION_DAYS = 30;
@@ -286,7 +283,11 @@ export const AdminPolicySchema = z
     updates: updatesAdminSchema.default({}),
     agent: z
       .object({
-        maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS),
+        /**
+         * Model calls per request before asking (or stopping). Unset = no
+         * count: repeated actions and failures are caught instead (ADR 0020).
+         */
+        maxIterations: iterations.optional(),
         /**
          * When a turn reaches maxIterations in an interactive session, ask the
          * person whether to go on for another maxIterations calls. false = stop.
@@ -400,7 +401,12 @@ export const UserConfigSchema = z
            * a default here would cap every admin limit above it.
            */
           maxIterations: iterations.optional(),
-          turnTimeoutMs: z.number().int().min(1_000).max(3_600_000).default(300_000),
+          turnTimeoutMs: z
+            .number()
+            .int()
+            .min(1_000)
+            .max(3_600_000)
+            .default(DEFAULT_TURN_TIMEOUT_MS),
           maxContextChars: z.number().int().min(1_000).default(120_000),
           systemPrompt: z.string().max(20_000).optional(),
         })

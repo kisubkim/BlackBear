@@ -10,8 +10,7 @@
     "contextTokens": 16384
   },
   "agent": {
-    "mode": "manual",
-    "turnTimeoutMs": 300000
+    "mode": "manual"
   },
   "logging": {
     "level": "info"

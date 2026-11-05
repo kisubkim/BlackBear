@@ -7,7 +7,6 @@ import { AGENT_MODES, modeRank } from './modes.js';
 import type { AgentMode } from './modes.js';
 import {
   AdminPolicySchema,
-  DEFAULT_MAX_ITERATIONS,
   endpointRule,
   executionSchema,
   filesSchema,
@@ -57,10 +56,7 @@ export const AdminPolicyV1Schema = z
       })
       .strict()
       .default({}),
-    agent: z
-      .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
-      .strict()
-      .default({}),
+    agent: z.object({ maxIterations: iterations.optional() }).strict().default({}),
   })
   .strict();
 
@@ -112,10 +108,7 @@ export const AdminPolicyV2Schema = z
     files: filesSchema.default({}),
     execution: executionSchema.default({}),
     session: sessionSchema.default({}),
-    agent: z
-      .object({ maxIterations: iterations.default(DEFAULT_MAX_ITERATIONS) })
-      .strict()
-      .default({}),
+    agent: z.object({ maxIterations: iterations.optional() }).strict().default({}),
   })
   .strict();
 
@@ -142,7 +135,7 @@ export function convertV1(v1: AdminPolicyV1): AdminPolicyV2 {
       allowed: v1.tools.allowed,
       approval: { write: 'deny', commit: 'deny', execute: 'deny' },
     },
-    agent: { maxIterations: v1.agent.maxIterations },
+    agent: v1.agent.maxIterations === undefined ? {} : { maxIterations: v1.agent.maxIterations },
   });
 }
 
@@ -189,7 +182,10 @@ export function convertV2(v2: AdminPolicyV2): AdminPolicy {
     files: v2.files,
     execution: v2.execution,
     session: v2.session,
-    agent: { ...v2.agent, askToContinue: true },
+    agent: {
+      ...(v2.agent.maxIterations === undefined ? {} : { maxIterations: v2.agent.maxIterations }),
+      askToContinue: true,
+    },
   });
 }
 

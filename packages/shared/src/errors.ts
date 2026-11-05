@@ -39,6 +39,8 @@ export const ErrorCode = {
   AgentMaxIterations: 'BB_AGENT_MAX_ITERATIONS',
   /** The model kept repeating the same tool call (same tool, same arguments). */
   AgentRepeatedCalls: 'BB_AGENT_REPEATED_CALLS',
+  /** Tool calls kept failing or being refused, and nobody chose to go on. */
+  AgentConsecutiveFailures: 'BB_AGENT_CONSECUTIVE_FAILURES',
   AgentTimeout: 'BB_AGENT_TIMEOUT',
   AgentCancelled: 'BB_AGENT_CANCELLED',
 

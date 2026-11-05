@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { createHash } from 'node:crypto';
 import {
   BlackbearError,
   ErrorCode,
@@ -21,6 +22,7 @@ import {
   effectiveMode,
   fallbackProfile,
   isDocumentPath,
+  lowerLimit,
   modelProfileFor,
   recordAudit,
   selectableModes,
@@ -495,88 +497,66 @@ export class Agent {
     };
   }
 
-  get maxIterations(): number {
+  /** Model calls allowed per request, or null when nobody set a limit (not counted). */
+  get maxIterations(): number | null {
     return this.iterationLimit().value;
   }
 
   /**
-   * The iteration limit and where it comes from, so the person can tell which
-   * setting to change when a turn stops at it.
+   * The model-call limit and where it comes from (ADR 0020). There is none
+   * unless the admin, the user, the model profile or the caller sets one.
    */
-  iterationLimit(): { value: number; sources: { label: string; value: number }[]; by: string } {
+  iterationLimit(): {
+    value: number | null;
+    sources: { label: string; value: number }[];
+    by: string;
+  } {
     const { agent } = this.options.policy;
-    const sources: { label: string; value: number }[] = [
-      { label: '관리자 정책 agent.maxIterations', value: agent.adminMaxIterations },
-    ];
+    const sources: { label: string; value: number }[] = [];
+    if (agent.adminMaxIterations !== null) {
+      sources.push({ label: '관리자 정책 agent.maxIterations', value: agent.adminMaxIterations });
+    }
     if (agent.userMaxIterations !== undefined) {
       sources.push({ label: '사용자 설정 agent.maxIterations', value: agent.userMaxIterations });
     }
-    if (this.profile.maxIterations < agent.maxIterations) {
+    const profileLimit = this.profile.maxIterations;
+    if (
+      profileLimit !== null &&
+      (agent.maxIterations === null || profileLimit < agent.maxIterations)
+    ) {
       sources.push({
         label: `모델 보안 프로필(${this.currentModel}) maxIterations`,
-        value: this.profile.maxIterations,
+        value: profileLimit,
       });
     }
     if (this.options.maxIterations !== undefined) {
       sources.push({ label: '실행 옵션', value: this.options.maxIterations });
     }
-    const value = Math.max(
-      1,
-      Math.min(
-        HARD_MAX_ITERATIONS,
-        agent.maxIterations,
-        this.profile.maxIterations,
-        ...sources.map((s) => s.value),
-      ),
-    );
-    const by = sources.find((s) => s.value === value)?.label ?? `내장 상한 ${HARD_MAX_ITERATIONS}`;
+    let value = lowerLimit(agent.maxIterations, profileLimit);
+    for (const s of sources) value = lowerLimit(value, s.value);
+    if (value !== null) value = Math.max(1, Math.min(HARD_MAX_ITERATIONS, value));
+    const by =
+      value === null ? '정한 곳 없음' : (sources.find((s) => s.value === value)?.label ?? '');
     return { value, sources, by };
   }
 
-  /** A repeated call is not run; the model is told to use what it already has. */
-  private refuseRepeat(call: ToolCall, opId: string, times: number): string {
-    const { events } = this.options;
-    events.emit({ type: 'tool_call', opId, callId: call.id, toolName: call.name, summary: '' });
-    events.emit({
-      type: 'tool_denied',
-      opId,
-      callId: call.id,
-      toolName: call.name,
-      reason: 'repeated_call',
-    });
-    recordAudit(
-      this.logger,
-      { type: 'tool.denied', tool: call.name, callId: call.id, reason: 'repeated_call' },
-      opId,
-    );
-    return `오류 [${ErrorCode.AgentRepeatedCalls}]: 이 요청에서 같은 도구(${call.name})를 같은 인자로 이미 ${times}번 호출했습니다. 다시 호출하지 말고 앞의 결과를 쓰거나 다른 방법으로 진행하세요.`;
-  }
-
   /**
-   * At the iteration limit: asks the person (when the admin allows it and
-   * someone can answer) whether to go on for another `step` model calls.
+   * Asks the person whether to go on (iteration limit, a run of failures).
+   * False when nobody can answer, the admin turned asking off, or the answer
+   * is anything but the first option.
    */
   private async askToContinue(
-    reached: number,
-    step: number,
+    question: string,
+    goOnLabel: string,
     opId: string,
     signal: AbortSignal,
   ): Promise<boolean> {
     const questions = this.options.questions;
     if (!questions || !this.options.policy.agent.askToContinue || signal.aborted) return false;
-    const answer = await questions.ask(
-      {
-        question: `모델 호출 한도(${reached}회)에 도달했습니다. 작업을 계속할까요?`,
-        options: [`${step}회 더 진행`, '여기서 멈추기'],
-      },
-      signal,
-    );
+    const answer = await questions.ask({ question, options: [goOnLabel, '여기서 멈추기'] }, signal);
     if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
     const goOn = answer.kind === 'choice' && answer.index === 0;
-    this.logger.info('agent.iterations_continue', {
-      opId,
-      data: { reached, continued: goOn },
-    });
+    this.logger.info('agent.continue_asked', { opId, data: { continued: goOn } });
     return goOn;
   }
 
@@ -613,6 +593,7 @@ export class Agent {
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);
     const scope = this.scope();
     const model = this.currentModel;
+    // null = no model-call limit: only repeats and failures stop a turn (ADR 0020).
     const step = this.maxIterations;
     let maxIterations = step;
     const toolSpecs: ToolSpec[] = provider.supportsTools ? this.offeredSpecs(scope) : [];
@@ -620,9 +601,7 @@ export class Agent {
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
     let trimmedReported = false;
     let iterations = 0;
-    // Same tool with the same arguments, counted per turn (loop guard).
-    const repeats = new Map<string, number>();
-    let repeatedRounds = 0;
+    const stuck = new StuckDetector();
     let text = '';
 
     this.conversation.setRole(MODE_INSTRUCTIONS[scope.mode]);
@@ -675,7 +654,7 @@ export class Agent {
 
     try {
       for (;;) {
-        while (iterations < maxIterations) {
+        while (maxIterations === null || iterations < maxIterations) {
           iterations++;
           const checkpoint = this.conversation.length;
           events.emit({
@@ -730,39 +709,43 @@ export class Agent {
             events.emit({ type: 'assistant_message', opId, text, toolCallCount: calls.length });
             if (calls.length === 0) return finish('completed');
 
-            let refused = 0;
+            let stop: BlackbearError | null = null;
             for (const call of calls) {
               if (deadline.signal.aborted)
                 throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
-              const key = callKey(call);
-              const seen = (repeats.get(key) ?? 0) + 1;
-              repeats.set(key, seen);
-              let content: string;
-              if (seen > REPEAT_LIMIT) {
-                refused++;
-                content = this.refuseRepeat(call, opId, seen - 1);
-              } else {
-                content = await this.executeTool(call, opId, deadline.signal, scope);
-                // Anything but a read may change what a read returns: reading again is fine.
-                if (this.options.tools.get(call.name)?.category !== 'read') repeats.clear();
-              }
+              const content = await this.executeTool(call, opId, deadline.signal, scope);
+              // Judged on what the call returned: the same call with a new result is progress.
+              const verdict = stuck.record(call, content);
               this.conversation.append({
                 role: 'tool',
                 toolCallId: call.id,
                 name: call.name,
-                content,
+                content: verdict.note ? `${content}\n\n${verdict.note}` : content,
               });
+              stop ??= verdict.stop ?? null;
             }
-            // Only repeats in this answer, twice in a row: the model is stuck.
-            repeatedRounds = refused === calls.length ? repeatedRounds + 1 : 0;
-            if (repeatedRounds >= REPEAT_STOP_ROUNDS) {
-              return finish(
-                'repeated',
-                new BlackbearError(
-                  ErrorCode.AgentRepeatedCalls,
-                  `같은 도구 호출(${calls.map((c) => c.name).join(', ')})을 같은 인자로 되풀이해 멈췄습니다. 지금까지 한 작업은 대화에 남아 있습니다. 방법을 바꿔 다시 요청하세요.`,
-                ),
+            if (stop) {
+              this.logger.warn('agent.stuck', { opId, code: stop.code });
+              return finish('stuck', stop);
+            }
+            // A run of failed or refused calls: ask before going on (or stop).
+            if (stuck.failures >= FAILURE_LIMIT) {
+              const goOn = await this.askToContinue(
+                `도구 실행이 연속 ${stuck.failures}번 실패하거나 거부됐습니다. 작업을 계속할까요?`,
+                '계속 진행',
+                opId,
+                deadline.signal,
               );
+              if (!goOn) {
+                return finish(
+                  'stuck',
+                  new BlackbearError(
+                    ErrorCode.AgentConsecutiveFailures,
+                    `도구 실행이 연속 ${stuck.failures}번 실패하거나 거부돼 멈췄습니다. 지금까지 한 작업은 대화에 남아 있습니다. 방법을 바꿔 다시 요청하세요.`,
+                  ),
+                );
+              }
+              stuck.resetFailures();
             }
           } catch (err) {
             // Keep the history well-formed: drop the half-finished iteration and
@@ -775,16 +758,23 @@ export class Agent {
             throw err;
           }
         }
-        // The limit is how far a turn goes without asking (ADR 0007 note in
-        // docs/ADMIN_GUIDE): an interactive session may go on, block by block.
-        if (!(await this.askToContinue(maxIterations, step, opId, deadline.signal))) break;
+        // A set limit is how far a turn goes without asking (ADR 0020): an
+        // interactive session may go on, block by block.
+        if (maxIterations === null || step === null) break;
+        const goOn = await this.askToContinue(
+          `모델 호출 한도(${maxIterations}회)에 도달했습니다. 작업을 계속할까요?`,
+          `${step}회 더 진행`,
+          opId,
+          deadline.signal,
+        );
+        if (!goOn) break;
         maxIterations += step;
       }
       return finish(
         'max_iterations',
         new BlackbearError(
           ErrorCode.AgentMaxIterations,
-          maxIterationsMessage(maxIterations, this.iterationLimit()),
+          maxIterationsMessage(iterations, this.iterationLimit()),
         ),
       );
     } catch (err) {
@@ -1159,10 +1149,81 @@ export class Agent {
   }
 }
 
-/** The same call (tool and arguments) may run this many times in one turn. */
-export const REPEAT_LIMIT = 3;
-/** Answers made only of refused repeats, in a row, before the turn stops. */
-const REPEAT_STOP_ROUNDS = 2;
+/**
+ * The same call (tool and arguments) returning the same result this many
+ * times in one turn stops it; one time fewer, the model is warned.
+ */
+export const REPEAT_LIMIT = 4;
+/** Two calls alternating (A, B, A, B, …) this many rounds stop the turn. */
+export const ALTERNATE_ROUNDS = 3;
+/** Failed or refused calls in a row before asking whether to go on. */
+export const FAILURE_LIMIT = 5;
+
+/** Tool results that report a failure or a refusal (see executeTool). */
+const FAILED_RESULT = /^오류 \[/;
+
+/**
+ * Notices a turn that makes no progress (ADR 0020): the same action giving
+ * the same result again and again, two actions in a ping-pong, or a run of
+ * failures. Different calls, or the same call with a new result, are progress
+ * and are never counted against the model.
+ */
+class StuckDetector {
+  private readonly seen = new Map<string, number>();
+  private readonly history: { key: string; tool: string }[] = [];
+  private failed = 0;
+
+  get failures(): number {
+    return this.failed;
+  }
+
+  resetFailures(): void {
+    this.failed = 0;
+  }
+
+  record(call: ToolCall, result: string): { note?: string; stop?: BlackbearError } {
+    const digest = createHash('sha256').update(result).digest('hex').slice(0, 16);
+    const key = `${callKey(call)}\u0000${digest}`;
+    const count = (this.seen.get(key) ?? 0) + 1;
+    this.seen.set(key, count);
+    this.history.push({ key, tool: call.name });
+    this.failed = FAILED_RESULT.test(result) ? this.failed + 1 : 0;
+    if (count >= REPEAT_LIMIT) {
+      return {
+        stop: new BlackbearError(
+          ErrorCode.AgentRepeatedCalls,
+          `같은 동작을 되풀이해 멈췄습니다: ${call.name}을(를) 같은 인자로 불러 같은 결과를 ${count}번 받았습니다. 지금까지 한 작업은 대화에 남아 있습니다. 방법을 바꿔 다시 요청하세요.`,
+        ),
+      };
+    }
+    const h = this.history;
+    const n = h.length;
+    if (n >= ALTERNATE_ROUNDS * 2) {
+      const last = h.slice(n - ALTERNATE_ROUNDS * 2);
+      const a = last[last.length - 1];
+      const b = last[last.length - 2];
+      const alternating =
+        a !== undefined &&
+        b !== undefined &&
+        a.key !== b.key &&
+        last.every((e, i) => e.key === ((last.length - 1 - i) % 2 === 0 ? a.key : b.key));
+      if (alternating) {
+        return {
+          stop: new BlackbearError(
+            ErrorCode.AgentRepeatedCalls,
+            `같은 동작을 되풀이해 멈췄습니다: ${b.tool}와(과) ${a.tool}을(를) 같은 결과로 번갈아 ${ALTERNATE_ROUNDS}번 불렀습니다. 지금까지 한 작업은 대화에 남아 있습니다. 방법을 바꿔 다시 요청하세요.`,
+          ),
+        };
+      }
+    }
+    if (count === REPEAT_LIMIT - 1) {
+      return {
+        note: `[흑곰] 이 호출(${call.name})은 같은 인자로 같은 결과를 ${count}번 냈습니다. 같은 호출을 다시 하지 말고 앞의 결과를 쓰거나 다른 방법으로 진행하세요. 한 번 더 같으면 작업을 멈춥니다.`,
+      };
+    }
+    return {};
+  }
+}
 
 /** Tool name plus arguments with sorted keys, so key order does not hide a repeat. */
 function callKey(call: ToolCall): string {

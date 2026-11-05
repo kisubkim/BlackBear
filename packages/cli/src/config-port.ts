@@ -5,6 +5,8 @@ import type { Agent } from '@blackbear/core';
 import {
   AGENT_MODES,
   DEFAULT_RETENTION_DAYS,
+  DEFAULT_TURN_TIMEOUT_MS,
+  HARD_MAX_ITERATIONS,
   ISOLATION_LABEL,
   MODE_LABEL,
   formatEndpoint,
@@ -17,9 +19,10 @@ import type { ConfigPort, ConfigSetting, TableRow } from '@blackbear/tui';
 import type { Runtime } from '@blackbear/engine';
 import { policyLines } from './commands/show.js';
 
-/** The user setting's own default for the turn time limit (schema `agent.turnTimeoutMs`). */
-const DEFAULT_TURN_TIMEOUT_MS = 300_000;
 const MAX_TIMEOUT_MINUTES = 60;
+
+/** A model-call limit for display; null = none. */
+const limitText = (limit: number | null): string => (limit === null ? '제한 없음' : `${limit}회`);
 
 const minutes = (ms: number): string =>
   ms % 60_000 === 0 ? `${ms / 60_000}분` : `${Math.round(ms / 1000)}초`;
@@ -50,10 +53,13 @@ export function configSettings(runtime: Runtime, agent?: Agent): ConfigSetting[]
       key: 'iterations',
       label: '모델 호출 한도(한 요청)',
       mine: limits.userMaxIterations === undefined ? '설정 안 함' : `${limits.userMaxIterations}회`,
-      admin: `${limits.adminMaxIterations}회까지${limits.askToContinue ? ', 한도에서 계속할지 물음' : ', 한도에서 멈춤'}`,
-      effective: `${agent?.maxIterations ?? limits.maxIterations}회`,
+      admin:
+        limits.adminMaxIterations === null
+          ? '제한 없음(같은 동작 반복·연속 실패만 확인)'
+          : `${limits.adminMaxIterations}회까지${limits.askToContinue ? ', 한도에서 계속할지 물음' : ', 한도에서 멈춤'}`,
+      effective: limitText(agent ? agent.maxIterations : limits.maxIterations),
       applies: '바로 적용',
-      values: `1~${limits.adminMaxIterations} | default`,
+      values: `1~${limits.adminMaxIterations ?? HARD_MAX_ITERATIONS} | default`,
     },
     {
       key: 'timeout',
@@ -138,7 +144,10 @@ export function adminRows(runtime: Runtime): TableRow[] {
     { label: '웹 검색', value: policy.web.search ? '쓸 수 있음(/search on)' : '없음' },
     {
       label: '모델 호출 한도',
-      value: `${policy.agent.adminMaxIterations}회, 한도에서 ${policy.agent.askToContinue ? '계속할지 물음' : '멈춤'}`,
+      value:
+        policy.agent.adminMaxIterations === null
+          ? '제한 없음(같은 동작 반복·연속 실패만 확인)'
+          : `${policy.agent.adminMaxIterations}회, 한도에서 ${policy.agent.askToContinue ? '계속할지 물음' : '멈춤'}`,
     },
   ];
 }
@@ -177,7 +186,12 @@ export function setConfig(runtime: Runtime, agent: Agent, key: string, value: st
     case 'iterations': {
       const n = reset
         ? undefined
-        : wholeNumber(value, 1, policy.agent.adminMaxIterations, '모델 호출 한도');
+        : wholeNumber(
+            value,
+            1,
+            policy.agent.adminMaxIterations ?? HARD_MAX_ITERATIONS,
+            '모델 호출 한도',
+          );
       const saved = save((a) => {
         if (n === undefined) delete a['maxIterations'];
         else a['maxIterations'] = n;
@@ -186,8 +200,8 @@ export function setConfig(runtime: Runtime, agent: Agent, key: string, value: st
       apply(runtime, agent, saved);
       runtime.logger.info('config.changed', { data: { key, reset } });
       return n === undefined
-        ? `모델 호출 한도: 내 설정을 지웠습니다. 관리자 정책의 ${policy.agent.adminMaxIterations}회를 씁니다(지금 ${agent.maxIterations}회).`
-        : `모델 호출 한도를 ${n}회로 정했습니다(바로 적용, 지금 ${agent.maxIterations}회).`;
+        ? `모델 호출 한도: 내 설정을 지웠습니다. 지금 ${limitText(agent.maxIterations)}.`
+        : `모델 호출 한도를 ${n}회로 정했습니다(바로 적용, 지금 ${limitText(agent.maxIterations)}).`;
     }
     case 'timeout': {
       const ms = reset

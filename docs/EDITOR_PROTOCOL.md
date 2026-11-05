@@ -54,19 +54,19 @@ VS Code 같은 편집기 확장이 흑곰을 쓰는 방법입니다. 설계 이�
 
 응답이 진행되는 동안 에이전트 이벤트를 그대로 보냅니다. `params`가 이벤트이고 `type`으로 구분합니다.
 
-| `type`              | 내용                                                     |
-| ------------------- | -------------------------------------------------------- |
-| `turn_start`        | 응답 시작 (`opId`)                                       |
-| `iteration_start`   | 모델 호출 시작 (`iteration`, `maxIterations`)            |
-| `assistant_delta`   | 응답 글자 조각 (`delta`)                                 |
-| `assistant_message` | 모델 응답 하나가 끝남 (`text`, `toolCallCount`)          |
-| `tool_call`         | 도구 실행 (`callId`, `toolName`, `summary`)              |
-| `tool_result`       | 도구 결과 (`ok`, `summary`, `detail`, `masked`)          |
-| `tool_denied`       | 도구 거부 (`reason`)                                     |
-| `file_changed`      | 파일 변경 (`preview`: 경로, 추가·삭제 줄 수, diff, `by`) |
-| `context_trimmed`   | 오래된 메시지 제외 (`droppedMessages`)                   |
-| `error`             | 오류 (`code`, `message`)                                 |
-| `turn_end`          | 응답 끝 (`status`, `iterations`, `usage?`)               |
+| `type`              | 내용                                                                |
+| ------------------- | ------------------------------------------------------------------- |
+| `turn_start`        | 응답 시작 (`opId`)                                                  |
+| `iteration_start`   | 모델 호출 시작 (`iteration`, `maxIterations`: 한도가 없으면 `null`) |
+| `assistant_delta`   | 응답 글자 조각 (`delta`)                                            |
+| `assistant_message` | 모델 응답 하나가 끝남 (`text`, `toolCallCount`)                     |
+| `tool_call`         | 도구 실행 (`callId`, `toolName`, `summary`)                         |
+| `tool_result`       | 도구 결과 (`ok`, `summary`, `detail`, `masked`)                     |
+| `tool_denied`       | 도구 거부 (`reason`)                                                |
+| `file_changed`      | 파일 변경 (`preview`: 경로, 추가·삭제 줄 수, diff, `by`)            |
+| `context_trimmed`   | 오래된 메시지 제외 (`droppedMessages`)                              |
+| `error`             | 오류 (`code`, `message`)                                            |
+| `turn_end`          | 응답 끝 (`status`, `iterations`, `usage?`)                          |
 
 ### 3.2 `approval` 요청
 
