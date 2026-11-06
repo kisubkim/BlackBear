@@ -141,4 +141,68 @@ describe('no-progress detection (ADR 0020)', () => {
     expect(questions.asked[0]?.question).toContain(`연속 ${FAILURE_LIMIT}번`);
     expect(goOn.status).toBe('completed');
   });
+
+  it('asks instead of stopping when someone can answer, and counts again after "go on"', async () => {
+    const same = read('a.txt');
+    // Four identical results → asked; "go on" starts counting over, so four more → asked again.
+    const script = [same, same, same, same, same, same, same, same, done];
+    const goOn: UserAnswer = { kind: 'choice', index: 0, text: '' };
+    const questions = new Answers([goOn, { kind: 'dismissed' }]);
+    const h = harness(script, questions);
+    const result = await h.agent.runTurn('읽어');
+    expect(questions.asked).toHaveLength(2);
+    expect(questions.asked[0]).toEqual({
+      question:
+        '작업에 진전이 없어 보입니다: read_file을(를) 같은 인자로 불러 같은 결과를 4번 받았습니다. 계속할까요?',
+      options: ['계속 진행', '여기서 멈추기'],
+    });
+    expect(h.ran()).toBe(8);
+    // Closing the second question ends the turn.
+    expect(result.status).toBe('stuck');
+  });
+
+  it('goes on to the end when the person keeps saying so', async () => {
+    const same = read('a.txt');
+    const goOn: UserAnswer = { kind: 'choice', index: 0, text: '' };
+    const questions = new Answers([goOn]);
+    const h = harness([same, same, same, same, read('b.txt'), done], questions);
+    const result = await h.agent.runTurn('읽어');
+    expect(questions.asked).toHaveLength(1);
+    expect(result.status).toBe('completed');
+  });
+});
+
+describe('waiting for a person does not count against the time limit', () => {
+  it('lets an approval take longer than the whole turn time limit', async () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'bb-wait-'));
+    const approvals = {
+      interactive: true,
+      request: () =>
+        new Promise<{ approved: true; scope: 'once' }>((resolve) =>
+          setTimeout(() => resolve({ approved: true, scope: 'once' }), 400),
+        ),
+    };
+    const agent = new Agent(new Conversation('system'), {
+      provider: new MockProvider({
+        script: [call('create_file', { path: 'x.txt', content: 'x\n' }), done],
+      }),
+      model: 'mock-echo',
+      tools: new ToolRegistry(builtinTools()),
+      policy: policyFrom({
+        schemaVersion: 3,
+        modelProfiles: { 'mock-echo': { maxMode: 'auto' } },
+        tools: { allowed: ['create_file'] },
+        modes: { approval: { write: 'ask' } },
+      }),
+      mode: 'manual',
+      approvals,
+      events: new EventDispatcher(),
+      // Shorter than the time the person takes to answer.
+      turnTimeoutMs: 200,
+      maxContextChars: 100_000,
+      workspaceRoot: workspace,
+    });
+    const result = await agent.runTurn('파일 만들어');
+    expect(result.status).toBe('completed');
+  });
 });

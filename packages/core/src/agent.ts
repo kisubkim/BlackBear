@@ -10,6 +10,7 @@ import {
   toBlackbearError,
   withDeadline,
 } from '@blackbear/shared';
+import type { DeadlineSignal } from '@blackbear/shared';
 import { Logger } from '@blackbear/telemetry';
 import {
   APPROVAL_DENY_TEXT,
@@ -178,6 +179,10 @@ export class Agent {
   private webOn: boolean;
   private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
+  /** ask_user and continue questions; their wait does not count against the turn time limit. */
+  private readonly questions: UserQuestionPort | undefined;
+  /** The running turn's time limit, paused while a person is being asked something. */
+  private deadline: DeadlineSignal | undefined;
   private readonly files: SensitivePathMatcher;
 
   constructor(
@@ -193,10 +198,15 @@ export class Agent {
     this.execRunner = options.exec ?? null;
     this.webOn = (options.webSearch ?? false) && options.web != null;
     this.effort = options.reasoningEffort;
-    this.approvals = new ApprovalEngine(
-      options.policy.approval,
-      options.approvals ?? NON_INTERACTIVE_APPROVALS,
-    );
+    const approvals = options.approvals ?? NON_INTERACTIVE_APPROVALS;
+    this.approvals = new ApprovalEngine(options.policy.approval, {
+      interactive: approvals.interactive,
+      request: (request, signal) => this.waitForPerson(() => approvals.request(request, signal)),
+    });
+    const questions = options.questions;
+    this.questions = questions
+      ? { ask: (q, signal) => this.waitForPerson(() => questions.ask(q, signal)) }
+      : undefined;
     this.files = new SensitivePathMatcher(options.policy.files.deny);
     this.contextManager = this.newContextManager();
   }
@@ -551,7 +561,7 @@ export class Agent {
     opId: string,
     signal: AbortSignal,
   ): Promise<boolean> {
-    const questions = this.options.questions;
+    const questions = this.questions;
     if (!questions || !this.options.policy.agent.askToContinue || signal.aborted) return false;
     const answer = await questions.ask({ question, options: [goOnLabel, '여기서 멈추기'] }, signal);
     if (signal.aborted) throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
@@ -591,6 +601,7 @@ export class Agent {
     const provider = this.provider;
     const opId = newOperationId('turn');
     const deadline = withDeadline(signal, this.options.turnTimeoutMs);
+    this.deadline = deadline;
     const scope = this.scope();
     const model = this.currentModel;
     // null = no model-call limit: only repeats and failures stop a turn (ADR 0020).
@@ -709,7 +720,7 @@ export class Agent {
             events.emit({ type: 'assistant_message', opId, text, toolCallCount: calls.length });
             if (calls.length === 0) return finish('completed');
 
-            let stop: BlackbearError | null = null;
+            let stop: { error: BlackbearError; problem: string } | null = null;
             for (const call of calls) {
               if (deadline.signal.aborted)
                 throw new BlackbearError(ErrorCode.AgentCancelled, '중단됨');
@@ -722,11 +733,21 @@ export class Agent {
                 name: call.name,
                 content: verdict.note ? `${content}\n\n${verdict.note}` : content,
               });
-              stop ??= verdict.stop ?? null;
+              if (verdict.stop && !stop)
+                stop = { error: verdict.stop, problem: verdict.problem ?? '' };
             }
+            // No progress: ask and wait. Only nobody to ask (or the admin
+            // turning asking off) ends the turn here.
             if (stop) {
-              this.logger.warn('agent.stuck', { opId, code: stop.code });
-              return finish('stuck', stop);
+              this.logger.warn('agent.stuck', { opId, code: stop.error.code });
+              const goOn = await this.askToContinue(
+                `작업에 진전이 없어 보입니다: ${stop.problem} 계속할까요?`,
+                '계속 진행',
+                opId,
+                deadline.signal,
+              );
+              if (!goOn) return finish('stuck', stop.error);
+              stuck.reset();
             }
             // A run of failed or refused calls: ask before going on (or stop).
             if (stuck.failures >= FAILURE_LIMIT) {
@@ -796,7 +817,23 @@ export class Agent {
       }
       return finish('error', toBlackbearError(err));
     } finally {
+      if (this.deadline === deadline) this.deadline = undefined;
       deadline.dispose();
+    }
+  }
+
+  /**
+   * Runs a wait on a person (approval, question) with the turn's clock
+   * stopped: the time limit is for the model's work, not for reading and
+   * deciding. Cancelling (Esc, Ctrl+C) still ends the wait at once.
+   */
+  private async waitForPerson<T>(wait: () => Promise<T>): Promise<T> {
+    const deadline = this.deadline;
+    deadline?.pause();
+    try {
+      return await wait();
+    } finally {
+      deadline?.resume();
     }
   }
 
@@ -885,7 +922,7 @@ export class Agent {
       changes: this.journal,
       ...(this.execRunner ? { exec: this.execRunner } : {}),
       ...(this.webOn && this.options.web ? { web: this.options.web } : {}),
-      ...(this.options.questions ? { questions: this.options.questions } : {}),
+      ...(this.questions ? { questions: this.questions } : {}),
     };
     const failed = (err: unknown): string => {
       if (signal.aborted) throw err;
@@ -1181,7 +1218,21 @@ class StuckDetector {
     this.failed = 0;
   }
 
-  record(call: ToolCall, result: string): { note?: string; stop?: BlackbearError } {
+  /** After the person chose to go on: counting starts over. */
+  reset(): void {
+    this.seen.clear();
+    this.history.length = 0;
+    this.failed = 0;
+  }
+
+  /**
+   * `stop` (with `problem`, what happened, for the question) means no
+   * progress: the agent asks the person whether to go on.
+   */
+  record(
+    call: ToolCall,
+    result: string,
+  ): { note?: string; stop?: BlackbearError; problem?: string } {
     const digest = createHash('sha256').update(result).digest('hex').slice(0, 16);
     const key = `${callKey(call)}\u0000${digest}`;
     const count = (this.seen.get(key) ?? 0) + 1;
@@ -1190,6 +1241,7 @@ class StuckDetector {
     this.failed = FAILED_RESULT.test(result) ? this.failed + 1 : 0;
     if (count >= REPEAT_LIMIT) {
       return {
+        problem: `${call.name}을(를) 같은 인자로 불러 같은 결과를 ${count}번 받았습니다.`,
         stop: new BlackbearError(
           ErrorCode.AgentRepeatedCalls,
           `같은 동작을 되풀이해 멈췄습니다: ${call.name}을(를) 같은 인자로 불러 같은 결과를 ${count}번 받았습니다. 지금까지 한 작업은 대화에 남아 있습니다. 방법을 바꿔 다시 요청하세요.`,
@@ -1209,6 +1261,7 @@ class StuckDetector {
         last.every((e, i) => e.key === ((last.length - 1 - i) % 2 === 0 ? a.key : b.key));
       if (alternating) {
         return {
+          problem: `${b.tool}와(과) ${a.tool}을(를) 같은 결과로 번갈아 ${ALTERNATE_ROUNDS}번 불렀습니다.`,
           stop: new BlackbearError(
             ErrorCode.AgentRepeatedCalls,
             `같은 동작을 되풀이해 멈췄습니다: ${b.tool}와(과) ${a.tool}을(를) 같은 결과로 번갈아 ${ALTERNATE_ROUNDS}번 불렀습니다. 지금까지 한 작업은 대화에 남아 있습니다. 방법을 바꿔 다시 요청하세요.`,
@@ -1218,7 +1271,7 @@ class StuckDetector {
     }
     if (count === REPEAT_LIMIT - 1) {
       return {
-        note: `[흑곰] 이 호출(${call.name})은 같은 인자로 같은 결과를 ${count}번 냈습니다. 같은 호출을 다시 하지 말고 앞의 결과를 쓰거나 다른 방법으로 진행하세요. 한 번 더 같으면 작업을 멈춥니다.`,
+        note: `[흑곰] 이 호출(${call.name})은 같은 인자로 같은 결과를 ${count}번 냈습니다. 같은 호출을 다시 하지 말고 앞의 결과를 쓰거나 다른 방법으로 진행하세요. 한 번 더 같으면 사용자에게 계속할지 묻습니다.`,
       };
     }
     return {};

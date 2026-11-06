@@ -9,6 +9,12 @@ export interface DeadlineSignal {
   cause(): AbortCause | undefined;
   /** Restarts the timeout window (used for idle timeouts on streams). */
   touch(): void;
+  /**
+   * Stops the clock while a person is being asked something (approval,
+   * question); `resume` goes on with the time that was left.
+   */
+  pause(): void;
+  resume(): void;
   dispose(): void;
 }
 
@@ -21,15 +27,37 @@ export function withDeadline(parent: AbortSignal | undefined, timeoutMs: number)
   const controller = new AbortController();
   let fired: AbortCause | undefined;
   let timer: NodeJS.Timeout | undefined;
+  // Time left in the window, and when the running timer was started.
+  let left = timeoutMs;
+  let startedAt = 0;
+  let paused = 0;
 
   const fire = (why: AbortCause): void => {
     if (fired) return;
     fired = why;
     controller.abort(why);
   };
-  const arm = (): void => {
+  const start = (ms: number): void => {
     if (timer) clearTimeout(timer);
-    if (timeoutMs > 0 && !fired) timer = setTimeout(() => fire('timeout'), timeoutMs);
+    timer = undefined;
+    left = ms;
+    startedAt = Date.now();
+    if (timeoutMs > 0 && !fired && paused === 0) timer = setTimeout(() => fire('timeout'), ms);
+  };
+  const arm = (): void => start(timeoutMs);
+  // Nested pauses (a question inside an approval) count; the clock runs again at zero.
+  const pause = (): void => {
+    paused++;
+    if (paused === 1 && timer) {
+      clearTimeout(timer);
+      timer = undefined;
+      left = Math.max(0, left - (Date.now() - startedAt));
+    }
+  };
+  const resume = (): void => {
+    if (paused === 0) return;
+    paused--;
+    if (paused === 0) start(left);
   };
   // A parent created with AbortSignal.timeout() reports a timeout, not a cancel.
   const parentCause = (): AbortCause =>
@@ -46,6 +74,8 @@ export function withDeadline(parent: AbortSignal | undefined, timeoutMs: number)
     signal: controller.signal,
     cause: () => fired,
     touch: arm,
+    pause,
+    resume,
     dispose: () => {
       if (timer) clearTimeout(timer);
       parent?.removeEventListener('abort', onParentAbort);
