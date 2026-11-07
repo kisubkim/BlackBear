@@ -30,6 +30,24 @@ function decide(name: string, category: ToolCategory, capabilities: ToolCapabili
   }).allowed;
 }
 
+describe('unlisted hosts for commands (ADR 0021 §3)', () => {
+  const admin = (unlisted?: 'deny' | 'ask') => ({
+    schemaVersion: 3,
+    execution: { shell: 'enabled', isolation: ['wsl', 'linux'] },
+    network: { tools: { mode: 'allowlist', ...(unlisted ? { unlisted } : {}) } },
+  });
+
+  it('refuses by default; the admin may ask; the user may only turn asking off', () => {
+    expect(policyFrom(admin(), {}, 'linux').execution.network.unlisted).toBe('deny');
+    expect(policyFrom(admin('ask'), {}, 'linux').execution.network.unlisted).toBe('ask');
+    const narrowed = policyFrom(admin('ask'), { execution: { unlisted: 'deny' } }, 'linux');
+    expect(narrowed.execution.network.unlisted).toBe('deny');
+    const widened = policyFrom(admin('deny'), { execution: { unlisted: 'ask' } }, 'linux');
+    expect(widened.execution.network.unlisted).toBe('deny');
+    expect(widened.notes.some((n) => n.detail.startsWith('execution.unlisted'))).toBe(true);
+  });
+});
+
 describe('research mode in the policy (ADR 0021 §8)', () => {
   it('offers only files, web, questions and time', () => {
     expect(decide('read_file', 'read', ['fs.read'])).toBe(true);

@@ -6,6 +6,20 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-08 · 목록 밖 주소 묻기 (ADR 0021 §3)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: ADR 0021의 남은 항목 중 목록 밖 주소를 묻는 선택 설정을 진행.
+- 구현
+  - 정책: `network.tools.unlisted`(`deny` 기본, `ask`), 사용자 `execution.unlisted: "deny"`로만 좁힘. `policy show`·`policy check`에 표시.
+  - 중계기(bridge.py): 목록 밖 호스트를 실행 폴더의 파일로 묻고 답을 기다림(무작위 값 확인, 명령마다 호스트별 한 번). 흑곰 쪽 `HostAnswerer`가 질문을 읽어 사용자에게 묻고 답을 씀. 명령이 끝나면 열린 질문은 거부로 닫음.
+  - 에이전트: 호스트·포트 단위 질문과 세션 허용(범주 승인과 따로), 새 대화·모드 변경 때 초기화, 감사 `exec.network_asked`(호스트 해시만).
+  - 문서: 관리자 매뉴얼 `network.tools`, ADR 0021 §3 구현, 보안 구조.
+- 확인: 단위 테스트, 실제 Python 중계기와 응답기 연동 테스트, WSL 격리에서 curl로 허용한 주소만 연결됨.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-08 · 0.8.0 릴리스
 
 - 사람의 결정: research-mode를 main에 병합하고 push, 0.8.0 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS). 편집기 프로토콜에 기능이 추가되어 minor 버전을 올림.

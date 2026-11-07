@@ -12,7 +12,8 @@
         { "host": "npm.corp.local", "ports": [443] },
         { "host": "pypi.corp.local", "ports": [443] }
       ],
-      "hostPorts": []
+      "hostPorts": [],
+      "unlisted": "deny"
     }
   },
   "modelProfiles": {

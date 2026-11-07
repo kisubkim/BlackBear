@@ -77,7 +77,8 @@ describe('command execution policy (ADR 0006)', () => {
       hostPorts: [5432],
     };
     const p = policyFrom(enabled({}, network), {}, 'linux');
-    expect(p.execution.network).toEqual(network);
+    // Hosts outside the list are refused unless the admin says "ask" (ADR 0021 §3).
+    expect(p.execution.network).toEqual({ ...network, unlisted: 'deny' });
     const off = policyFrom(enabled({}, network), { execution: { network: 'deny-all' } }, 'linux');
     expect(off.execution.network.mode).toBe('deny-all');
   });

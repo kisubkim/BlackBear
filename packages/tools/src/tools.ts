@@ -40,6 +40,11 @@ export interface ToolContext {
   web?: WebAccess;
   /** Where ask_user questions go; absent when nobody can answer (ask, serve). */
   questions?: UserQuestionPort;
+  /**
+   * Asks the person whether a command may reach a host outside the allowlist
+   * (ADR 0021 §3); absent when the policy refuses such hosts or nobody can answer.
+   */
+  askNetwork?: (host: string, port: number, signal: AbortSignal) => Promise<boolean>;
 }
 
 /**

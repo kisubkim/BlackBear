@@ -102,6 +102,19 @@ export type SecurityAuditEvent =
       outputBytes: number;
       commandHash: string;
     }
+  /**
+   * A command asked to reach a host outside the allowlist (ADR 0021 §3). The
+   * host is recorded as a hash only; `by` says who decided.
+   */
+  | {
+      type: 'exec.network_asked';
+      tool: string;
+      callId: string;
+      hostHash: string;
+      port: number;
+      approved: boolean;
+      by: 'user' | 'session' | 'nobody';
+    }
   /** web_search: never the query (only a hash) and how many results came back. */
   | { type: 'web.searched'; tool: string; callId: string; queryHash: string; results: number }
   /** web_fetch: only the host, the HTTP status and the size, never the address path or content. */
@@ -165,6 +178,7 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'file.undone': 'info',
   'git.committed': 'info',
   'exec.finished': 'info',
+  'exec.network_asked': 'warn',
   'web.searched': 'info',
   'web.fetched': 'info',
   'secret.missing': 'warn',

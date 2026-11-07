@@ -3,7 +3,7 @@
 
 import { spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ISOLATION_LABEL, ISOLATION_LEVEL } from '@blackbear/policy';
@@ -23,6 +23,12 @@ export interface ExecRequest {
   cwd: string;
   timeoutMs: number;
   signal: AbortSignal;
+  /**
+   * Asks whether the command may reach a host outside the allowlist (ADR 0021
+   * §3). Used only when the policy says "ask" for unlisted hosts; without it
+   * those hosts are refused.
+   */
+  askHost?: (host: string, port: number, signal: AbortSignal) => Promise<boolean>;
 }
 
 export interface ExecResult {
@@ -158,6 +164,8 @@ interface ScriptInput {
   gitExists: boolean;
   /** Files of this run, as the shell sees them. */
   runDir: string;
+  /** Unlisted hosts are asked through files in this folder (shell path), with this nonce. */
+  ask?: { dir: string; nonce: string };
 }
 
 /**
@@ -225,6 +233,7 @@ export function sandboxScript(input: ScriptInput): string {
   const config = JSON.stringify({
     allow: policy.network.allow,
     hostPorts: policy.network.hostPorts,
+    ...(input.ask ? { askDir: input.ask.dir, nonce: input.ask.nonce } : {}),
   });
   return [
     '#!/bin/bash',
@@ -372,18 +381,31 @@ export function createExecRunner(
   const runIsolated = async (request: ExecRequest): Promise<ExecResult> => {
     const runDir = join(tmpdir(), `blackbear-exec-${randomBytes(6).toString('hex')}`);
     await mkdir(runDir, { recursive: true });
+    // Unlisted hosts are asked only with the allowlist bridge, an "ask" policy and someone to ask.
+    const asking =
+      policy.network.mode === 'allowlist' &&
+      policy.network.unlisted === 'ask' &&
+      request.askHost !== undefined;
+    const askDir = join(runDir, 'ask');
+    const nonce = randomBytes(16).toString('hex');
+    let answers: HostAnswerer | undefined;
     try {
       const hidden = await sensitiveEntries(request.cwd, options.files);
       const gitExists = await readdir(join(request.cwd, '.git')).then(
         () => true,
         () => false,
       );
+      if (asking && request.askHost) {
+        await mkdir(askDir, { recursive: true });
+        answers = new HostAnswerer(askDir, nonce, request.askHost);
+      }
       const script = sandboxScript({
         policy,
         workspace: shellPath(request.cwd),
         hidden,
         gitExists,
         runDir: shellPath(runDir),
+        ...(answers ? { ask: { dir: shellPath(askDir), nonce } } : {}),
       });
       await writeFile(join(runDir, 'run.sh'), script, { mode: 0o700 });
       await writeFile(join(runDir, 'command.sh'), request.command, { mode: 0o600 });
@@ -406,6 +428,7 @@ export function createExecRunner(
         request,
       );
     } finally {
+      await answers?.stop();
       await rm(runDir, { recursive: true, force: true });
     }
   };
@@ -437,6 +460,83 @@ export function createExecRunner(
     },
     run: runIsolated,
   };
+}
+
+const HOST_NAME = /^[a-z0-9.:-]{1,253}$/;
+const ASK_POLL_MS = 100;
+
+/**
+ * Answers the bridge's questions about unlisted hosts (see bridge.ts): reads
+ * "q-<n>.json" from the run's ask folder, asks one at a time, and writes
+ * "a-<n>" atomically. A question without the run's nonce, or with a host or
+ * port that does not look like one, is answered "deny" without asking.
+ */
+export class HostAnswerer {
+  private readonly seen = new Set<string>();
+  private readonly timer: ReturnType<typeof setInterval>;
+  private queue: Promise<void> = Promise.resolve();
+  private scanning = false;
+  /** Ends questions still open when the command finishes or is cancelled. */
+  private readonly closed = new AbortController();
+
+  constructor(
+    private readonly dir: string,
+    private readonly nonce: string,
+    private readonly ask: (host: string, port: number, signal: AbortSignal) => Promise<boolean>,
+  ) {
+    this.timer = setInterval(() => void this.scan(), ASK_POLL_MS);
+  }
+
+  private async scan(): Promise<void> {
+    if (this.scanning) return;
+    this.scanning = true;
+    try {
+      const names = await readdir(this.dir).catch(() => [] as string[]);
+      for (const name of names) {
+        const match = /^q-(\d{1,9})\.json$/.exec(name);
+        if (!match || this.seen.has(name)) continue;
+        this.seen.add(name);
+        const id = match[1] ?? '';
+        this.queue = this.queue.then(() => this.answer(join(this.dir, name), id));
+      }
+    } finally {
+      this.scanning = false;
+    }
+  }
+
+  private async answer(questionPath: string, id: string): Promise<void> {
+    let approved = false;
+    try {
+      const raw = JSON.parse(await readFile(questionPath, 'utf8')) as Record<string, unknown>;
+      const { host, port } = raw;
+      if (
+        raw['nonce'] === this.nonce &&
+        typeof host === 'string' &&
+        HOST_NAME.test(host) &&
+        typeof port === 'number' &&
+        Number.isInteger(port) &&
+        port >= 1 &&
+        port <= 65535
+      ) {
+        approved = this.closed.signal.aborted
+          ? false
+          : await this.ask(host, port, this.closed.signal);
+      }
+    } catch {
+      approved = false;
+    }
+    const target = join(this.dir, `a-${id}`);
+    await writeFile(`${target}.tmp`, `${this.nonce} ${approved ? 'allow' : 'deny'}`)
+      .then(() => rename(`${target}.tmp`, target))
+      .catch(() => undefined);
+  }
+
+  /** Stops watching and closes open questions (answered "deny"). */
+  async stop(): Promise<void> {
+    clearInterval(this.timer);
+    this.closed.abort();
+    await this.queue.catch(() => undefined);
+  }
 }
 
 /** Container name per workspace, so one project's commands never reach another's folder. */

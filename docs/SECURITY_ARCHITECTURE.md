@@ -113,6 +113,7 @@ Phase 3 종료 시점(2026-10-24) 기준입니다.
 
 - 진전이 없는 요청(같은 동작이 같은 결과를 4번, 두 동작을 번갈아 되풀이, 연속 실패 5번)은 사용자에게 계속할지 묻고 기다립니다. 답할 사람이 없거나 관리자가 묻기를 끄면(`agent.askToContinue: false`) 멈춥니다. 모델 호출 한도(`agent.maxIterations`)는 정했을 때만 세는 선택 항목이고, 대화형 실행에서 한도에 닿으면 사용자에게 계속할지 묻고 동의한 만큼만 더 진행합니다. 관리자는 `agent.askToContinue: false`로 한도를 멈춤으로 바꿀 수 있습니다([ADR 0020](ADR/0020-iteration-limit-and-config.md)).
 - `ask_user`(모델의 선택지 질문)는 관리자 정책이 있으면 기본으로 켜집니다(`tools.askUser`, 기본 `true`). 파일·명령·네트워크 접근이 없는 도구라서입니다. 관리자는 `false`로, 사용자는 `restrictions.disabledTools`로 끌 수 있습니다([ADR 0019](ADR/0019-ask-user.md)).
+- 명령의 네트워크에서 허용 목록 밖 주소는 기본으로 묻지 않고 거부합니다. 관리자가 `network.tools.unlisted: "ask"`로 두면 WSL·Linux 격리에서 주소마다 사용자에게 묻고, 답할 사람이 없으면 거부합니다. 질문과 답은 격리 밖에서 실행마다 바뀌는 무작위 값과 함께 주고받아 명령이 스스로 허용할 수 없습니다([ADR 0021](ADR/0021-boundaries-instead-of-questions.md) §3).
 - 자료 조사 모드(`research`)는 웹이 본업이라 통신을 막는 대신 PC의 자료를 맥락에 들이지 않습니다. 파일 도구는 조사 폴더 안에서만, Git·명령 실행·프로젝트 파일은 없음, 모드를 오가면 새 대화([ADR 0021](ADR/0021-boundaries-instead-of-questions.md) §8). 남는 통로는 사용자가 직접 쓴 메시지와 Alt+V로 붙인 내용입니다.
 - 질문 대신 경계로 지키는 것이 원칙입니다([ADR 0021](ADR/0021-boundaries-instead-of-questions.md)). 자동 모드 + 격리 없는 명령 실행 + 명령 승인 `allow`처럼 경계가 전혀 없는 조합은 `policy check`·`policy show`·`doctor`가 "위험한 조합"으로 경고합니다(막지는 않음, `packages/policy/src/risks.ts`).
 - 프로필의 `tools`는 전역 `tools.allowed`의 부분집합으로 잘리고, `maxIterations`는 전역 상한으로 잘립니다(벗어난 항목은 `notes`에 기록).

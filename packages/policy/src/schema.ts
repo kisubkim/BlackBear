@@ -71,6 +71,12 @@ export const toolNetworkSchema = z
       .default([]),
     /** Ports of this machine's 127.0.0.1 passed into the isolation. */
     hostPorts: z.array(port).default([]),
+    /**
+     * A host the allowlist does not name (ADR 0021 §3): refused without a
+     * question ("deny", default), or asked once per host ("ask"; refused
+     * where nobody can answer). Only with mode "allowlist" in WSL or Linux.
+     */
+    unlisted: z.enum(['deny', 'ask']).default('deny'),
   })
   .strict();
 
@@ -536,6 +542,8 @@ export const UserConfigSchema = z
           .strict()
           .default({}),
         network: z.enum(['deny-all', 'allowlist']).optional(),
+        /** "deny" turns the admin's "ask" for unlisted hosts back into refusals; "ask" cannot widen. */
+        unlisted: z.enum(['deny', 'ask']).optional(),
       })
       .strict()
       .default({}),

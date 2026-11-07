@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,8 @@ import { BUILTIN_SENSITIVE_PATTERNS, SensitivePathMatcher } from '@blackbear/pol
 import type { ExecutionPolicy } from '@blackbear/policy';
 import {
   APPCONTAINER_PS1,
+  BRIDGE_PY,
+  HostAnswerer,
   appContainerName,
   createExecRunner,
   decodeWindowsOutput,
@@ -27,7 +29,7 @@ const policy = (over: Partial<ExecutionPolicy> = {}): ExecutionPolicy => ({
   isolations: ['wsl', 'linux', 'none'],
   isolation: 'linux',
   sandbox: { writable: ['.'], gitWritable: false, showHome: false, readable: [] },
-  network: { mode: 'deny-all', allow: [], hostPorts: [] },
+  network: { mode: 'deny-all', allow: [], hostPorts: [], unlisted: 'deny' },
   ...over,
 });
 const signal = new AbortController().signal;
@@ -63,6 +65,7 @@ describe('sandbox script', () => {
           mode: 'allowlist',
           allow: [{ host: 'example.com', ports: [443] }],
           hostPorts: [8000],
+          unlisted: 'deny',
         },
       }),
       workspace: '/w',
@@ -75,6 +78,24 @@ describe('sandbox script', () => {
     expect(script).toContain('"hostPorts":[8000]');
     expect(script).toContain('--setenv HTTPS_PROXY http://127.0.0.1:3128');
     expect(script).toContain('inside /run/bb/net/s 8000');
+    expect(script).not.toContain('askDir');
+  });
+
+  it('tells the bridge where to ask about unlisted hosts, outside the isolation (ADR 0021 §3)', () => {
+    const script = sandboxScript({
+      policy: policy({
+        network: { mode: 'allowlist', allow: [], hostPorts: [], unlisted: 'ask' },
+      }),
+      workspace: '/w',
+      hidden: [],
+      gitExists: false,
+      runDir: '/tmp/run',
+      ask: { dir: '/tmp/run/ask', nonce: 'n0nce' },
+    });
+    expect(script).toContain('"askDir":"/tmp/run/ask","nonce":"n0nce"');
+    // Only the bridge file is bound into the isolation, never the run folder with the ask files.
+    expect(script).not.toMatch(/--bind[^\n]*'\/tmp\/run'/);
+    expect(script).not.toMatch(/--bind[^\n]*\/tmp\/run\/ask/);
   });
 
   it('binds only the writable folders and can show home or allow .git', () => {
@@ -104,6 +125,100 @@ describe('sandbox script', () => {
     expect(decodeWindowsOutput(Buffer.from('한글', 'utf8'))).toBe('한글');
     expect(decodeWindowsOutput(Buffer.from([0xc7, 0xd1, 0xb1, 0xdb]))).toBe('한글'); // CP949
   });
+});
+
+describe('asking about unlisted hosts (ADR 0021 §3)', () => {
+  const tick = () => new Promise((r) => setTimeout(r, 250));
+
+  it('answers questions that carry the nonce and refuses the rest without asking', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'blackbear-ask-'));
+    const asked: string[] = [];
+    const answerer = new HostAnswerer(dir, 'secret-nonce', (host, port) => {
+      asked.push(`${host}:${port}`);
+      return Promise.resolve(host === 'registry.example.org');
+    });
+    const q = (n: number, body: object) =>
+      writeFileSync(join(dir, `q-${n}.json`), JSON.stringify(body));
+    q(1, { host: 'registry.example.org', port: 443, nonce: 'secret-nonce' });
+    q(2, { host: 'evil.example.net', port: 443, nonce: 'secret-nonce' });
+    q(3, { host: 'registry.example.org', port: 443, nonce: 'guessed' });
+    q(4, { host: 'bad host;rm', port: 443, nonce: 'secret-nonce' });
+    q(5, { host: 'x.example', port: 70000, nonce: 'secret-nonce' });
+    for (let i = 0; i < 20 && !existsSync(join(dir, 'a-5')); i++) await tick();
+    await answerer.stop();
+    const answer = (n: number) => readFileSync(join(dir, `a-${n}`), 'utf8');
+    expect(answer(1)).toBe('secret-nonce allow');
+    expect(answer(2)).toBe('secret-nonce deny');
+    expect(answer(3)).toBe('secret-nonce deny');
+    expect(answer(4)).toBe('secret-nonce deny');
+    expect(answer(5)).toBe('secret-nonce deny');
+    // Only well-formed questions with the nonce reached the person.
+    expect(asked).toEqual(['registry.example.org:443', 'evil.example.net:443']);
+  });
+
+  it('closes an open question when the command ends', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'blackbear-ask-'));
+    let seen: AbortSignal | undefined;
+    const answerer = new HostAnswerer(
+      dir,
+      'n',
+      (_h, _p, s) =>
+        new Promise<boolean>((resolve) => {
+          seen = s;
+          s.addEventListener('abort', () => resolve(false));
+        }),
+    );
+    writeFileSync(
+      join(dir, 'q-1.json'),
+      JSON.stringify({ host: 'a.example', port: 443, nonce: 'n' }),
+    );
+    for (let i = 0; i < 20 && seen === undefined; i++) await tick();
+    await answerer.stop();
+    expect(seen?.aborted).toBe(true);
+    expect(readFileSync(join(dir, 'a-1'), 'utf8')).toBe('n deny');
+  });
+
+  const python = ['python3', 'python'].find(
+    (p) => spawnSync(p, ['--version'], { encoding: 'utf8' }).status === 0,
+  );
+
+  it.skipIf(python === undefined)(
+    'works with the bridge itself: asks once per host and keeps the answer',
+    async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'blackbear-ask-'));
+      const bridge = join(dir, 'bridge.py');
+      writeFileSync(bridge, BRIDGE_PY);
+      const askDir = join(dir, 'ask');
+      mkdirSync(askDir);
+      const asked: string[] = [];
+      const answerer = new HostAnswerer(askDir, 'nn', (host, port) => {
+        asked.push(`${host}:${port}`);
+        return Promise.resolve(host === 'allowed.example');
+      });
+      const code = [
+        'import importlib.util, sys',
+        `spec = importlib.util.spec_from_file_location('bridge', sys.argv[1])`,
+        'm = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)',
+        `a = m.Asker({'askDir': sys.argv[2], 'nonce': 'nn'})`,
+        `rules = [{'host': 'listed.example', 'ports': [443]}]`,
+        `print(m.permitted(rules, a, 'listed.example', 443), m.permitted(rules, a, 'Allowed.Example.', 443), m.permitted(rules, a, 'allowed.example', 443), m.permitted(rules, a, 'other.example', 443), m.permitted(rules, a, 'bad host', 443))`,
+      ].join('\n');
+      const out = await new Promise<string>((resolve) => {
+        const child = spawn(python ?? 'python3', ['-c', code, bridge, askDir], {
+          stdio: ['ignore', 'pipe', 'pipe'],
+        });
+        let text = '';
+        child.stdout.on('data', (c: Buffer) => (text += c.toString()));
+        child.stderr.on('data', (c: Buffer) => (text += c.toString()));
+        child.on('close', () => resolve(text.trim()));
+      });
+      await answerer.stop();
+      expect(out).toBe('True True True False False');
+      // Listed hosts and a host already answered are not asked again.
+      expect(asked).toEqual(['allowed.example:443', 'other.example:443']);
+    },
+    20_000,
+  );
 });
 
 describe('runner without isolation (this machine)', () => {
@@ -269,6 +384,7 @@ describe('AppContainer', () => {
           mode: 'allowlist',
           allow: [{ host: 'example.com', ports: [443] }],
           hostPorts: [],
+          unlisted: 'deny',
         },
       }),
       { files },

@@ -34,6 +34,7 @@ import {
 } from '@blackbear/policy';
 import type {
   AgentMode,
+  ApprovalAnswer,
   ApprovalPort,
   EffectivePolicy,
   ModelProfile,
@@ -188,6 +189,10 @@ export class Agent {
   private webOn: boolean;
   private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
+  /** The approval port itself (time limit paused while waiting), for host questions. */
+  private readonly approvalPort: ApprovalPort;
+  /** host:port pairs a person allowed commands to reach for this session (ADR 0021 §3). */
+  private readonly hostGrants = new Set<string>();
   /** ask_user and continue questions; their wait does not count against the turn time limit. */
   private readonly questions: UserQuestionPort | undefined;
   /** The running turn's time limit, paused while a person is being asked something. */
@@ -208,10 +213,11 @@ export class Agent {
     this.webOn = (options.webSearch ?? false) && options.web != null;
     this.effort = options.reasoningEffort;
     const approvals = options.approvals ?? NON_INTERACTIVE_APPROVALS;
-    this.approvals = new ApprovalEngine(options.policy.approval, {
+    this.approvalPort = {
       interactive: approvals.interactive,
       request: (request, signal) => this.waitForPerson(() => approvals.request(request, signal)),
-    });
+    };
+    this.approvals = new ApprovalEngine(options.policy.approval, this.approvalPort);
     const questions = options.questions;
     this.questions = questions
       ? { ask: (q, signal) => this.waitForPerson(() => questions.ask(q, signal)) }
@@ -309,7 +315,10 @@ export class Agent {
     const before = this.mode;
     this.requestedMode = mode;
     const now = this.mode;
-    if (now !== before) this.approvals.reset();
+    if (now !== before) {
+      this.approvals.reset();
+      this.hostGrants.clear();
+    }
     if (crossesResearch(before, now) && this.conversation.length > 0) {
       this.conversation.clear();
       this.contextManager = this.newContextManager();
@@ -553,6 +562,75 @@ export class Agent {
   /** Forgets "for this session" approvals, e.g. when a new conversation starts. */
   resetApprovals(): void {
     this.approvals.reset();
+    this.hostGrants.clear();
+  }
+
+  /**
+   * The question for a command reaching a host outside the allowlist (ADR
+   * 0021 §3), or undefined when such hosts are refused: the policy says
+   * "deny", the bridge is not used, or nobody can answer. "For this session"
+   * covers that host and port only, never other hosts or web search.
+   */
+  private networkAsker(
+    callId: string,
+    opId: string,
+  ): ((host: string, port: number, signal: AbortSignal) => Promise<boolean>) | undefined {
+    const network = this.options.policy.execution.network;
+    const isolation = this.execRunner?.isolation;
+    if (
+      network.mode !== 'allowlist' ||
+      network.unlisted !== 'ask' ||
+      (isolation !== 'wsl' && isolation !== 'linux') ||
+      !this.approvalPort.interactive
+    ) {
+      return undefined;
+    }
+    return async (host, port, signal) => {
+      const key = `${host}:${port}`;
+      const audit = (approved: boolean, by: 'user' | 'session' | 'nobody'): void =>
+        recordAudit(
+          this.logger,
+          {
+            type: 'exec.network_asked',
+            tool: 'run_command',
+            callId,
+            hostHash: createHash('sha256').update(host).digest('hex').slice(0, 12),
+            port,
+            approved,
+            by,
+          },
+          opId,
+        );
+      if (this.hostGrants.has(key)) {
+        audit(true, 'session');
+        return true;
+      }
+      let answer: ApprovalAnswer;
+      try {
+        answer = await this.approvalPort.request(
+          {
+            tool: 'run_command',
+            category: 'network',
+            summary: key,
+            grantLabel: `${key} 연결`,
+            details: {
+              title: `명령의 네트워크 연결: ${key}`,
+              lines: [
+                `실행 중인 명령이 관리자 허용 목록에 없는 주소에 연결하려 합니다: ${key}`,
+                '허용하면 이 주소만 열립니다. 다른 주소는 따로 묻습니다.',
+                '모르는 주소라면 거부하세요. 명령이 파일을 밖으로 보내려는 것일 수 있습니다.',
+              ],
+            },
+          },
+          signal,
+        );
+      } catch {
+        answer = { approved: false };
+      }
+      if (answer.approved && answer.scope === 'session') this.hostGrants.add(key);
+      audit(answer.approved, 'user');
+      return answer.approved;
+    };
   }
 
   /**
@@ -1010,6 +1088,8 @@ export class Agent {
       ...(this.webActive && this.options.web ? { web: this.options.web } : {}),
       ...(this.questions ? { questions: this.questions } : {}),
     };
+    const askNetwork = this.networkAsker(call.id, opId);
+    if (askNetwork) ctx.askNetwork = askNetwork;
     const failed = (err: unknown): string => {
       if (signal.aborted) throw err;
       const error = toBlackbearError(err, ErrorCode.ToolFailed);

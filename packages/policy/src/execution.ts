@@ -61,6 +61,8 @@ export interface ToolNetworkPolicy {
   allow: readonly ToolNetworkRule[];
   /** Ports of this machine's 127.0.0.1 passed into the isolation. */
   hostPorts: readonly number[];
+  /** Hosts outside `allow`: refused, or asked once per host (ADR 0021 §3). */
+  unlisted: 'deny' | 'ask';
 }
 
 export interface ExecutionPolicy {
@@ -88,6 +90,7 @@ export interface ExecutionInput {
     isolation?: Isolation | undefined;
     sandbox?: Partial<Omit<SandboxScope, 'readable'>> | undefined;
     network?: 'deny-all' | 'allowlist' | undefined;
+    unlisted?: 'deny' | 'ask' | undefined;
   };
   platform: NodeJS.Platform;
 }
@@ -98,7 +101,7 @@ export const EXECUTION_DISABLED: ExecutionPolicy = {
   isolations: [],
   isolation: null,
   sandbox: { writable: ['.'], gitWritable: false, showHome: false, readable: [] },
-  network: { mode: 'deny-all', allow: [], hostPorts: [] },
+  network: { mode: 'deny-all', allow: [], hostPorts: [], unlisted: 'deny' },
 };
 
 function normalizeFolder(path: string): string {
@@ -177,6 +180,25 @@ export function resolveExecution(input: ExecutionInput, notes: PolicyNote[]): Ex
       showHome: narrowFlag('showHome'),
       readable: admin.sandbox.readable,
     },
-    network: user.network === 'deny-all' ? { ...admin.network, mode: 'deny-all' } : admin.network,
+    network: {
+      ...admin.network,
+      mode: user.network === 'deny-all' ? 'deny-all' : admin.network.mode,
+      unlisted: narrowUnlisted(admin.network.unlisted, user.unlisted, notes),
+    },
   };
+}
+
+/** The user may turn the admin's "ask" into "deny", never the other way. */
+function narrowUnlisted(
+  admin: 'deny' | 'ask',
+  user: 'deny' | 'ask' | undefined,
+  notes: PolicyNote[],
+): 'deny' | 'ask' {
+  if (user === 'ask' && admin === 'deny') {
+    notes.push({
+      kind: 'user_rule_ignored',
+      detail: 'execution.unlisted: 관리자 정책이 목록 밖 주소를 거부합니다',
+    });
+  }
+  return admin === 'ask' && user !== 'deny' ? 'ask' : 'deny';
 }

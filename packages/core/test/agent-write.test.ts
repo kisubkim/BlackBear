@@ -735,3 +735,131 @@ describe('run_command (ADR 0006)', () => {
     expect(provider.requests[0]?.tools?.map((t) => t.name)).not.toContain('run_command');
   });
 });
+
+describe('commands reaching unlisted hosts (ADR 0021 §3)', () => {
+  /** A runner whose command tries the given hosts through the bridge question. */
+  const reaching = (hosts: string[], results: boolean[], isolation: 'wsl' | 'none' = 'wsl') => {
+    const runner: ExecRunner & { offered: boolean } = {
+      isolation,
+      level: isolation === 'none' ? 'L0' : 'L2',
+      label: 'WSL 격리',
+      offered: false,
+      probe: () => Promise.resolve({ ok: true, detail: 'ok' }),
+      run: async (r) => {
+        runner.offered = r.askHost !== undefined;
+        for (const host of hosts) {
+          results.push(r.askHost ? await r.askHost(host, 443, r.signal) : false);
+        }
+        return {
+          exitCode: 0,
+          output: 'done',
+          outputBytes: 4,
+          truncated: false,
+          durationMs: 1,
+          timedOut: false,
+          cancelled: false,
+        };
+      },
+    };
+    return runner;
+  };
+  const twoCommands: MockTurn[] = [
+    { toolCalls: [{ name: 'run_command', arguments: { command: 'npm install' } }] },
+    { toolCalls: [{ name: 'run_command', arguments: { command: 'npm install again' } }] },
+    done,
+  ];
+  function setup(options: {
+    unlisted: 'deny' | 'ask';
+    runner: ExecRunner;
+    answers: ApprovalAnswer[];
+    interactive?: boolean;
+    mode?: 'allowlist' | 'deny-all';
+  }) {
+    const asked: ApprovalRequest[] = [];
+    const port: ApprovalPort = {
+      interactive: options.interactive ?? true,
+      request: (request) => {
+        asked.push(request);
+        return Promise.resolve(options.answers.shift() ?? { approved: false });
+      },
+    };
+    const sink = new MemorySink();
+    const agent = new Agent(new Conversation('system'), {
+      provider: new MockProvider({ script: [...twoCommands] }),
+      model: 'mock-echo',
+      mode: 'auto',
+      tools: new ToolRegistry(builtinTools()),
+      exec: options.runner,
+      policy: policyFrom({
+        schemaVersion: 3,
+        modelProfiles: { 'mock-echo': { maxMode: 'auto' } },
+        tools: { allowed: ['run_command'] },
+        execution: { shell: 'enabled', isolation: ['wsl', 'linux', 'none'] },
+        network: {
+          tools: {
+            mode: options.mode ?? 'allowlist',
+            allow: [{ host: 'registry.corp.local', ports: [443] }],
+            unlisted: options.unlisted,
+          },
+        },
+      }),
+      approvals: port,
+      events: new EventDispatcher(),
+      logger: new Logger({ level: 'debug', sink }),
+      maxIterations: 5,
+      turnTimeoutMs: 5_000,
+      maxContextChars: 100_000,
+      workspaceRoot: workspace,
+    });
+    return { agent, asked, logs: () => JSON.stringify(sink.records) };
+  }
+
+  it('asks per host; "this session" covers that host only, and only a hash is logged', async () => {
+    const results: boolean[] = [];
+    const runner = reaching(['cdn.example.org', 'evil.example.net'], results);
+    const { agent, asked, logs } = setup({
+      unlisted: 'ask',
+      runner,
+      answers: [{ approved: true, scope: 'session' }, { approved: false }, { approved: false }],
+    });
+    await agent.runTurn('설치해줘');
+    // First command: allowed for the session, then refused. Second: the granted host
+    // goes through without a question, the refused one is asked again.
+    expect(results).toEqual([true, false, true, false]);
+    expect(asked.map((a) => a.summary)).toEqual([
+      'cdn.example.org:443',
+      'evil.example.net:443',
+      'evil.example.net:443',
+    ]);
+    expect(asked[0]).toMatchObject({ category: 'network', grantLabel: 'cdn.example.org:443 연결' });
+    expect(logs()).toContain('security.exec.network_asked');
+    expect(logs()).toContain('"by":"session"');
+    expect(logs()).not.toContain('cdn.example.org');
+    expect(logs()).not.toContain('evil.example.net');
+    // A new conversation forgets the grant.
+    agent.resetApprovals();
+  });
+
+  it('refuses without asking when the policy says deny, nobody can answer, or there is no bridge', async () => {
+    for (const options of [
+      { unlisted: 'deny' as const },
+      { unlisted: 'ask' as const, interactive: false },
+      { unlisted: 'ask' as const, mode: 'deny-all' as const },
+    ]) {
+      const results: boolean[] = [];
+      const runner = reaching(['cdn.example.org'], results);
+      const { agent, asked } = setup({ ...options, runner, answers: [] });
+      await agent.runTurn('설치해줘');
+      expect(runner.offered).toBe(false);
+      expect(asked).toEqual([]);
+      expect(results.every((r) => !r)).toBe(true);
+    }
+    // Without isolation there is no bridge to filter, so nothing is asked either.
+    const results: boolean[] = [];
+    const unisolated = reaching(['cdn.example.org'], results, 'none');
+    const { agent, asked } = setup({ unlisted: 'ask', runner: unisolated, answers: [] });
+    await agent.runTurn('설치해줘');
+    expect(unisolated.offered).toBe(false);
+    expect(asked).toEqual([]);
+  });
+});

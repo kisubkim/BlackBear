@@ -129,7 +129,7 @@ export function executionLines(policy: EffectivePolicy): string[] {
       ? '제한 없음(격리 없음에서는 걸러낼 수 없음)'
       : e.network.mode === 'deny-all'
         ? '차단'
-        : `허용 목록 - ${e.network.allow.map((r) => `${r.host}:${r.ports.join('/')}`).join(', ') || '(없음)'}${e.network.hostPorts.length > 0 ? `, 이 PC 포트 ${e.network.hostPorts.join(', ')}` : ''}`;
+        : `허용 목록 - ${e.network.allow.map((r) => `${r.host}:${r.ports.join('/')}`).join(', ') || '(없음)'}${e.network.hostPorts.length > 0 ? `, 이 PC 포트 ${e.network.hostPorts.join(', ')}` : ''} · 목록 밖 주소: ${e.network.unlisted === 'ask' ? '주소마다 묻기(답할 사람이 없으면 거부)' : '묻지 않고 거부'}`;
   return [
     `  명령 실행: 켜짐 · 실행 위치 ${where}`,
     `  고를 수 있는 위치: ${e.isolations.map((i) => ISOLATION_LABEL[i]).join(', ') || '(없음)'}`,

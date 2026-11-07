@@ -23,7 +23,8 @@
         { "host": "files.pythonhosted.org", "ports": [443] },
         { "host": "github.com", "ports": [443] }
       ],
-      "hostPorts": [5432]
+      "hostPorts": [5432],
+      "unlisted": "ask"
     }
   },
   "modelProfiles": {

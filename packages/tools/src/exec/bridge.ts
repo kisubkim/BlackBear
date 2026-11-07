@@ -14,9 +14,59 @@
  *     allowed only for listed host/port pairs;
  *   - PORT n: 127.0.0.1:n of the machine, allowed only for listed ports.
  * Refusals answer 403 (proxy) or close the connection.
+ *
+ * Unlisted hosts (ADR 0021 §3): when the config names an "askDir", a host
+ * outside the allowlist is not refused at once. The bridge writes
+ * "q-<n>.json" ({host, port, nonce}) there and waits for "a-<n>" holding
+ * "<nonce> allow" or "<nonce> deny", written by Blackbear after asking the
+ * person. The folder is outside the isolation and the nonce is known only to
+ * Blackbear and the bridge, so the command cannot answer for itself. Each
+ * host:port is asked once per command; anything odd counts as "deny".
  */
 export const BRIDGE_PY = String.raw`
-import json, os, socket, sys, threading
+import json, os, re, socket, sys, threading, time
+
+HOST_RE = re.compile(r'^[A-Za-z0-9.:-]{1,253}$')
+ASK_WAIT_SECONDS = 900
+
+class Asker:
+    def __init__(self, cfg):
+        self.dir = cfg.get('askDir')
+        self.nonce = cfg.get('nonce') or ''
+        self.lock = threading.Lock()
+        self.cache = {}
+        self.seq = 0
+
+    def allowed(self, host, port):
+        if not self.dir or not self.nonce or not HOST_RE.match(host):
+            return False
+        key = '%s:%d' % (host, port)
+        with self.lock:
+            if key in self.cache:
+                return self.cache[key]
+            self.seq += 1
+            question = os.path.join(self.dir, 'q-%d.json' % self.seq)
+            answer = os.path.join(self.dir, 'a-%d' % self.seq)
+            ok = False
+            try:
+                with open(question + '.tmp', 'w') as f:
+                    json.dump({'host': host, 'port': port, 'nonce': self.nonce}, f)
+                os.rename(question + '.tmp', question)
+                deadline = time.time() + ASK_WAIT_SECONDS
+                while time.time() < deadline:
+                    if os.path.exists(answer):
+                        with open(answer) as f:
+                            ok = f.read().strip() == self.nonce + ' allow'
+                        break
+                    time.sleep(0.1)
+            except OSError:
+                ok = False
+            self.cache[key] = ok
+            return ok
+
+def permitted(rules, asker, host, port):
+    host = host.lower().rstrip('.')
+    return host_allowed(rules, host, port) or asker.allowed(host, port)
 
 def splice(a, b):
     def pump(src, dst):
@@ -58,7 +108,7 @@ def host_allowed(rules, host, port):
             return True
     return False
 
-def handle_proxy(conn, rules):
+def handle_proxy(conn, rules, asker):
     first = read_line(conn)
     head = b''
     while True:
@@ -75,7 +125,7 @@ def handle_proxy(conn, rules):
         host, _, port = target.rpartition(':')
         port = int(port or 443)
         host = host.strip('[]')
-        if not host_allowed(rules, host, port):
+        if not permitted(rules, asker, host, port):
             conn.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n')
             conn.close()
             return
@@ -96,7 +146,7 @@ def handle_proxy(conn, rules):
     authority, slash, path = rest.partition('/')
     host, _, port = authority.rpartition(':') if ':' in authority else (authority, '', '80')
     port = int(port or 80)
-    if not host_allowed(rules, host, port):
+    if not permitted(rules, asker, host, port):
         conn.sendall(b'HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n')
         conn.close()
         return
@@ -109,11 +159,11 @@ def handle_proxy(conn, rules):
     upstream.sendall(('%s /%s %s\r\n' % (method, path, parts[2])).encode('latin-1') + head)
     splice(conn, upstream)
 
-def handle_outside(conn, rules, ports):
+def handle_outside(conn, rules, ports, asker):
     try:
         kind = read_line(conn).decode('ascii', 'replace').split()
         if kind and kind[0] == 'PROXY':
-            handle_proxy(conn, rules)
+            handle_proxy(conn, rules, asker)
         elif len(kind) == 2 and kind[0] == 'PORT' and int(kind[1]) in ports:
             splice(conn, socket.create_connection(('127.0.0.1', int(kind[1])), timeout=15))
         else:
@@ -124,6 +174,7 @@ def handle_outside(conn, rules, ports):
 def outside(path, config):
     cfg = json.loads(config)
     rules, ports = cfg['allow'], set(cfg['hostPorts'])
+    asker = Asker(cfg)
     if os.path.exists(path):
         os.unlink(path)
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -132,7 +183,7 @@ def outside(path, config):
     server.listen(64)
     while True:
         conn, _ = server.accept()
-        threading.Thread(target=handle_outside, args=(conn, rules, ports), daemon=True).start()
+        threading.Thread(target=handle_outside, args=(conn, rules, ports, asker), daemon=True).start()
 
 def inside(path, ports):
     def serve(port, header):

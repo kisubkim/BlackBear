@@ -401,6 +401,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
           isolation: user.config.execution.isolation,
           sandbox: user.config.execution.sandbox,
           network: user.config.execution.network,
+          unlisted: user.config.execution.unlisted,
         },
         platform: input.platform ?? process.platform,
       },

@@ -61,6 +61,9 @@ async function prepareRun(raw: unknown, ctx: ToolContext): Promise<PreparedCall>
         `작업 폴더: ${ctx.workspaceRoot}`,
         `실행 위치: ${runner.label} (${runner.level})`,
         `시간 제한: ${timeoutS}초`,
+        ...(ctx.askNetwork
+          ? ['허용 목록에 없는 주소에 연결하려 하면 주소마다 따로 묻습니다.']
+          : []),
         ...(unisolated
           ? ['', '⚠ 격리 없이 이 PC의 사용자 권한으로 실행됩니다. 파일·네트워크 제한이 없습니다.']
           : []),
@@ -74,6 +77,7 @@ async function prepareRun(raw: unknown, ctx: ToolContext): Promise<PreparedCall>
         cwd: ctx.workspaceRoot,
         timeoutMs: timeoutS * 1000,
         signal: ctx.signal,
+        ...(ctx.askNetwork ? { askHost: ctx.askNetwork } : {}),
       });
       prepared.outcome = {
         exitCode: result.exitCode,

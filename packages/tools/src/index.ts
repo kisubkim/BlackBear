@@ -10,6 +10,7 @@ export * from './diff.js';
 export * from './write-tools.js';
 export * from './git-commit.js';
 export * from './exec/runner.js';
+export { BRIDGE_PY } from './exec/bridge.js';
 export * from './exec/run-command.js';
 export * from './exec/appcontainer.js';
 export * from './exec/clipboard.js';
