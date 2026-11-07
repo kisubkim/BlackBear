@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-08 · 0.8.1 릴리스
+
+- 사람의 결정: unlisted-ask를 main에 병합하고 push, 0.8.1 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS).
+- 포함: 목록 밖 주소를 주소마다 묻는 선택 설정(`network.tools.unlisted: "ask"`, 기본은 거부).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-08 · 목록 밖 주소 묻기 (ADR 0021 §3)
 
 - 수행: Claude Code (Claude Opus 5.5)
