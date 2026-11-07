@@ -16,6 +16,7 @@ import {
   describeMode,
   formatEndpoint,
   loadAdminPolicy,
+  policyRisks,
   resolvePolicy,
 } from '@blackbear/policy';
 import type { EffectivePolicy, ModelProfile, ToolCategory } from '@blackbear/policy';
@@ -106,6 +107,13 @@ export function updateLines(policy: EffectivePolicy): string[] {
       : '  릴리스 서명: 없음 - 미러의 체크섬만 확인 (미러 서버 자체의 변조는 막지 못함)',
     `  버전 고정: ${u.version ?? '없음 (미러의 최신 버전)'}`,
   ];
+}
+
+/** Combinations without any boundary (ADR 0021 §5); empty when there are none. */
+export function riskLines(policy: EffectivePolicy): string[] {
+  const risks = policyRisks(policy);
+  if (risks.length === 0) return [];
+  return ['', '[경고 - 위험한 조합]', ...risks.map((r) => `  ! ${r.text}`)];
 }
 
 /** Command execution as resolved for this PC (admin ceiling, user choices). */
@@ -225,6 +233,7 @@ export function policyLines(runtime: Runtime): string[] {
       .map((l, i) => (i === 0 ? `  위치 권한: ${l}` : `    ${l}`)),
     ...(admin.source.status === 'loaded' ? [`  서명: ${signatureText(admin).text}`] : []),
     `사용자 설정: ${src.user.path} (${STATUS_TEXT[src.user.status]})`,
+    ...riskLines(policy),
     '',
     '[네트워크]',
     `  허용 엔드포인트: ${policy.network.allowedEndpoints.length === 0 ? '(없음 - 모든 엔드포인트 거부)' : ''}`,
@@ -311,6 +320,7 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
   });
   const lines = [
     `${path}: 유효함 (schemaVersion ${version})`,
+    ...riskLines(policy),
     '',
     '[모드와 승인]',
     ...modeLines(policy),

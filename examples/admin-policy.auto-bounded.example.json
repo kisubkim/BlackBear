@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 3,
+  "network": {
+    "model": {
+      "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM (예시 주소)" }],
+      "deny": ["openai.com", "anthropic.com", "googleapis.com"],
+      "requireTls": false
+    },
+    "tools": {
+      "mode": "allowlist",
+      "allow": [
+        { "host": "npm.corp.local", "ports": [443] },
+        { "host": "pypi.corp.local", "ports": [443] }
+      ],
+      "hostPorts": []
+    }
+  },
+  "modelProfiles": {
+    "*": { "maxMode": "auto" }
+  },
+  "tools": {
+    "allowed": [
+      "current_time",
+      "read_file",
+      "list_dir",
+      "glob_files",
+      "search_text",
+      "git_status",
+      "git_diff",
+      "git_log",
+      "edit_file",
+      "create_file",
+      "git_commit",
+      "run_command",
+      "web_search",
+      "web_fetch"
+    ]
+  },
+  "modes": {
+    "allowed": ["plan", "manual", "auto-edit", "auto"],
+    "approval": {
+      "read": "allow",
+      "write": "allow",
+      "commit": "allow",
+      "execute": "allow",
+      "network": "allow"
+    }
+  },
+  "files": {
+    "deny": ["**/*.sqlite"]
+  },
+  "execution": {
+    "shell": "enabled",
+    "isolation": ["wsl", "appcontainer", "linux"],
+    "sandbox": {
+      "writable": ["."],
+      "gitWritable": false,
+      "showHome": false,
+      "readable": ["C:\\Program Files\\nodejs"]
+    }
+  },
+  "web": {
+    "search": { "provider": "searxng", "url": "http://searxng.corp.local:8080" },
+    "fetch": { "enabled": true, "deny": [] }
+  },
+  "session": {
+    "persistence": true,
+    "maxRetentionDays": 30
+  },
+  "agent": {
+    "askToContinue": true
+  }
+}

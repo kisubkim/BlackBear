@@ -18,7 +18,7 @@ import type { Io } from '@blackbear/engine';
 import { createProvider, loadRuntime, otlpHeaders } from '@blackbear/engine';
 import type { Runtime, RuntimeDeps } from '@blackbear/engine';
 import type { GlobalOptions } from '../args.js';
-import { SensitivePathMatcher } from '@blackbear/policy';
+import { SensitivePathMatcher, policyRisks } from '@blackbear/policy';
 import type { LlmServer } from '@blackbear/policy';
 import { createExecRunner, searchServiceLabel } from '@blackbear/tools';
 
@@ -321,6 +321,7 @@ async function runtimeChecks(
       add('WARN', '명령 실행', `${runner.label} - 격리 없이 실행됩니다`);
     else add('OK', '명령 실행', `${runner.label} - ${probe.detail}`);
   }
+  for (const risk of policyRisks(runtime.policy)) add('WARN', '위험한 조합', risk.text);
 
   if (config.provider.type === 'mock') {
     add('OK', '프로바이더', 'mock (네트워크 없음)');

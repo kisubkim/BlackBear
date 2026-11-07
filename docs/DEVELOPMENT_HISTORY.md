@@ -6,6 +6,19 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-07 · 경계로 지키는 자동 진행 (ADR 0021 제안, 1·2단계 구현)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 질문과 결정: 시스템 프롬프트·스킬로 "PC 안 통신은 허용, 밖은 허가"를 할 수 있는지 물음 → 프롬프트는 보안 경계가 될 수 없다고 답함. 사용자들은 질문 없이 계속 진행되기를 원한다는 점을 알려 줌 → 질문 대신 경계(허용 목록, 자동 거부)로 지키는 ADR 0021 초안. 자료 조사 모드(내 자료를 맥락에 들이지 않음)를 추가하고, 사내 자료는 Open WebUI RAG로 따로 구축하기로 함. 모든 기능을 연 정책 예시도 요청.
+- 구현
+  - `policyRisks`: 자동 모드 + 격리 없는 명령 실행 + 명령 승인 `allow` 조합을 `policy check`·`policy show`·`doctor`가 경고(막지는 않음).
+  - 정책 차단 결과, `run_command` 설명, 기본 시스템 프롬프트에 "같은 시도를 되풀이하지 말고 다른 방법을 찾거나 사용자에게 알리라"는 안내.
+  - 예시: `admin-policy.allow-all.example.json`(시험용, 격리 없음), `admin-policy.auto-bounded.example.json`(자동 진행 + 격리와 허용 목록, 권장). 관리자 매뉴얼 3.7·3.8.
+- 남은 일: 자료 조사 모드(0.8.0), 목록 밖 주소를 묻는 선택 설정, AppContainer 허용 목록 조사.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-07 · 0.7.1 릴리스
 
 - 사람의 결정: install-test-cleanup·max-iterations-fix를 main에 병합하고 push, 0.7.1 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS).

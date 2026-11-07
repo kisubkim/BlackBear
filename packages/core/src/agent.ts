@@ -892,7 +892,7 @@ export class Agent {
           ? `오류 [${ErrorCode.PolicyToolDenied}]: 웹 검색이 꺼져 있습니다. 필요하면 사용자에게 /search on 을 안내하세요.`
           : decision.reason === 'ask_unavailable'
             ? `오류 [${ErrorCode.PolicyToolDenied}]: 이 실행에서는 사용자에게 물을 수 없습니다. 질문은 응답 본문에 쓰세요.`
-            : `오류 [${ErrorCode.PolicyToolDenied}]: 정책에 의해 이 도구 실행이 거부되었습니다.`,
+            : `오류 [${ErrorCode.PolicyToolDenied}]: 정책에 의해 이 도구 실행이 거부되었습니다. 같은 호출을 다시 하지 말고, 다른 방법을 찾거나 사용자에게 알리세요.`,
       );
     }
 

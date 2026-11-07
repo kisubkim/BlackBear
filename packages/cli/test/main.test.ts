@@ -281,6 +281,21 @@ describe('main: mock conversation and show commands', () => {
     const invalid = writeJson('bad-policy.json', { schemaVersion: 3, agent: { modes: ['auto'] } });
     expect(await main(['policy', 'check', invalid], bad.io, noAdmin)).toBe(1);
     expect(bad.err()).toContain('유효하지 않습니다');
+    // A file without the risky combination shows no warning section.
+    expect(again.out()).not.toContain('위험한 조합');
+  });
+
+  it('policy check warns about auto mode with unisolated commands (ADR 0021)', async () => {
+    const risky = writeJson('risky-policy.json', {
+      schemaVersion: 3,
+      modelProfiles: { '*': { maxMode: 'auto' } },
+      tools: { allowed: ['read_file', 'run_command'] },
+      execution: { shell: 'enabled', isolation: ['none'] },
+    });
+    const c = capture();
+    expect(await main(['policy', 'check', risky], c.io, noAdmin)).toBe(0);
+    expect(c.out()).toContain('[경고 - 위험한 조합]');
+    expect(c.out()).toContain('격리 없이(none)');
   });
 
   it('config show never prints secret values', async () => {

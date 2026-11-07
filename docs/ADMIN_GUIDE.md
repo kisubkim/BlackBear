@@ -264,7 +264,9 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 
 ### 3.7 모든 기능 허용 (시험용, 보안상 가장 위험)
 
-[`examples/admin-policy.allow-all.example.json`](../examples/admin-policy.allow-all.example.json)은 정책에 있는 스위치를 모두 연 예시입니다. 어떤 항목을 어떻게 적어야 기능이 열리는지 찾을 때, 그리고 혼자 쓰는 시험 PC에서 기능을 확인할 때 씁니다. **사내 배포용이 아닙니다.** 배포할 정책은 [`admin-policy.example.json`](../examples/admin-policy.example.json)에서 시작하고, 필요한 부분만 이 파일에서 가져오세요.
+[`examples/admin-policy.allow-all.example.json`](../examples/admin-policy.allow-all.example.json)은 정책에 있는 스위치를 모두 연 예시입니다. 어떤 항목을 어떻게 적어야 기능이 열리는지 찾을 때, 그리고 혼자 쓰는 시험 PC에서 기능을 확인할 때 씁니다. **사내 배포용이 아닙니다.** 배포할 정책은 [`admin-policy.example.json`](../examples/admin-policy.example.json)이나, 묻지 않고 계속 진행하게 하려면 [3.8](#38-묻지-않고-계속-진행-경계-안에서-권장)에서 시작하고, 필요한 부분만 이 파일에서 가져오세요.
+
+`blackbear policy check`와 `blackbear doctor`는 이 파일에 "위험한 조합" 경고를 표시합니다(자동 모드 + 격리 없는 명령 실행).
 
 이 파일이 여는 것과 위험:
 
@@ -289,6 +291,31 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 - 사용자는 여전히 자기 설정으로 좁힐 수만 있습니다.
 
 격리를 쓰면서 나머지는 모두 열려면 `isolation`을 `["wsl", "appcontainer", "linux", "none"]`처럼 바꿉니다. 이때 기본 실행 위치는 이 PC에서 쓸 수 있는 격리(Windows는 WSL)가 되고, 사용자가 `/sandbox use none`을 골라야 격리 없이 실행됩니다.
+
+### 3.8 묻지 않고 계속 진행 (경계 안에서, 권장)
+
+사용자는 승인 질문 없이 끝까지 진행하고, 보안은 질문 대신 **경계**로 지키는 구성입니다([ADR 0021](ADR/0021-boundaries-instead-of-questions.md)). 시작점은 [`examples/admin-policy.auto-bounded.example.json`](../examples/admin-policy.auto-bounded.example.json)입니다.
+
+원칙: 경계 안은 묻지 않고 진행하고, 경계 밖은 묻지 않고 거부합니다. 경계는 관리자가 허용 목록으로 정합니다.
+
+| 항목            | 값                                            | 효과                                                                                                     |
+| --------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `modes`         | 자동 모드까지 허용, 모든 범주 `allow`         | 자동 모드에서 읽기·쓰기·커밋·명령·웹을 묻지 않고 진행                                                    |
+| `execution`     | `isolation: ["wsl", "appcontainer", "linux"]` | 명령은 **항상 격리 안에서** 실행. `none`(격리 없음)은 넣지 않음                                          |
+| `network.tools` | `allowlist`에 사내 미러만                     | WSL·Linux 격리의 명령은 사내 미러에만 나감. 그 밖의 주소는 묻지 않고 거부. AppContainer는 네트워크 없음  |
+| `network.model` | 사내 LLM 서버만                               | 대화 내용은 사내 서버로만 감                                                                             |
+| `web`           | 사내 SearXNG                                  | 사용자가 `/search on`을 하면 검색어가 SearXNG를 거쳐 밖으로 나감. 열 수 있는 페이지는 검색 결과의 주소뿐 |
+| `agent`         | 호출 한도 없음, `askToContinue: true`         | 진전이 없을 때(같은 동작 반복, 연속 실패)만 계속할지 물음                                                |
+
+Windows에서 실행 위치 고르기:
+
+- **WSL(기본)**: 패키지 설치처럼 네트워크가 필요한 명령도 사내 미러로 실행됩니다. PC 준비는 [3.3](#33-명령-실행-허용-wsl-격리)을 보세요.
+- **AppContainer**: WSL이 없는 PC용입니다. 빌드·테스트·린트처럼 네트워크가 필요 없는 명령은 이것으로 충분합니다. 사용자가 `/sandbox use appcontainer`로 고르고, 쓰는 도구 폴더(Node, Python 등)를 `sandbox.readable`에 넣습니다([3.4](#34-격리된-powershell-appcontainer)).
+- WSL 격리를 쓸 수 없는 PC에서 WSL이 기본이면 명령 실행이 실패합니다. 그런 PC가 많으면 `isolation`을 `["appcontainer"]`로 두세요.
+
+모델이 막힌 곳에 계속 부딪히지 않도록, 차단된 도구와 명령의 연결 오류에는 "같은 시도를 되풀이하지 말라"는 안내가 붙고, 기본 시스템 프롬프트도 같은 내용을 알립니다. 그래도 차단이 되풀이되면 진전 감지가 계속할지 묻습니다.
+
+예시 주소(`10.0.0.5`, `*.corp.local`)는 실제 주소로 바꾸고, `blackbear policy check`로 "위험한 조합" 경고가 없는지 확인하세요.
 
 ---
 

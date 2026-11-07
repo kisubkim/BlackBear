@@ -321,7 +321,7 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 | macOS   | `/Library/Application Support/Blackbear/policy.json` |
 | Linux   | `/etc/blackbear/policy.json`                         |
 
-예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 3). 모든 기능을 연 시험용 예시(격리 없음, 사내 배포용 아님)는 [`examples/admin-policy.allow-all.example.json`](examples/admin-policy.allow-all.example.json)입니다.
+예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 3). 질문 없이 계속 진행하되 명령은 항상 격리하는 권장 예시는 [`examples/admin-policy.auto-bounded.example.json`](examples/admin-policy.auto-bounded.example.json), 모든 기능을 연 시험용 예시(격리 없음, 사내 배포용 아님)는 [`examples/admin-policy.allow-all.example.json`](examples/admin-policy.allow-all.example.json)입니다.
 
 ```jsonc
 {
