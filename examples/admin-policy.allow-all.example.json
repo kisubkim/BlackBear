@@ -49,7 +49,7 @@
     "askUser": true
   },
   "modes": {
-    "allowed": ["plan", "manual", "auto-edit", "auto"],
+    "allowed": ["research", "plan", "manual", "auto-edit", "auto"],
     "approval": {
       "read": "allow",
       "write": "allow",

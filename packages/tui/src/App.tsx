@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useCursor, useStdout } from 'ink';
-import { APPROVAL_DENY_TEXT, MODE_LABEL, TOOL_REASON_TEXT } from '@blackbear/policy';
+import { APPROVAL_DENY_TEXT, MODE_LABEL, TOOL_REASON_TEXT, isResearch } from '@blackbear/policy';
 import { estimateTextTokens } from '@blackbear/core';
 import type { Agent, ContextUsage, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
 import { attachmentBlock } from '@blackbear/tools';
@@ -246,7 +246,13 @@ export const WEB_MARK = String.fromCodePoint(0x1f310);
 const ACTIVITY_BLOCK_ROWS = 2;
 
 /** Status line color of each mode: blue plans, green asks, yellow edits alone, red runs alone. */
-const MODE_COLOR = { plan: 'blue', manual: 'green', 'auto-edit': 'yellow', auto: 'red' } as const;
+const MODE_COLOR = {
+  research: 'cyan',
+  plan: 'blue',
+  manual: 'green',
+  'auto-edit': 'yellow',
+  auto: 'red',
+} as const;
 
 /** Context share above which the status line warns (yellow), and where it is nearly full (red). */
 const CONTEXT_WARN = 70;
@@ -1191,7 +1197,7 @@ export function App(props: AppProps) {
         }
         contextNoticeRef.current = level;
         // After a plan, say how to carry it out (the plan stays in the conversation).
-        const next = agent.modes.filter((m) => m !== 'plan');
+        const next = agent.modes.filter((m) => m !== 'plan' && !isResearch(m));
         if (e.status === 'completed' && agent.mode === 'plan' && next.length > 0) {
           push(
             'info',
@@ -1453,9 +1459,19 @@ export function App(props: AppProps) {
     active.controller?.abort();
   }, [active, edit, setQueued]);
 
-  /** Shift+Tab: the next mode the policy allows. */
+  /**
+   * Shift+Tab: the next mode the policy allows. Research mode is left out:
+   * entering or leaving it starts a new conversation, so it takes /mode.
+   */
   const cycleMode = useCallback(() => {
-    const modes = agent.modes;
+    if (isResearch(agent.mode)) {
+      push(
+        'info',
+        '자료 조사 모드에서는 Shift+Tab을 쓰지 않습니다. 다른 모드로 바꾸려면 /mode 를 쓰세요(새 대화로 시작).',
+      );
+      return;
+    }
+    const modes = agent.modes.filter((m) => !isResearch(m));
     if (modes.length <= 1) {
       push('info', `모드: ${MODE_LABEL[agent.mode]} (관리자 정책이 다른 모드를 허용하지 않습니다)`);
       return;

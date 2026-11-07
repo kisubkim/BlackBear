@@ -55,6 +55,8 @@ export const ErrorCode = {
   SessionStoreFailed: 'BB_SESSION_STORE_FAILED',
   SessionNotFound: 'BB_SESSION_NOT_FOUND',
   SessionDisabled: 'BB_SESSION_DISABLED',
+  /** A research session cannot be reopened where research mode is not available (ADR 0021 §8). */
+  SessionModeUnavailable: 'BB_SESSION_MODE_UNAVAILABLE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

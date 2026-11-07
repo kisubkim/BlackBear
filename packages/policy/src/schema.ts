@@ -152,6 +152,23 @@ export const telemetrySchema = z
   })
   .strict();
 
+/** Folder (inside the workspace) where research mode keeps its documents. */
+export const DEFAULT_RESEARCH_DIR = 'research';
+
+/**
+ * A research folder is a relative path below the workspace: not absolute, no
+ * drive, no `..`, and not the workspace itself ("." would expose everything).
+ */
+export function isResearchDir(value: string): boolean {
+  const v = value.trim();
+  if (v === '' || v !== value) return false;
+  if (/^[\\/]/.test(v) || /^[A-Za-z]:/.test(v) || v.includes(':')) return false;
+  const parts = v.split(/[\\/]+/).filter((p) => p !== '');
+  if (parts.length === 0) return false;
+  if (parts.some((p) => p === '..' || p.trim() !== p)) return false;
+  return parts.some((p) => p !== '.');
+}
+
 /** Largest text file pasted with Alt+V (KB); both the admin ceiling and the user choice. */
 export const MAX_ATTACHMENT_KB = 1024;
 export const DEFAULT_ATTACHMENT_KB = 200;
@@ -492,6 +509,17 @@ export const UserConfigSchema = z
           })
           .strict()
           .default({}),
+      })
+      .strict()
+      .default({}),
+    /** Research mode (ADR 0021 §8): the only folder its file tools see. */
+    research: z
+      .object({
+        outputDir: z
+          .string()
+          .max(200)
+          .refine(isResearchDir, '작업 폴더 안의 하위 폴더(상대 경로, .. 없이)여야 합니다')
+          .default(DEFAULT_RESEARCH_DIR),
       })
       .strict()
       .default({}),

@@ -6,7 +6,7 @@ import type { Agent, ContextUsage } from '@blackbear/core';
 import { PROJECT_INSTRUCTIONS_FILE, PROJECT_STATUS_FILE } from '@blackbear/tools';
 import type { ProjectFiles } from '@blackbear/tools';
 import type { AgentMode, Isolation } from '@blackbear/policy';
-import { AGENT_MODES, MODE_LABEL, isAgentMode, modeRank } from '@blackbear/policy';
+import { AGENT_MODES, MODE_LABEL, isAgentMode, isResearch, modeRank } from '@blackbear/policy';
 import { DEFAULT_EFFORTS, EFFORT_LEVELS, effortAllowed, parseEffort } from '@blackbear/providers';
 import type { ChatMessage, EffortLevel, EffortSpec } from '@blackbear/providers';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
@@ -243,7 +243,7 @@ export const KEY_HELP = [
   '  Ctrl+A/E, Home/End  줄 처음/끝   Ctrl+←/→  단어 이동',
   '  Ctrl+U/K         줄 앞/뒤 지우기   Ctrl+W  단어 지우기',
   '  /                명령 목록(↑↓ 선택, Enter 실행, Tab 완성, Esc 닫기)',
-  '  Shift+Tab        모드 전환 (Plan → 수동 → 편집 자동 → 자동, 관리자가 허용한 것만)   /mode 로도 전환',
+  '  Shift+Tab        모드 전환 (Plan → 수동 → 편집 자동 → 자동, 관리자가 허용한 것만)   /mode 로도 전환 (자료 조사는 /mode research)',
   '  ?                (입력창이 비었을 때) 이 도움말',
   '  응답 중 Enter     입력을 대기열에 넣고 응답이 끝나면 차례로 처리 (Esc: 취소하고 대기열을 입력창으로)',
   '  Esc              응답 취소 / 입력 지우기   Ctrl+C  응답 취소 → 입력 지우기 → 종료',
@@ -348,7 +348,8 @@ function defaultModeArg(args: string): string | null {
 const mode: SlashCommand<AppContext> = {
   name: 'mode',
   args: '[모드 | default <모드>]',
-  description: '모드 보기 / 바꾸기 (plan · manual · auto-edit · auto), default로 시작 모드 저장',
+  description:
+    '모드 보기 / 바꾸기 (research · plan · manual · auto-edit · auto), default로 시작 모드 저장',
   complete: (prefix, ctx) => [
     ...ctx.agent.modes
       .filter((m) => m.startsWith(prefix))
@@ -381,7 +382,9 @@ const mode: SlashCommand<AppContext> = {
               ? ctx.agent.describeMode(m)
               : modeRank(m) > modeRank(ctx.agent.profile.maxMode)
                 ? '이 모델의 보안 프로필 상한 초과'
-                : '관리자 정책이 허용하지 않음'
+                : isResearch(m) && !ctx.agent.researchAvailable
+                  ? '웹 검색 서버가 없어 쓸 수 없음(관리자 정책 web.search)'
+                  : '관리자 정책이 허용하지 않음'
           }`,
         })),
       );
@@ -405,8 +408,24 @@ const mode: SlashCommand<AppContext> = {
       io.print('error', `${MODE_LABEL[requested]} 모드는 정책상 쓸 수 없습니다.`);
       return;
     }
+    const hadMessages = ctx.agent.conversation.length > 0;
     const now = ctx.agent.setMode(requested);
-    io.print('info', `모드: ${MODE_LABEL[now]} - ${ctx.agent.describeMode(now)}`);
+    const line = `모드: ${MODE_LABEL[now]} - ${ctx.agent.describeMode(now)}`;
+    if (hadMessages && ctx.agent.conversation.length === 0) {
+      // Research and workspace conversations never mix (ADR 0021 §8).
+      ctx.resetScreen(
+        [],
+        `${line}\n${isResearch(now) ? '자료 조사는' : '작업 폴더 작업은'} 새 대화로 시작합니다. 이전 대화는 /resume 으로 다시 열 수 있습니다.`,
+      );
+    } else {
+      io.print('info', line);
+    }
+    if (isResearch(now) && saving === null) {
+      io.print(
+        'info',
+        `조사 폴더: ${ctx.agent.researchDir ?? '(없음)'} - 파일 도구는 이 폴더 안에서만 동작하고, 웹 검색은 켜져 있습니다.`,
+      );
+    }
     if (saving === null) return;
     if (!ctx.saveMode) {
       io.print('error', '이 실행에서는 시작 모드를 저장할 수 없습니다.');

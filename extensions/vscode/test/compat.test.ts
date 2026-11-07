@@ -17,6 +17,8 @@ import { ChatModel } from '../src/chat.js';
 import { BlackbearClient, PROTOCOL_MISMATCH } from '../src/client.js';
 import type { ClientHandlers, Spawn } from '../src/client.js';
 import type { ApprovalRequest, UserQuestion } from '../src/protocol.js';
+import { MODE_DESCRIPTIONS, MODE_LABELS } from '../src/protocol.js';
+import { AGENT_MODES, MODE_DESCRIPTION, MODE_LABEL } from '@blackbear/policy';
 
 /**
  * The extension's client against the real engine server (ADR 0017), wired
@@ -229,6 +231,34 @@ describe('extension client against the engine server', () => {
     await client.stop();
   });
 
+  it('names every mode as the terminal does, research included', () => {
+    for (const mode of AGENT_MODES) {
+      expect(MODE_LABELS[mode]).toBe(MODE_LABEL[mode]);
+      expect(MODE_DESCRIPTIONS[mode]).toBe(MODE_DESCRIPTION[mode]);
+    }
+  });
+
+  it('says when a move into research mode emptied the conversation (ADR 0021 §8)', async () => {
+    const engine = engineSpawn({
+      tools: { allowed: ['read_file', 'web_search'] },
+      web: { search: { url: 'http://127.0.0.1:9' } },
+    });
+    const r = recorder();
+    const client = new BlackbearClient({
+      command: 'bb',
+      args: [],
+      cwd: engine.home,
+      spawn: engine.spawn,
+      handlers: r.handlers,
+    });
+    const info = await client.start();
+    expect(info.modes).toContain('research');
+    await client.prompt('작업');
+    const moved = await client.setMode('research');
+    expect(moved).toMatchObject({ mode: 'research', conversationReset: true });
+    await client.stop();
+  });
+
   it('passes the BB_ code when the policy rejects the start, and stops the process', async () => {
     const home = mkdtempSync(join(tmpdir(), 'bb-ext-'));
     const config = join(home, 'config.json');
@@ -367,7 +397,7 @@ describe('extension client: questions and saved conversations', () => {
       handlers: r.handlers,
     });
     const info = await client.start();
-    expect(info.features).toEqual(['questions', 'sessions']);
+    expect(info.features).toEqual(['questions', 'sessions', 'research']);
     const turn = client.prompt('골라');
     await waitUntil(() => r.questions.length === 1);
     expect(r.questions[0]!.question).toEqual({ question: '어느 쪽?', options: ['왼쪽', '오른쪽'] });

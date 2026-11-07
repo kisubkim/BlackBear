@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   ADMIN_POLICY_OVERRIDE_ENV,
+  AGENT_MODES,
   HARD_MAX_ITERATIONS,
   UserConfigSchema,
   effectiveMode,
@@ -490,7 +491,8 @@ describe('examples', () => {
     const policy = parsed.data;
     expect(policy.execution.shell).toBe('enabled');
     expect(policy.execution.isolation).toEqual(['none']);
-    expect(policy.modes.allowed).toEqual(['plan', 'manual', 'auto-edit', 'auto']);
+    // Every mode the schema knows, so the example opens everything.
+    expect(policy.modes.allowed).toEqual([...AGENT_MODES]);
     expect(Object.values(policy.modes.approval).every((r) => r === 'allow')).toBe(true);
     expect(policy.modelProfiles['*']?.maxMode).toBe('auto');
     expect(policy.tools.allowed).toEqual(

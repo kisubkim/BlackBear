@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { createHash } from 'node:crypto';
+import { mkdir, realpath } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
 import {
   BlackbearError,
   ErrorCode,
@@ -19,10 +21,12 @@ import {
   NON_INTERACTIVE_APPROVALS,
   SensitivePathMatcher,
   auditPathHash,
+  crossesResearch,
   describeMode,
   effectiveMode,
   fallbackProfile,
   isDocumentPath,
+  isResearch,
   lowerLimit,
   modelProfileFor,
   recordAudit,
@@ -116,6 +120,11 @@ export interface AgentOptions {
   /** Server context window in tokens; enables token budgeting. */
   contextTokens?: number | undefined;
   workspaceRoot: string;
+  /**
+   * Research mode's folder (absolute, inside `workspaceRoot`; ADR 0021 §8).
+   * Without it, or without web access, research mode cannot be chosen.
+   */
+  researchDir?: string | undefined;
   temperature?: number | undefined;
   maxTokens?: number | undefined;
   /** Reasoning effort; omitted = the server's default (nothing is sent). */
@@ -255,26 +264,57 @@ export class Agent {
     return modelProfileFor(this.currentModel, policy) ?? fallbackProfile(policy);
   }
 
+  /** Research mode's folder, if configured. */
+  get researchDir(): string | undefined {
+    return this.options.researchDir;
+  }
+
+  /** Research needs a search server and a research folder (ADR 0021 §8). */
+  get researchAvailable(): boolean {
+    return this.options.web != null && this.options.researchDir !== undefined;
+  }
+
   /** Modes the user may pick under the admin policy and the model profile. */
   get modes(): AgentMode[] {
-    return selectableModes(this.options.policy.modes, this.profile.maxMode);
+    return selectableModes(this.options.policy.modes, this.profile.maxMode).filter(
+      (m) => !isResearch(m) || this.researchAvailable,
+    );
   }
 
   /** Mode actually in effect (the requested mode, lowered if necessary). */
   get mode(): AgentMode {
-    return effectiveMode(this.requestedMode, this.options.policy.modes, this.profile.maxMode);
+    const mode = effectiveMode(this.requestedMode, this.options.policy.modes, this.profile.maxMode);
+    return isResearch(mode) && !this.researchAvailable ? 'plan' : mode;
+  }
+
+  /**
+   * Listeners told when a change of mode empties the conversation (the
+   * session recorder starts a new session row, screens clear).
+   */
+  private readonly resetListeners: Array<() => void> = [];
+
+  onConversationReset(listener: () => void): void {
+    this.resetListeners.push(listener);
   }
 
   /**
    * Requests a mode and returns the mode that is actually in effect. A change
    * of mode forgets "for this session" approvals, so nothing granted under one
-   * mode carries over to another.
+   * mode carries over to another. Moving into or out of research mode also
+   * empties the conversation (ADR 0021 §8): what was read from the workspace
+   * must not reach web search, and web content must not reach tools that
+   * change the workspace.
    */
   setMode(mode: AgentMode): AgentMode {
     const before = this.mode;
     this.requestedMode = mode;
     const now = this.mode;
     if (now !== before) this.approvals.reset();
+    if (crossesResearch(before, now) && this.conversation.length > 0) {
+      this.conversation.clear();
+      this.contextManager = this.newContextManager();
+      for (const listener of this.resetListeners) listener();
+    }
     return now;
   }
 
@@ -304,9 +344,17 @@ export class Agent {
     return this.project;
   }
 
-  /** Reads the project files again and puts them into the system prompt. */
+  /**
+   * Reads the project files again and puts them into the system prompt.
+   * Research mode reads none: they are workspace content (ADR 0021 §8).
+   */
   async refreshProject(): Promise<ProjectFiles> {
     const load = this.options.projectFiles;
+    if (isResearch(this.mode)) {
+      this.project = NO_PROJECT_FILES;
+      this.conversation.setProject(undefined);
+      return this.project;
+    }
     if (!load) return this.project;
     try {
       this.project = await load();
@@ -337,7 +385,37 @@ export class Agent {
   /** Web search state: unavailable (no search server in the policy), off or on. */
   get webSearch(): 'unavailable' | 'off' | 'on' {
     if (!this.options.web) return 'unavailable';
-    return this.webOn ? 'on' : 'off';
+    return this.webActive ? 'on' : 'off';
+  }
+
+  /** Choosing research mode is the consent to search; elsewhere `/search on` is. */
+  private get webActive(): boolean {
+    return this.options.web != null && (this.webOn || isResearch(this.mode));
+  }
+
+  /**
+   * The folder file tools work in: the workspace, or the research folder in
+   * research mode. The research folder is created on first use and must stay
+   * inside the workspace after links are resolved, and must not be sensitive.
+   */
+  private async toolRoot(): Promise<string> {
+    const workspace = this.options.workspaceRoot;
+    const dir = this.options.researchDir;
+    if (!isResearch(this.mode) || dir === undefined) return workspace;
+    const rel = relative(resolve(workspace), resolve(dir));
+    if (rel === '' || rel.startsWith('..') || isAbsolute(rel) || this.files.match(rel)) {
+      throw new BlackbearError(ErrorCode.PolicyFileDenied, '조사 폴더 설정이 올바르지 않습니다.');
+    }
+    await mkdir(dir, { recursive: true });
+    const [realWorkspace, realDir] = await Promise.all([realpath(workspace), realpath(dir)]);
+    const realRel = relative(realWorkspace, realDir);
+    if (realRel === '' || realRel.startsWith('..') || isAbsolute(realRel)) {
+      throw new BlackbearError(
+        ErrorCode.PolicyFileDenied,
+        '조사 폴더가 작업 폴더 밖을 가리킵니다(링크).',
+      );
+    }
+    return dir;
   }
 
   /** Turns web search on or off for this session (`/search`); returns the state. */
@@ -351,7 +429,7 @@ export class Agent {
     if (tool.capabilities.includes('shell.exec') && this.execRunner === null) {
       return 'isolation_unavailable';
     }
-    if (tool.capabilities.includes('web.access') && !this.webOn) return 'web_off';
+    if (tool.capabilities.includes('web.access') && !this.webActive) return 'web_off';
     if (tool.capabilities.includes('user.ask') && !this.options.questions) return 'ask_unavailable';
     return null;
   }
@@ -914,14 +992,22 @@ export class Agent {
       return `오류 [${ErrorCode.ToolArgsInvalid}]: 인자가 올바른 JSON이 아닙니다.`;
     }
 
+    let root: string;
+    try {
+      root = await this.toolRoot();
+    } catch (err) {
+      const error = toBlackbearError(err, ErrorCode.ToolFailed);
+      result(false, error.code, error.message);
+      return `오류 [${error.code}]: ${error.message}`;
+    }
     const ctx: ToolContext = {
       signal,
-      workspaceRoot: this.options.workspaceRoot,
+      workspaceRoot: root,
       files: this.files,
       opId,
       changes: this.journal,
       ...(this.execRunner ? { exec: this.execRunner } : {}),
-      ...(this.webOn && this.options.web ? { web: this.options.web } : {}),
+      ...(this.webActive && this.options.web ? { web: this.options.web } : {}),
       ...(this.questions ? { questions: this.questions } : {}),
     };
     const failed = (err: unknown): string => {
@@ -977,9 +1063,9 @@ export class Agent {
       );
     }
 
-    // Plan writes documents only; code, configuration and the like wait for another mode.
+    // Plan and research write documents only; code, configuration and the like wait for another mode.
     if (
-      scope.mode === 'plan' &&
+      (scope.mode === 'plan' || isResearch(scope.mode)) &&
       tool.category === 'write' &&
       !(change && isDocumentPath(change.path))
     ) {
@@ -990,15 +1076,19 @@ export class Agent {
       );
       return deny(
         'mode_not_permitted',
-        `오류 [${ErrorCode.PolicyToolDenied}]: Plan 모드에서는 문서(.md, .txt 등)만 쓸 수 있습니다. 코드 변경은 계획에 적고, 사용자가 다른 모드로 바꾼 뒤 진행하세요.`,
+        isResearch(scope.mode)
+          ? `오류 [${ErrorCode.PolicyToolDenied}]: 자료 조사 모드에서는 조사 폴더에 문서(.md, .txt 등)만 쓸 수 있습니다.`
+          : `오류 [${ErrorCode.PolicyToolDenied}]: Plan 모드에서는 문서(.md, .txt 등)만 쓸 수 있습니다. 코드 변경은 계획에 적고, 사용자가 다른 모드로 바꾼 뒤 진행하세요.`,
       );
     }
 
     // Approval: the admin rule is the ceiling, the mode decides whether "allow" asks.
     // Project files (BLACKBEAR.md, .blackbear/*.md) go without a question in every
     // mode unless the edit replaces the whole file (ADR 0008).
+    // In research mode paths are relative to the research folder, so there are no project files.
     const mode = scope.mode;
     const automatic =
+      !isResearch(mode) &&
       tool.category === 'write' &&
       change !== undefined &&
       isProjectFilePath(change.path) &&
@@ -1098,7 +1188,7 @@ export class Agent {
         opId,
       );
       // Work records stay out of Git: the folder ignores itself.
-      if (inProjectDir(change.path)) {
+      if (!isResearch(mode) && inProjectDir(change.path)) {
         await ensureProjectDirIgnored(this.options.workspaceRoot).catch(() => undefined);
       }
       events.emit({

@@ -111,12 +111,19 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 
 | 모드      | 도구 범주 상한                        | 승인 없이 진행(관리자 규칙 `allow`일 때) |
 | --------- | ------------------------------------- | ---------------------------------------- |
+| research  | read, write(문서만), network          | read, write, network                     |
 | plan      | read, write(문서만, `isDocumentPath`) | read                                     |
 | manual    | read, write, commit, execute          | read                                     |
 | auto-edit | read, write, commit, execute          | read, write                              |
 | auto      | read, write, commit, execute          | read, write, commit, execute             |
 
-예전 Ask·Plan·Architect·Code 역할 모드와 수동·편집 자동·자동 진행 방식은 이 네 모드로 합쳤습니다. 모드를 바꾸면 세션 승인을 초기화합니다.
+예전 Ask·Plan·Architect·Code 역할 모드와 수동·편집 자동·자동 진행 방식은 plan부터 auto까지 네 모드로 합쳤습니다. 모드를 바꾸면 세션 승인을 초기화합니다.
+
+research(자료 조사, [ADR 0021](ADR/0021-boundaries-instead-of-questions.md) §8)는 작업 폴더와 떨어진 모드입니다.
+
+- 도구는 능력이 `RESEARCH_CAPABILITIES`(`fs.read`, `fs.write`, `web.access`, `user.ask`, `time.read`)에 드는 것만 제공합니다(`evaluateToolPermission`). Git·명령 실행은 빠집니다.
+- `Agent`가 파일 도구에 넘기는 `workspaceRoot`를 조사 폴더(`researchDir`)로 바꿉니다. 처음 쓸 때 만들고, 링크를 따라가도 작업 폴더 안이어야 합니다. 프로젝트 파일은 읽지 않고, 웹 검색은 `/search on` 없이 켜집니다.
+- research와 다른 모드 사이를 오가면(`crossesResearch`) `Agent.setMode`가 대화를 비우고 `onConversationReset` 구독자에게 알립니다. `SessionRecorder`는 새 세션으로 이어 가고, `resume`은 대화의 종류에 맞는 모드로 엽니다. Shift+Tab 순환에는 넣지 않습니다.
 
 ## 5. 대화·컨텍스트 관리
 
@@ -229,7 +236,7 @@ Phase 1.5와 Phase 2에서 대부분을 맞췄고, 남은 차이는 다음과 �
 | 입력 편집기               | **자체 여러 줄 편집기**(Phase 2)                                                                              | -                                                       | 완료                  |
 | 세션                      | **SQLite 저장·복원·보존 기간**(Phase 2), 평문 저장                                                            | 파일 암호화(DPAPI/libsecret)                            | P2                    |
 | 컨텍스트                  | **토큰 예산 + 사용량 보정**(Phase 2), **`/compact` 요약 압축**(ADR 0010)                                      | 자동 압축(사용자 확인 후)                               | 미정                  |
-| 모드                      | **Plan·수동·편집 자동·자동**(ADR 0007). Plan은 문서만 쓰기, 명령 실행은 Plan 밖에서                           | -                                                       | 완료                  |
+| 모드                      | **자료 조사·Plan·수동·편집 자동·자동**(ADR 0007, 0021). Plan은 문서만 쓰기, 자료 조사는 웹과 조사 폴더만      | -                                                       | 완료                  |
 | 승인 엔진                 | **allow/deny/ask + `ApprovalPort` + 모드별 자동 진행 + diff 미리보기**(Phase 3·4), 세션 승인은 도구 또는 파일 | 명령 미리보기, 커밋 승인(4b)                            | Phase 4b·5            |
 | 읽기 도구                 | **민감 파일 거부 + 결과 비밀값 가리기**(Phase 3)                                                              | -                                                       | 완료                  |
 | 네트워크 집행             | 앱 수준 검사만                                                                                                | OS 어댑터 + 수준 표시                                   | Phase 5               |

@@ -271,7 +271,11 @@ describe('serve --stdio additions: questions and saved conversations', () => {
   it('sends questions to a client that can show them and passes the chosen option on', async () => {
     const s = setup({}, asks);
     s.input.send(req(1, 'initialize', { capabilities: { questions: true } }));
-    expect((await s.response(1)).result?.['features']).toEqual(['questions', 'sessions']);
+    expect((await s.response(1)).result?.['features']).toEqual([
+      'questions',
+      'sessions',
+      'research',
+    ]);
     s.input.send(req(2, 'prompt', { text: '골라' }));
     const q = await s.waitFor((m) => m.method === 'question');
     expect(String(q.id)).toMatch(/^bbq-/);
@@ -361,6 +365,52 @@ describe('serve --stdio additions: questions and saved conversations', () => {
     expect((await s.response(7)).error?.code).toBe(RpcError.Blackbear);
     s.input.send(req(8, 'resume', {}));
     expect((await s.response(8)).error?.code).toBe(RpcError.InvalidParams);
+    s.input.end();
+    await s.done;
+  });
+
+  it('starts a new conversation across research mode and reopens sessions in their kind (ADR 0021 §8)', async () => {
+    const s = setup({
+      tools: { allowed: ['read_file', 'web_search'] },
+      web: { search: { url: 'http://127.0.0.1:9' } },
+    });
+    s.input.send(req(1, 'initialize'));
+    expect((await s.response(1)).result?.['modes']).toContain('research');
+    s.input.send(req(2, 'prompt', { text: '작업 대화' }));
+    const work = (await s.response(2)).result?.['sessionId'];
+    s.input.send(req(3, 'setMode', { mode: 'research' }));
+    const toResearch = (await s.response(3)).result;
+    expect(toResearch).toMatchObject({
+      mode: 'research',
+      conversationReset: true,
+      sessionId: null,
+    });
+    s.input.send(req(4, 'prompt', { text: '조사 대화' }));
+    const research = (await s.response(4)).result?.['sessionId'];
+    expect(research).not.toBe(work);
+    // A workspace session opened from research mode comes back in Plan.
+    s.input.send(req(5, 'resume', { id: work }));
+    expect((await s.response(5)).result).toMatchObject({ mode: 'plan', sessionId: work });
+    // And a research session comes back in research mode.
+    s.input.send(req(6, 'resume', { id: research }));
+    expect((await s.response(6)).result).toMatchObject({ mode: 'research', sessionId: research });
+    // Between workspace modes nothing is reset.
+    s.input.send(req(7, 'setMode', { mode: 'manual' }));
+    await s.response(7);
+    s.input.send(req(8, 'prompt', { text: '다시 작업' }));
+    await s.response(8);
+    s.input.send(req(9, 'setMode', { mode: 'plan' }));
+    expect((await s.response(9)).result?.['conversationReset']).toBe(false);
+    s.input.end();
+    await s.done;
+  });
+
+  it('does not offer research mode without a search server', async () => {
+    const s = setup();
+    s.input.send(req(1, 'initialize'));
+    expect((await s.response(1)).result?.['modes']).not.toContain('research');
+    s.input.send(req(2, 'setMode', { mode: 'research' }));
+    expect((await s.response(2)).result?.['mode']).toBe('plan');
     s.input.end();
     await s.done;
   });

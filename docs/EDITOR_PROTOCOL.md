@@ -18,7 +18,7 @@ VS Code 같은 편집기 확장이 흑곰을 쓰는 방법입니다. 설계 이�
 | `initialize` | 요청 | `{ capabilities? }` | `protocolVersion`, `version`, `workspace`, `resumedMessages`, `messages`, `features`, 상태 |
 | `prompt`     | 요청 | `{ text }`          | 응답이 끝나면 `status`, `text`, `iterations`, `sessionId`, `error?`                        |
 | `cancel`     | 알림 | 없음                | (응답 없음) 진행 중인 응답 취소                                                            |
-| `setMode`    | 요청 | `{ mode }`          | 상태 (모드는 관리자 정책이 허용하는 범위로 낮춰짐)                                         |
+| `setMode`    | 요청 | `{ mode }`          | 상태와 `conversationReset` (모드는 관리자 정책이 허용하는 범위로 낮춰짐, §2.2)             |
 | `status`     | 요청 | 없음                | 상태                                                                                       |
 | `newSession` | 요청 | 없음                | 상태 (새 대화 시작, 이전 대화는 저장된 채로)                                               |
 | `shutdown`   | 요청 | 없음                | `{}` 후 종료                                                                               |
@@ -26,19 +26,24 @@ VS Code 같은 편집기 확장이 흑곰을 쓰는 방법입니다. 설계 이�
 | `resume`     | 요청 | `{ id }`            | 상태와 `messages` (저장된 대화 열기, 0.7.0부터)                                            |
 
 - **상태**: `{ model, mode, modes, exec, sessionId }`
-  - `modes`: 지금 고를 수 있는 모드(`plan`, `manual`, `auto-edit`, `auto` 중 정책이 허용한 것)
+  - `modes`: 지금 고를 수 있는 모드(`research`, `plan`, `manual`, `auto-edit`, `auto` 중 정책이 허용한 것. `research`는 0.8.0부터, 웹 검색 서버가 있을 때만)
   - `exec`: 명령 실행이 꺼져 있으면 `null`, 켜져 있으면 `{ label, level }`. `level`이 `L0`이면 격리 없음이므로 **화면에 항상 "격리 없음"을 표시**해야 합니다.
 - `initialize`를 먼저 보내야 합니다. 이때 정책을 검사하고 모델 서버 연결을 준비합니다. 정책이 서버를 허용하지 않는 등 문제가 있으면 오류 응답(`-32000`, `data.code`에 `BB_` 코드)이 옵니다.
 - `prompt`는 한 번에 하나만 처리합니다. 응답 중에 또 보내면 `-32002` 오류입니다. 응답 중에도 `cancel`, 승인 답, 질문 답, `status`는 보낼 수 있습니다. `prompt`의 결과가 오면 그 응답은 끝난 것이라 바로 다음 요청을 보낼 수 있습니다.
 - `initialize`의 `capabilities.questions: true`는 편집기가 모델의 선택지 질문(§3.3)을 보여 줄 수 있다는 뜻입니다. 보내지 않으면 흑곰은 모델에 `ask_user` 도구를 주지 않습니다.
-- `features`: 이 흑곰이 지원하는 추가 기능(0.7.0부터 `["questions", "sessions"]`). 0.6.0은 이 값을 보내지 않으니, 없으면 지원하지 않는 것으로 봅니다.
+- `features`: 이 흑곰이 지원하는 추가 기능(0.7.0부터 `["questions", "sessions"]`, 0.8.0부터 `"research"` 추가). 0.6.0은 이 값을 보내지 않으니, 없으면 지원하지 않는 것으로 봅니다.
 - `messages`: 흑곰이 이어서 연 대화(`--resume`, `--continue`)가 있으면 그 사용자·답변 글(`{ role: "user" | "assistant", text }` 배열). 도구 호출과 결과는 들어가지 않습니다.
 
 ### 2.1 저장된 대화
 
 - `sessions`: `{ persistence, sessions: [{ id, title, preview, updatedAt, messageCount, model, sameWorkspace, current }] }`. 이 작업 폴더의 최근 대화가 최대 50개 옵니다(`all: true`면 모든 폴더). 대화 저장이 꺼져 있으면 `persistence: false`와 빈 목록입니다.
-- `resume`: 그 대화를 열고 상태와 `messages`를 돌려줍니다. 이후 요청은 그 대화에 이어집니다. 모드는 그대로이고, "이 세션 동안 허용"은 초기화됩니다(터미널의 `/resume`과 같음). 없는 ID는 `-32000`(`BB_` 코드), 응답 중에는 `-32002`입니다.
+- `resume`: 그 대화를 열고 상태와 `messages`를 돌려줍니다. 이후 요청은 그 대화에 이어집니다. 모드는 그대로이고, "이 세션 동안 허용"은 초기화됩니다(터미널의 `/resume`과 같음). 단, 자료 조사 대화는 `research` 모드로, 자료 조사 모드에서 연 작업 대화는 `plan`으로 열립니다(§2.2). 자료 조사 모드를 쓸 수 없으면 자료 조사 대화는 열리지 않습니다(`BB_SESSION_MODE_UNAVAILABLE`). 없는 ID는 `-32000`(`BB_` 코드), 응답 중에는 `-32002`입니다.
 - `newSession`도 "이 세션 동안 허용"을 초기화합니다(터미널의 `/new`와 같음).
+
+### 2.2 자료 조사 모드 (0.8.0부터, `features`에 `"research"`)
+
+- `research` 모드에서 흑곰은 웹 검색과 조사 폴더(작업 폴더 안 하위 폴더)만 씁니다. 작업 폴더의 다른 파일, Git, 명령 실행은 쓰지 않습니다([ADR 0021](ADR/0021-boundaries-instead-of-questions.md) §8).
+- `research`와 다른 모드 사이를 오가면 흑곰은 대화를 비우고 새 대화로 시작합니다. 이때 `setMode` 결과의 `conversationReset`이 `true`이고 `sessionId`는 `null`입니다. 편집기는 대화 화면을 비워야 합니다. 그 밖의 모드 변경에서는 `false`입니다.
 
 예:
 

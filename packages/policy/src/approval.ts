@@ -141,12 +141,22 @@ export function describeMode(
   rules: ApprovalRules,
   available: ReadonlySet<ToolCategory>,
 ): string {
-  const parts = APPROVAL_CATEGORIES.filter((c) => available.has(c)).map((c) => {
-    const outcome = modeOutcome(mode, c, rules[c] ?? 'ask');
-    const label =
-      mode === 'plan' && c === 'write' && outcome !== 'off' ? '문서 쓰기' : CATEGORY_LABEL[c];
-    return `${label} ${MODE_OUTCOME_LABEL[outcome]}`;
-  });
+  const research = mode === 'research';
+  const parts = APPROVAL_CATEGORIES.filter((c) => available.has(c))
+    // Research never runs commands or commits; saying "없음" for them adds nothing.
+    .filter((c) => !research || MODE_TOOL_CATEGORIES.research.includes(c))
+    .map((c) => {
+      const outcome = modeOutcome(mode, c, rules[c] ?? 'ask');
+      const label =
+        outcome !== 'off' && research && c === 'read'
+          ? '조사 폴더 읽기'
+          : outcome !== 'off' && research && c === 'write'
+            ? '조사 폴더에 문서 쓰기'
+            : mode === 'plan' && c === 'write' && outcome !== 'off'
+              ? '문서 쓰기'
+              : CATEGORY_LABEL[c];
+      return `${label} ${MODE_OUTCOME_LABEL[outcome]}`;
+    });
   return parts.length > 0 ? parts.join(' · ') : '쓸 수 있는 도구 없음';
 }
 

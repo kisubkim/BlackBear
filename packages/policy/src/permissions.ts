@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { MODE_TOOL_CATEGORIES } from './modes.js';
+import { MODE_TOOL_CATEGORIES, RESEARCH_CAPABILITIES, isResearch } from './modes.js';
 import type { AgentMode, ToolCategory } from './modes.js';
 import type { EffectivePolicy, ModelProfile } from './policy.js';
 
@@ -74,6 +74,14 @@ export function evaluateToolPermission(
     return { allowed: false, reason: 'model_not_permitted' };
   }
   if (!MODE_TOOL_CATEGORIES[scope.mode].includes(tool.category)) {
+    return { allowed: false, reason: 'mode_not_permitted' };
+  }
+  // Research reaches the web, so nothing that reads the workspace beyond the
+  // research folder (Git) or runs commands is offered there (ADR 0021 §8).
+  if (
+    isResearch(scope.mode) &&
+    !tool.capabilities.every((c) => RESEARCH_CAPABILITIES.includes(c))
+  ) {
     return { allowed: false, reason: 'mode_not_permitted' };
   }
   return { allowed: true };

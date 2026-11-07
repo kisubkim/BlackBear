@@ -205,6 +205,10 @@ function setup(
     turnTimeoutMs: 5_000,
     maxContextChars: 10_000,
     workspaceRoot: options.writes?.root ?? process.cwd(),
+    // Research mode needs web search; no tool runs in these tests, so the folder is never made.
+    ...(options.web
+      ? { researchDir: join(options.writes?.root ?? process.cwd(), 'research') }
+      : {}),
   });
   const active: ActiveTurn = { controller: null };
   const keys = new ManualKeySource();
@@ -475,6 +479,33 @@ describe('TUI', () => {
     keys.send(ENTER);
     await waitFor(() => screen().includes('/approval'));
     expect(agent.mode).toBe('manual');
+    app.unmount();
+  });
+
+  it('enters research mode with /mode only, in a new conversation (ADR 0021 §8)', async () => {
+    const { app, keys, agent, screen } = setup({ web: true });
+    keys.send('안녕');
+    keys.send(ENTER);
+    await waitFor(() => agent.conversation.length > 0 && screen().includes('안녕'));
+    keys.send('/mode research');
+    keys.send(ENTER);
+    await waitFor(() => agent.mode === 'research');
+    expect(agent.conversation.length).toBe(0);
+    await waitFor(() => screen().includes('자료 조사는 새 대화로 시작합니다'));
+    expect(screen()).toContain('조사 폴더:');
+    // Shift+Tab does not leave research mode (that would drop the conversation silently).
+    keys.send(`${ESC}[Z`);
+    await waitFor(() => screen().includes('자료 조사 모드에서는 Shift+Tab을 쓰지 않습니다'));
+    expect(agent.mode).toBe('research');
+    keys.send('/mode plan');
+    keys.send(ENTER);
+    await waitFor(() => agent.mode === 'plan');
+    // And Shift+Tab never enters it.
+    keys.send('/mode auto');
+    keys.send(ENTER);
+    await waitFor(() => agent.mode === 'auto');
+    keys.send(`${ESC}[Z`);
+    await waitFor(() => agent.mode === 'plan');
     app.unmount();
   });
 

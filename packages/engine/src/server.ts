@@ -23,9 +23,11 @@ export const PROTOCOL_VERSION = 1;
 /**
  * Additions within protocol version 1 that a client can look for in the
  * `initialize` result (`features`): model questions (when the client says it
- * can show them) and the saved-conversation list.
+ * can show them), the saved-conversation list, and research mode (a mode
+ * whose change may empty the conversation: `setMode` then says
+ * `conversationReset: true`).
  */
-export const PROTOCOL_FEATURES = ['questions', 'sessions'] as const;
+export const PROTOCOL_FEATURES = ['questions', 'sessions', 'research'] as const;
 
 /** Longest typed answer accepted for a model question. */
 const ANSWER_MAX_CHARS = 2000;
@@ -338,8 +340,11 @@ export async function serve(options: ServeOptions): Promise<number> {
         }
         if (turn) return fail(id, RpcError.Busy, '응답 중에는 모드를 바꿀 수 없습니다.');
         // Lowered to what the admin policy and the model profile allow, as in the TUI.
+        // Moving into or out of research mode empties the conversation (ADR 0021 §8).
+        const hadMessages = session.agent.conversation.length > 0;
         session.agent.setMode(mode as AgentMode);
-        return reply(id, state(session));
+        const conversationReset = hadMessages && session.agent.conversation.length === 0;
+        return reply(id, { ...state(session), conversationReset });
       }
       case 'status':
         return reply(id, state(session));
@@ -377,7 +382,8 @@ export async function serve(options: ServeOptions): Promise<number> {
         if (!session.recorder) {
           throw new BlackbearError(ErrorCode.SessionStoreFailed, '대화 저장이 꺼져 있습니다.');
         }
-        // The mode stays as it is, as in the terminal's /resume.
+        // The mode stays as it is, as in the terminal's /resume, except that research
+        // and workspace conversations reopen in their own kind of mode (ADR 0021 §8).
         const loaded = session.recorder.resume(target);
         session.agent.resetApprovals();
         return reply(id, { ...state(session), messages: displayMessages(loaded.messages) });

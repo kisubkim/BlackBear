@@ -6,7 +6,7 @@ import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { Agent, Conversation, EventDispatcher, recordAgentTelemetry } from '@blackbear/core';
 import { Telemetry } from '@blackbear/telemetry';
-import { SensitivePathMatcher, userHomeDir } from '@blackbear/policy';
+import { SensitivePathMatcher, isResearch, userHomeDir } from '@blackbear/policy';
 import type { ApprovalPort } from '@blackbear/policy';
 import type { UserQuestionPort } from '@blackbear/tools';
 import { SessionStore } from '@blackbear/session';
@@ -107,7 +107,12 @@ export class SessionRecorder {
     readonly store: SessionStore,
     private readonly agent: Agent,
     private readonly runtime: Runtime,
-  ) {}
+  ) {
+    // Moving into or out of research mode empties the conversation; it goes on as a new session.
+    agent.onConversationReset(() => {
+      this.id = undefined;
+    });
+  }
 
   get currentId(): string | undefined {
     return this.id;
@@ -129,9 +134,23 @@ export class SessionRecorder {
   /**
    * Loads a saved session into the agent; later saves append to it. The mode
    * stays as it is: an old session must not reopen in an automatic mode.
+   *
+   * Research and workspace conversations never mix (ADR 0021 §8): a research
+   * session reopens in research mode, and a workspace session opened from
+   * research mode reopens in Plan, the mode that can do the least there.
    */
   resume(idOrPrefix: string): LoadedSession {
     const loaded = this.store.load(idOrPrefix);
+    const research = loaded.summary.mode === 'research';
+    if (research !== isResearch(this.agent.mode)) {
+      if (research && !this.agent.modes.includes('research')) {
+        throw new BlackbearError(
+          ErrorCode.SessionModeUnavailable,
+          '자료 조사 대화는 자료 조사 모드에서만 이어갈 수 있는데, 지금은 그 모드를 쓸 수 없습니다(관리자 정책·웹 검색 설정).',
+        );
+      }
+      this.agent.setMode(research ? 'research' : 'plan');
+    }
     this.agent.conversation.replace(loaded.messages);
     this.id = loaded.summary.id;
     this.runtime.logger.info('session.resumed', {
@@ -224,6 +243,8 @@ export async function createSession(
     maxContextChars: config.agent.maxContextChars,
     contextTokens: config.provider.contextTokens,
     workspaceRoot: runtime.io.cwd,
+    // Research mode's only folder (ADR 0021 §8); created on first use.
+    researchDir: join(runtime.io.cwd, config.research.outputDir),
     temperature: config.provider.temperature,
     maxTokens: config.provider.maxTokens,
     reasoningEffort: config.provider.reasoningEffort,

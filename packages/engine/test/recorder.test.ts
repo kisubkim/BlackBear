@@ -17,7 +17,12 @@ describe('SessionRecorder after /compact (ADR 0010)', () => {
       now: () => new Date(),
     });
     const conversation = new Conversation('system');
-    const agent = { conversation, model: 'm', mode: 'manual' } as unknown as Agent;
+    const agent = {
+      conversation,
+      model: 'm',
+      mode: 'manual',
+      onConversationReset: () => undefined,
+    } as unknown as Agent;
     const recorder = new SessionRecorder(store, agent, {
       logger: Logger.silent(),
     } as unknown as Runtime);

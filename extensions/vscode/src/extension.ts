@@ -268,10 +268,10 @@ class Controller implements vscode.WebviewViewProvider {
     );
     if (!picked) return;
     try {
-      this.model.state = await this.client.setMode(picked.mode);
-      if (this.model.state.mode !== picked.mode) {
+      await this.applyMode(picked.mode);
+      if (this.model.state?.mode !== picked.mode) {
         void vscode.window.showInformationMessage(
-          `관리자 정책에 따라 ${MODE_LABELS[this.model.state.mode] ?? this.model.state.mode} 모드로 정해졌습니다.`,
+          `관리자 정책에 따라 ${MODE_LABELS[this.model.state?.mode ?? ''] ?? this.model.state?.mode} 모드로 정해졌습니다.`,
         );
       }
     } catch (err) {
@@ -279,6 +279,25 @@ class Controller implements vscode.WebviewViewProvider {
     }
     this.updateStatus();
     this.render();
+  }
+
+  /**
+   * Asks the server for a mode. Moving into or out of research mode empties
+   * the conversation there (ADR 0021 §8), so the chat view is cleared too.
+   */
+  private async applyMode(mode: string): Promise<void> {
+    if (!this.client) return;
+    const result = await this.client.setMode(mode);
+    const { conversationReset, ...state } = result;
+    this.model.state = state;
+    if (conversationReset === true) {
+      this.model.clear();
+      this.model.addNotice(
+        state.mode === 'research'
+          ? '자료 조사는 새 대화로 시작합니다. 파일 도구는 조사 폴더 안에서만 동작합니다.'
+          : '작업 폴더 작업은 새 대화로 시작합니다.',
+      );
+    }
   }
 
   /** Lists the saved conversations of this folder and opens the chosen one. */
@@ -571,7 +590,7 @@ class Controller implements vscode.WebviewViewProvider {
       answer: (id, approved) => this.answer(id, approved),
       setMode: async (mode) => {
         await this.ensureStarted();
-        if (this.client) this.model.state = await this.client.setMode(mode);
+        await this.applyMode(mode);
         this.updateStatus();
         this.render();
       },

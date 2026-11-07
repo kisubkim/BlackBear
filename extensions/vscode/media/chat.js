@@ -13,7 +13,13 @@
   const input = $('input');
   const sendButton = $('send');
   const cancelButton = $('cancel');
-  const MODE_LABELS = { plan: 'Plan', manual: '수동', 'auto-edit': '편집 자동', auto: '자동' };
+  const MODE_LABELS = {
+    research: '자료 조사',
+    plan: 'Plan',
+    manual: '수동',
+    'auto-edit': '편집 자동',
+    auto: '자동',
+  };
   const TOOL_MARK = { running: '…', ok: '✓', failed: '✗', denied: '⊘' };
   let snapshot = null;
   let draft = '';

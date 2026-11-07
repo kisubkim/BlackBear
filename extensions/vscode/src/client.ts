@@ -13,6 +13,7 @@ import type {
   ResumeResult,
   ServerState,
   SessionList,
+  SetModeResult,
   UserQuestion,
 } from './protocol.js';
 import { SUPPORTED_PROTOCOL_VERSIONS } from './protocol.js';
@@ -140,8 +141,8 @@ export class BlackbearClient {
     this.rpc?.notify('cancel');
   }
 
-  setMode(mode: string): Promise<ServerState> {
-    return this.call('setMode', { mode }) as Promise<ServerState>;
+  setMode(mode: string): Promise<SetModeResult> {
+    return this.call('setMode', { mode }) as Promise<SetModeResult>;
   }
 
   status(): Promise<ServerState> {

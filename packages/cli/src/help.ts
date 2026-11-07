@@ -9,7 +9,7 @@ const GLOBAL = `전역 옵션:
   -r, --resume <ID>      저장된 세션 이어가기 (ID 앞 4자 이상)
       --continue         이 작업 폴더의 가장 최근 세션 이어가기
       --ephemeral        이번 대화를 저장하지 않음
-      --mode <모드>      모드: plan | manual(수동) | auto-edit(편집 자동) | auto(자동), 관리자 정책 범위 안에서만
+      --mode <모드>      모드: research(자료 조사) | plan | manual(수동) | auto-edit(편집 자동) | auto(자동), 관리자 정책 범위 안에서만
       --log-level <lv>   로그 수준: debug | info | warn | error | silent
       --json             show/list 명령 결과를 JSON으로 출력
   -h, --help             도움말

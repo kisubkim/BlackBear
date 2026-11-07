@@ -25,6 +25,11 @@ export interface ServerState {
   sessionId: string | null;
 }
 
+/** `setMode` result: moving into or out of research mode empties the conversation. */
+export interface SetModeResult extends ServerState {
+  conversationReset?: boolean;
+}
+
 export interface InitializeResult extends ServerState {
   protocolVersion: number;
   version: string;
@@ -120,12 +125,14 @@ export type AgentEvent =
 
 /** Same names and descriptions as the terminal (policy MODE_LABEL / MODE_DESCRIPTION). */
 export const MODE_LABELS: Readonly<Record<string, string>> = {
+  research: '자료 조사',
   plan: 'Plan',
   manual: '수동',
   'auto-edit': '편집 자동',
   auto: '자동',
 };
 export const MODE_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  research: '웹에서 자료를 찾아 조사 폴더에 문서로 정리(작업 폴더의 다른 파일은 보지 않음)',
   plan: '계획 수립 - 읽기와 문서 작성만(코드 수정·커밋·명령 실행 없음)',
   manual: '파일 변경·커밋·명령 실행마다 승인',
   'auto-edit': '파일 변경은 자동 적용, 커밋·명령 실행은 승인',

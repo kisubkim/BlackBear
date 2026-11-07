@@ -167,7 +167,8 @@ describe('write approval and modes (ADR 0007)', () => {
       execute: 'allow',
       network: 'allow',
     });
-    expect(p.modes).toEqual(['plan', 'manual', 'auto-edit', 'auto']);
+    // A v3 policy without modes.allowed offers every mode, research included (ADR 0021 §8).
+    expect(p.modes).toEqual(['research', 'plan', 'manual', 'auto-edit', 'auto']);
     // Without an admin policy nothing may be written at all, and only Plan is offered.
     expect(policyFrom(null).approval.write).toBe('deny');
     expect(policyFrom(null).modes).toEqual(['plan']);
@@ -214,6 +215,10 @@ describe('write approval and modes (ADR 0007)', () => {
     expect(effectiveMode('auto', ['manual', 'auto-edit'], 'auto')).toBe('auto-edit');
     expect(effectiveMode('auto-edit', ['manual', 'auto'], 'auto')).toBe('manual');
     expect(effectiveMode('auto', all, 'plan')).toBe('plan');
+    // Research is offered only when listed, under any model ceiling; unlisted it falls to Plan.
+    expect(selectableModes(['research', 'manual'], 'plan')).toEqual(['research', 'plan']);
+    expect(effectiveMode('research', ['manual'], 'auto')).toBe('plan');
+    expect(effectiveMode('research', ['research'], 'plan')).toBe('research');
   });
 
   it('combines mode and rule into what a call does', () => {

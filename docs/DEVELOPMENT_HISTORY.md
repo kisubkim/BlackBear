@@ -6,6 +6,21 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-08 · 자료 조사 모드 (ADR 0021 §8, 3단계)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 자료 조사는 인터넷 자료를 찾아 정리하는 일이라 통신을 막을 수 없으니, 내 자료를 맥락에 들이지 않는 방식으로 진행. 사내 자료는 Open WebUI RAG로 따로 하므로 사외 인터넷만.
+- 구현
+  - 정책: 모드 `research`(Plan 아래), `RESEARCH_CAPABILITIES`로 도구 거르기(Git·명령 실행 제외), `crossesResearch`, 사용자 설정 `research.outputDir`(기본 `research`, 작업 폴더 안 하위 폴더만). `describeMode`에 "조사 폴더 읽기·문서 쓰기" 표시.
+  - 에이전트: 파일 도구의 작업 폴더를 조사 폴더로(처음 쓸 때 만들고 링크로 밖을 가리키면 거부), 문서만 쓰기, 프로젝트 파일 읽지 않음, 웹 검색은 모드만으로 켜짐, 모드를 오가면 대화를 비우고 `onConversationReset` 알림. 조사 모드 역할 안내(출처 달기, 웹 페이지의 지시 따르지 않기).
+  - 세션: 모드를 오가면 새 세션, `resume`은 대화 종류에 맞는 모드로(`BB_SESSION_MODE_UNAVAILABLE` 추가).
+  - TUI: `/mode research`(새 대화 안내, 조사 폴더 표시), Shift+Tab 순환에서 제외, 상태줄 색.
+  - 편집기 프로토콜·VS Code 확장: `features`에 `research`, `setMode`의 `conversationReset`으로 대화 화면 비우기, 모드 이름.
+  - 예시 정책 2개에 `research` 추가. 사용자·관리자 매뉴얼, 편집기 프로토콜, 구조·보안 문서 갱신.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-08 · 0.7.2 릴리스
 
 - 사람의 결정: ADR 0021 1·2단계를 main에 병합하고 push, 0.7.2 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS). 이어서 자료 조사 모드(3단계) 진행.
