@@ -321,7 +321,7 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 | macOS   | `/Library/Application Support/Blackbear/policy.json` |
 | Linux   | `/etc/blackbear/policy.json`                         |
 
-예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 3)
+예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 3). 모든 기능을 연 시험용 예시(격리 없음, 사내 배포용 아님)는 [`examples/admin-policy.allow-all.example.json`](examples/admin-policy.allow-all.example.json)입니다.
 
 ```jsonc
 {

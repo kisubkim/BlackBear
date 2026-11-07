@@ -66,7 +66,7 @@ L1은 흑곰 자체를 우회하는 프로그램을 막지 못합니다. 정책�
 
 ## 2. 정책 항목 전체
 
-맨 위에는 항상 `"schemaVersion": 3`이 있어야 합니다. 예전 형식(1·2)은 자동 변환되며, `blackbear policy check <파일> --json`으로 새 형식을 얻을 수 있습니다. 시작점은 [`examples/admin-policy.example.json`](../examples/admin-policy.example.json)입니다.
+맨 위에는 항상 `"schemaVersion": 3`이 있어야 합니다. 예전 형식(1·2)은 자동 변환되며, `blackbear policy check <파일> --json`으로 새 형식을 얻을 수 있습니다. 시작점은 [`examples/admin-policy.example.json`](../examples/admin-policy.example.json)입니다. 모든 기능을 연 시험용 예시는 [`examples/admin-policy.allow-all.example.json`](../examples/admin-policy.allow-all.example.json)입니다([3.7](#37-모든-기능-허용-시험용-보안상-가장-위험)).
 
 ### `network.model`: LLM 서버
 
@@ -261,6 +261,34 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 ```
 
 `network.model.allow`와 별개로, 검색 서비스 주소는 `web` 설정에만 적습니다.
+
+### 3.7 모든 기능 허용 (시험용, 보안상 가장 위험)
+
+[`examples/admin-policy.allow-all.example.json`](../examples/admin-policy.allow-all.example.json)은 정책에 있는 스위치를 모두 연 예시입니다. 어떤 항목을 어떻게 적어야 기능이 열리는지 찾을 때, 그리고 혼자 쓰는 시험 PC에서 기능을 확인할 때 씁니다. **사내 배포용이 아닙니다.** 배포할 정책은 [`admin-policy.example.json`](../examples/admin-policy.example.json)에서 시작하고, 필요한 부분만 이 파일에서 가져오세요.
+
+이 파일이 여는 것과 위험:
+
+| 항목                 | 값                                       | 위험                                                                                         |
+| -------------------- | ---------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `modelProfiles`      | `"*": { "maxMode": "auto" }`             | 허용한 서버의 모든 모델이 모든 도구와 자동 모드를 씀                                         |
+| `tools.allowed`      | 내장 도구 전부(`run_command`, 웹 포함)   | 모델이 파일 쓰기, 커밋, 명령 실행, 웹 검색을 모두 할 수 있음                                 |
+| `modes`              | 네 모드 모두, 모든 범주 `allow`          | 자동 모드에서는 승인 질문 없이 모두 진행                                                     |
+| `execution`          | `shell: enabled`, `isolation: ["none"]`  | **격리 없음(L0)**: 명령이 PC의 모든 파일과 네트워크에 닿음. 화면에 빨간 "격리 없음"이 표시됨 |
+| `execution.sandbox`  | `.git` 쓰기, 홈 폴더 보임                | 격리를 쓸 때(`isolation`에 `wsl` 등을 넣었을 때) 가장 넓은 값                                |
+| `network.tools`      | `allowlist`(npm, PyPI, GitHub), 5432     | 격리 없음에서는 쓰이지 않음. 격리로 바꿨을 때 명령이 나갈 수 있는 곳의 예시                  |
+| `network.model`      | 이 PC의 Ollama·llama.cpp·vLLM, 사내 예시 | 모델 서버는 적은 주소만 허용(와일드카드 없음). `10.0.0.5`는 실제 주소로 바꾸기               |
+| `web`                | 이 PC의 SearXNG(`127.0.0.1:18080`)       | 검색어가 검색 서버를 거쳐 밖으로 나감. 사용자가 `/search on`을 해야 동작                     |
+| `files.deny`         | 비움                                     | 내장 민감 파일 목록(`.env`, 키 파일 등)은 그대로 막힘                                        |
+| `session`, `logging` | 보관 3650일                              | 대화와 로그가 PC에 오래 남음                                                                 |
+| `agent`              | 호출 한도 없음, `askToContinue: true`    | 진전이 없을 때만 계속할지 물음. `false`로 바꾸면 묻지 않고 멈춤(더 넓어지지 않음)            |
+
+이 파일로도 열리지 않는 것:
+
+- 내장 잠금: 민감 파일 목록, 비밀값 가리기, 페이지 열기는 검색 결과·사용자 메시지의 주소만, 사내망 주소의 페이지 열기 거부
+- 설정 없이 켜지지 않는 것: 업데이트(`updates`, 미러 주소가 필요), 수집기 전송(`telemetry.otlp`), 대체 검색 서비스(`web.fallback`, API 키 필요)
+- 사용자는 여전히 자기 설정으로 좁힐 수만 있습니다.
+
+격리를 쓰면서 나머지는 모두 열려면 `isolation`을 `["wsl", "appcontainer", "linux", "none"]`처럼 바꿉니다. 이때 기본 실행 위치는 이 PC에서 쓸 수 있는 격리(Windows는 WSL)가 되고, 사용자가 `/sandbox use none`을 골라야 격리 없이 실행됩니다.
 
 ---
 

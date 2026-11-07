@@ -478,4 +478,23 @@ describe('examples', () => {
     expect(parseAdminPolicy(admin)).toMatchObject({ success: true, sourceVersion: 3 });
     expect(UserConfigSchema.safeParse(user).success).toBe(true);
   });
+
+  it('ships an allow-all example that passes and opens every switch', () => {
+    const root = new URL('../../../examples/', import.meta.url);
+    const raw = JSON.parse(
+      readFileSync(new URL('admin-policy.allow-all.example.json', root), 'utf8'),
+    );
+    const parsed = parseAdminPolicy(raw);
+    expect(parsed).toMatchObject({ success: true, sourceVersion: 3 });
+    if (!parsed.success) return;
+    const policy = parsed.data;
+    expect(policy.execution.shell).toBe('enabled');
+    expect(policy.execution.isolation).toEqual(['none']);
+    expect(policy.modes.allowed).toEqual(['plan', 'manual', 'auto-edit', 'auto']);
+    expect(Object.values(policy.modes.approval).every((r) => r === 'allow')).toBe(true);
+    expect(policy.modelProfiles['*']?.maxMode).toBe('auto');
+    expect(policy.tools.allowed).toEqual(
+      expect.arrayContaining(['run_command', 'web_search', 'web_fetch', 'git_commit']),
+    );
+  });
 });
