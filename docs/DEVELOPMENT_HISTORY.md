@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-08 · 0.8.0 릴리스
+
+- 사람의 결정: research-mode를 main에 병합하고 push, 0.8.0 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS). 편집기 프로토콜에 기능이 추가되어 minor 버전을 올림.
+- 포함: 자료 조사 모드(`/mode research`, 웹과 조사 폴더만, 모드를 오가면 새 대화), 편집기 프로토콜 `research` 기능과 `setMode`의 `conversationReset`, VS Code 확장 반영.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-08 · 자료 조사 모드 (ADR 0021 §8, 3단계)
 
 - 수행: Claude Code (Claude Opus 5.5)
