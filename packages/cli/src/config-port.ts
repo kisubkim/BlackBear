@@ -60,6 +60,9 @@ export function configSettings(runtime: Runtime, agent?: Agent): ConfigSetting[]
       effective: limitText(agent ? agent.maxIterations : limits.maxIterations),
       applies: '바로 적용',
       values: `1~${limits.adminMaxIterations ?? HARD_MAX_ITERATIONS} | default`,
+      input: {
+        value: limits.userMaxIterations === undefined ? '' : String(limits.userMaxIterations),
+      },
     },
     {
       key: 'timeout',
@@ -72,6 +75,13 @@ export function configSettings(runtime: Runtime, agent?: Agent): ConfigSetting[]
       effective: minutes(timeoutMs),
       applies: '바로 적용',
       values: `1~${MAX_TIMEOUT_MINUTES}(분) | default`,
+      input: {
+        // Whole minutes, as `/config timeout <분>` takes them; the default shows empty.
+        value:
+          config.agent.turnTimeoutMs === DEFAULT_TURN_TIMEOUT_MS
+            ? ''
+            : String(Math.max(1, Math.round(config.agent.turnTimeoutMs / 60_000))),
+      },
     },
     {
       key: 'mode',
@@ -81,6 +91,10 @@ export function configSettings(runtime: Runtime, agent?: Agent): ConfigSetting[]
       effective: agent ? `지금 ${MODE_LABEL[agent.mode]}` : MODE_LABEL[config.agent.mode],
       applies: '다음 실행부터(지금 모드는 /mode, Shift+Tab)',
       values: `${policy.modes.join(' | ')} | default`,
+      input: {
+        value: policy.modes.includes(config.agent.mode) ? config.agent.mode : 'manual',
+        choices: policy.modes.map((m) => ({ value: m, label: MODE_LABEL[m] })),
+      },
     },
     {
       key: 'retention',
@@ -92,6 +106,12 @@ export function configSettings(runtime: Runtime, agent?: Agent): ConfigSetting[]
       effective: policy.session.persistence ? `${policy.session.retentionDays}일` : '저장 안 함',
       applies: '다음 실행부터',
       values: `1~${policy.session.maxRetentionDays}(일) | default`,
+      input: {
+        value:
+          config.session.retentionDays === DEFAULT_RETENTION_DAYS
+            ? ''
+            : String(config.session.retentionDays),
+      },
     },
   ];
 }

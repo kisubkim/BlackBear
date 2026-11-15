@@ -82,6 +82,8 @@ import {
   toggleEffortEditor,
 } from './effort-editor.js';
 import type { EffortEditorState, EffortEditorTone } from './effort-editor.js';
+import { changedKeys, formKey, formLayout, formValues, openForm } from './form.js';
+import type { FormState, FormTone } from './form.js';
 import {
   isEmptySelection,
   rowPlainText,
@@ -495,6 +497,20 @@ const BROWSER_STYLE: Record<BrowserTone, { color?: string; dimColor?: boolean; b
   selected: { color: 'cyan', bold: true },
   detail: { dimColor: true },
   empty: { dimColor: true },
+};
+
+const FORM_STYLE: Record<FormTone, { color?: string; dimColor?: boolean; bold?: boolean }> = {
+  blank: {},
+  border: { color: 'cyan' },
+  title: { color: 'cyanBright', bold: true },
+  intro: { dimColor: true },
+  label: {},
+  focused: { color: 'cyan', bold: true },
+  help: { dimColor: true },
+  error: { color: 'red', bold: true },
+  button: {},
+  'button-focused': { color: 'cyan', bold: true },
+  busy: { color: 'yellow' },
 };
 
 const EFFORT_STYLE: Record<
@@ -929,6 +945,13 @@ export function App(props: AppProps) {
     effortEditRef.current = next;
     setEffortEdit(next);
   }, []);
+  // A dialog in the middle of the screen (`/server add`, `/config`, `/sandbox`).
+  const [form, setForm] = useState<FormState | null>(null);
+  const formRef = useRef<FormState | null>(null);
+  const showForm = useCallback((next: FormState | null) => {
+    formRef.current = next;
+    setForm(next);
+  }, []);
   // Approval question waiting for an answer, the highlighted choice and the diff scroll.
   const [approval, setApproval] = useState<PendingApproval | null>(null);
   const [approvalSelected, setApprovalSelected] = useState(0);
@@ -1357,6 +1380,7 @@ export function App(props: AppProps) {
         return markdownRef.current;
       },
       openAlerts: () => showAlerts(true),
+      openForm: (spec) => showForm(openForm(spec)),
     }),
     [
       agent,
@@ -1375,6 +1399,7 @@ export function App(props: AppProps) {
       props.statusRows,
       scrollToEnd,
       showAlerts,
+      showForm,
     ],
   );
 
@@ -1549,6 +1574,39 @@ export function App(props: AppProps) {
         ),
     );
   }, [agent, edit, props.clipboard, push]);
+
+  /**
+   * Keys while a dialog is open. Submitting keeps it open (busy) until the
+   * command answers: errors show inside it, results go to the conversation.
+   * Closed while busy, the result still arrives in the conversation.
+   */
+  const handleFormKey = useCallback(
+    (key: Key, state: FormState) => {
+      const action = formKey(state, key);
+      if (action.type === 'none') return;
+      if (action.type === 'cancel') {
+        showForm(null);
+        return;
+      }
+      showForm(action.state);
+      if (action.type !== 'submit') return;
+      const submitted = action.state;
+      const stillOpen = (): boolean => formRef.current?.spec === submitted.spec;
+      submitted.spec.submit(formValues(submitted), changedKeys(submitted)).then(
+        (out) => {
+          if (stillOpen()) showForm(null);
+          if (out.length > 0) push('info', out.join('\n'));
+          refresh();
+        },
+        (err: unknown) => {
+          const message = err instanceof Error ? err.message : String(err);
+          if (stillOpen()) showForm({ ...submitted, busy: false, error: message });
+          else push('error', message);
+        },
+      );
+    },
+    [push, refresh, showForm],
+  );
 
   /** Keys while `/effort edit` is open: move, toggle, save, back to the preset, close. */
   const handleEffortKey = useCallback(
@@ -1978,6 +2036,8 @@ export function App(props: AppProps) {
   const handleKey = useCallback(
     (key: Key) => {
       if (key.type === 'mouse') {
+        // A dialog covers the conversation: nothing behind it is selected or clicked.
+        if (formRef.current && !approvalRef.current.pending) return;
         handleMouse(key);
         return;
       }
@@ -2004,6 +2064,10 @@ export function App(props: AppProps) {
       }
       if (browserRef.current && !approvalRef.current.pending) {
         handleBrowserKey(key, browserRef.current);
+        return;
+      }
+      if (formRef.current && !approvalRef.current.pending) {
+        handleFormKey(key, formRef.current);
         return;
       }
       if (effortEditRef.current && !approvalRef.current.pending) {
@@ -2169,6 +2233,7 @@ export function App(props: AppProps) {
       commandIo,
       openBrowser,
       handleEffortKey,
+      handleFormKey,
       copySelection,
       showSelection,
       pasteImage,
@@ -2219,10 +2284,17 @@ export function App(props: AppProps) {
   // Only one list opens above the input: an approval question, the alerts, or the command list.
   // The session list (Ctrl+R) takes the whole conversation area; an approval question still wins.
   const browserOpen = browser !== null && !approval;
-  const effortOpen = effortEdit !== null && !approval && !browserOpen;
+  // A dialog takes the whole conversation area; an approval question still wins.
+  const formOpen = form !== null && !approval && !browserOpen;
+  const effortOpen = effortEdit !== null && !approval && !browserOpen && !formOpen;
   const effortRows = effortOpen && effortEdit ? effortEditorRows(effortEdit, columns) : [];
   const popup =
-    approval || alertsOpen || browserOpen || effortOpen || dismissedRef.current === editor.text
+    approval ||
+    alertsOpen ||
+    browserOpen ||
+    formOpen ||
+    effortOpen ||
+    dismissedRef.current === editor.text
       ? null
       : slashPopup(commands, editor.text, selected, context);
   const queued = queueRows(queue, columns);
@@ -2253,7 +2325,7 @@ export function App(props: AppProps) {
   const hintRows = props.footer ? 0 : 1;
   // A blank row and the activity line sit between the conversation and the input;
   // the command list takes their place while it is open.
-  const listOpen = popup !== null || browserOpen || effortOpen;
+  const listOpen = popup !== null || browserOpen || formOpen || effortOpen;
   const activityRows = listOpen ? 0 : ACTIVITY_BLOCK_ROWS;
   const bottomRows = queued.length + ACTIVITY_BLOCK_ROWS + 1 + inputRows + 1 + 1 + hintRows;
   let viewHeight = Math.max(1, height - bottomRows);
@@ -2262,7 +2334,7 @@ export function App(props: AppProps) {
   // Pin the prompt the visible answer belongs to when it has scrolled off the top.
   let header: string[] = [];
   let headerTop = 0;
-  const sticky = browserOpen ? null : stickyPrompt(all, lines, view.top);
+  const sticky = browserOpen || formOpen ? null : stickyPrompt(all, lines, view.top);
   if (sticky) {
     const candidate = stickyRows(sticky, columns);
     const shorter = viewport(
@@ -2289,7 +2361,7 @@ export function App(props: AppProps) {
     ? approvalShape.total
     : questionShape
       ? questionShape.total
-      : browserOpen
+      : browserOpen || formOpen
         ? viewHeight + ACTIVITY_BLOCK_ROWS
         : effortOpen
           ? effortRows.length
@@ -2298,6 +2370,7 @@ export function App(props: AppProps) {
             : popupRowCount(popup);
   const sessionRows =
     browserOpen && browser ? browserRows(browser, popupRows, columns, sessions?.currentId) : [];
+  const dialog = formOpen && form ? formLayout(form, columns, popupRows) : null;
   const approvalMaxOffset = approvalShape
     ? Math.max(0, approvalShape.diffTotal - approvalShape.diffShown)
     : 0;
@@ -2379,7 +2452,11 @@ export function App(props: AppProps) {
 
   // Put the real terminal cursor where the editor cursor is, so the IME
   // composition window and text appear in place.
-  const inputCursor = editorCursorPosition(editor, columns, inputTop);
+  // With a dialog open the cursor sits in its focused text field (IME composition shows there).
+  const inputCursor =
+    dialog?.cursor != null
+      ? { x: dialog.cursor.column, y: popupTop + dialog.cursor.row }
+      : editorCursorPosition(editor, columns, inputTop);
   setCursorPosition(inputCursor);
   // The frame starts at the top-left corner, so this is also the absolute position (footer.ts).
   props.footer?.setCursor(inputCursor);
@@ -2399,6 +2476,10 @@ export function App(props: AppProps) {
   } else if (browserOpen) {
     hint =
       '↑↓·휠 선택 · PgUp/PgDn 쪽 · 입력해서 찾기 · Enter·클릭 열기 · Esc 찾기 지움/닫기 · Ctrl+R 닫기';
+  } else if (formOpen) {
+    hint = form?.busy
+      ? 'Esc 닫기 (진행 중인 작업은 계속되고 결과는 대화에 표시)'
+      : '↑↓·Tab 항목 이동 · 입력해서 고치기 · ←→ 선택 바꾸기 · Space 켜기/끄기 · Enter 다음/확인 · Ctrl+S 확인 · Esc 닫기';
   } else if (effortOpen) {
     hint = '↑↓ 선택 · Space 켜기/끄기 · Enter 저장 · Delete 기본값으로 · Esc 닫기';
   } else if (alertsOpen) hint = 'Esc·Enter·F2: 알림 닫기 · 상태줄의 알림을 다시 클릭해도 닫힘';
@@ -2466,6 +2547,12 @@ export function App(props: AppProps) {
       {effortRows.map((row, i) => (
         <Text key={`effort-${i}`} wrap="truncate" {...EFFORT_STYLE[row.tone]}>
           {row.text}
+        </Text>
+      ))}
+      {dialog?.rows.map((row, i) => (
+        <Text key={`form-${i}`} wrap="truncate">
+          {row.indent}
+          <Text {...FORM_STYLE[row.tone]}>{row.text === '' ? ' ' : row.text}</Text>
         </Text>
       ))}
       {sessionRows.map((row, i) => (

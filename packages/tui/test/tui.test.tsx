@@ -1105,7 +1105,7 @@ describe('TUI', () => {
       paths: () => ({ user: 'C:/u/config.json', admin: 'C:/ProgramData/Blackbear/policy.json' }),
     };
     const { app, keys, screen } = setup({ config });
-    keys.send('/config');
+    keys.send('/config show');
     keys.send(ENTER);
     await waitFor(() => screen().includes('관리자 정책 (바꿀 수 없음)'));
     expect(screen()).toContain('반복 한도(한 요청에서 모델 호출 수) (iterations)');
@@ -1121,6 +1121,64 @@ describe('TUI', () => {
     keys.send('/config policy');
     keys.send(ENTER);
     await waitFor(() => screen().includes('최대 반복 횟수: 8'));
+    app.unmount();
+  });
+
+  it('changes my settings in the /config dialog and saves only what changed', async () => {
+    const changes: string[] = [];
+    const setting = (key: string, label: string, value: string, choices?: string[]) => ({
+      key,
+      label,
+      mine: value || '설정 안 함',
+      admin: '제한 없음',
+      effective: value || '기본',
+      applies: '바로 적용',
+      values: '…',
+      input: {
+        value,
+        ...(choices ? { choices: choices.map((c) => ({ value: c, label: c.toUpperCase() })) } : {}),
+      },
+    });
+    const config: ConfigPort = {
+      settings: () => [
+        setting('iterations', '모델 호출 한도', '8'),
+        setting('timeout', '시간 제한', ''),
+        setting('mode', '시작 모드', 'manual', ['plan', 'manual', 'auto']),
+      ],
+      adminRows: () => [],
+      set: (key, value) => {
+        if (value === '99') throw new Error('1~20 사이의 정수여야 합니다');
+        changes.push(`${key}=${value}`);
+        return `${key} 저장: ${value}`;
+      },
+      policyText: () => '',
+      paths: () => ({ user: 'C:/u/config.json', admin: 'C:/p/policy.json' }),
+    };
+    const { app, keys, screen } = setup({ config });
+    keys.send('/config');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('내 설정 파일: C:/u/config.json'));
+    expect(frame(app)).toContain('◀ MANUAL ▶');
+    // Clear the first field (back to the default), leave the second, move the choice right.
+    keys.send('\x15');
+    keys.send('\t');
+    keys.send('\t');
+    keys.send(`${ESC}[C`);
+    await waitFor(() => frame(app).includes('◀ AUTO ▶'));
+    keys.send('\x13');
+    await waitFor(() => screen().includes('mode 저장: auto'));
+    expect(changes).toEqual(['iterations=default', 'mode=auto']);
+
+    // A refused value keeps the dialog open with the reason.
+    keys.send('/config');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('내 설정 파일'));
+    keys.send('\x15');
+    keys.send('99');
+    keys.send('\x13');
+    await waitFor(() => frame(app).includes('1~20 사이의 정수여야 합니다'));
+    keys.send(ESC);
+    await waitFor(() => !frame(app).includes('내 설정 파일'));
     app.unmount();
   });
 
@@ -1683,7 +1741,10 @@ describe('TUI: /server', () => {
         },
       ],
       add: (url, options) => {
-        calls.push(`add ${url} ${options.name ?? ''}`);
+        calls.push(`add ${url} ${options.name ?? ''}`.trim());
+        if (url.includes('denied')) {
+          return Promise.reject(new Error('관리자 정책이 허용하지 않은 주소라 등록할 수 없습니다'));
+        }
         return Promise.resolve([
           '연결을 저장하고 전환했습니다: lab',
           '  서버 종류: ollama (자동 감지)',
@@ -1711,7 +1772,7 @@ describe('TUI: /server', () => {
     await waitFor(() => frame(app).includes('gpu (현재)'));
     expect(frame(app)).toContain('qwen-coder · 도구 O');
     expect(frame(app)).toContain('정책상 사용 불가: 허용 목록에 없음');
-    expect(frame(app)).toContain('add <주소> [이름]');
+    expect(frame(app)).toContain('새 서버 등록 (입력 창에서 주소·모델 등 입력)');
     app.unmount();
 
     // "/server list" prints the list with usage.
@@ -1741,6 +1802,57 @@ describe('TUI: /server', () => {
     keys.send(ENTER);
     await waitFor(() => calls.includes('remove lab'));
     expect(calls).toEqual(['add http://127.0.0.1:11434 lab', 'use gpu', 'use old', 'remove lab']);
+    app.unmount();
+  });
+
+  it('registers a server through the dialog: fields, validation, errors inside, result outside', async () => {
+    const { port, calls } = fakeServers();
+    const { app, keys, screen } = setup({ servers: port });
+    keys.send('/server add');
+    keys.send(ESC); // close the command list, keep the text
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('새 LLM 서버 등록'));
+    expect(frame(app)).toContain('서버 주소 *');
+    expect(frame(app)).toContain('API 키 환경 변수');
+    // Submitting with the address missing stays in the dialog and says why.
+    keys.send('\x13'); // Ctrl+S
+    await waitFor(() => frame(app).includes('서버 주소을(를) 입력하세요'));
+    keys.send('ftp://x');
+    keys.send('\x13');
+    await waitFor(() => frame(app).includes('http:// 또는 https://로 시작하는 주소'));
+    keys.send('\x15'); // Ctrl+U clears the field
+    keys.send('http://127.0.0.1:11434');
+    keys.send('\t');
+    keys.send('lab');
+    keys.send('\t');
+    keys.send('\t'); // skip the model
+    keys.send('lower_case');
+    keys.send('\x13');
+    await waitFor(() => frame(app).includes('환경 변수 이름을 넣으세요'));
+    keys.send('\x15');
+    keys.send('\x13');
+    await waitFor(() => screen().includes('서버 종류: ollama'));
+    expect(frame(app)).not.toContain('새 LLM 서버 등록');
+    expect(calls).toEqual(['add http://127.0.0.1:11434 lab']);
+    // Typing in the dialog never reached the input line.
+    expect(frame(app)).not.toContain('lower_case');
+    app.unmount();
+  });
+
+  it('keeps the dialog open with the reason when the server refuses, and Esc closes it', async () => {
+    const { port, calls } = fakeServers();
+    const { app, keys } = setup({ servers: port });
+    keys.send('/server add');
+    keys.send(ESC);
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('새 LLM 서버 등록'));
+    keys.send('http://denied.example:8000');
+    keys.send('\x13');
+    await waitFor(() => frame(app).includes('관리자 정책이 허용하지 않은 주소'));
+    expect(frame(app)).toContain('새 LLM 서버 등록');
+    keys.send(ESC);
+    await waitFor(() => !frame(app).includes('새 LLM 서버 등록'));
+    expect(calls).toEqual(['add http://denied.example:8000']);
     app.unmount();
   });
 

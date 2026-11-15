@@ -449,8 +449,9 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 7 2027-
 설정 파일을 직접 고치지 않고 Blackbear 안에서 OpenAI 호환 서버를 등록하고 바꿀 수 있습니다.
 
 ```text
-/server add http://10.0.0.5:8000 사내vllm          # vLLM: 모델·context 길이 자동 감지
-/server add http://127.0.0.1:11434 ollama context=16384
+/server add                                         # 입력 창: 주소·이름·모델·API 키 환경 변수·context
+/server add http://10.0.0.5:8000 사내vllm          # 한 줄로. vLLM: 모델·context 길이 자동 감지
+/server add http://127.0.0.1:11434 ollama context=16384 model=gemma4:12b
 /server add http://gpu01:8080 llama context=32768 key=LLAMA_API_KEY
 /server                                             # 저장된 연결 고르기 (Enter로 목록)
 /server list                                        # 목록과 사용법

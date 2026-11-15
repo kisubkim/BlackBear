@@ -142,6 +142,21 @@ describe('blackbear server', () => {
     expect(r.requests.filter((q) => q.startsWith('POST')).length).toBe(2);
   });
 
+  it('uses the model named with model=, and refuses one the server does not have', async () => {
+    const r = await run(['server', 'add', OLLAMA, 'local', 'model=qwen2.5vl:7b'], servers, policy);
+    expect(r.code).toBe(0);
+    expect(saved().connections['local']).toMatchObject({
+      model: 'qwen2.5vl:7b',
+      toolCalling: false,
+    });
+    // Only the named model was tried.
+    expect(r.requests.filter((q) => q.startsWith('POST')).length).toBe(1);
+    const missing = await run(['server', 'add', OLLAMA, 'x', 'model=nope'], servers, policy);
+    expect(missing.code).not.toBe(0);
+    expect(missing.err).toContain('서버에 그 모델이 없습니다: nope');
+    expect(saved().connections['x']).toBeUndefined();
+  });
+
   it('refuses an address the admin policy does not allow, without contacting it', async () => {
     const r = await run(['server', 'add', 'http://10.9.9.9:8000'], servers, policy);
     expect(r.code).toBe(3);

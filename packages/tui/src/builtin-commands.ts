@@ -15,6 +15,8 @@ import { RESUME_POPUP_ITEMS, formatTime } from './session-browser.js';
 import { compactCount, padToWidth } from './width.js';
 import type { CommandIo, SlashCommand } from './commands.js';
 import type { TableRow } from './transcript.js';
+import type { FormSpec } from './form.js';
+import { configForm, sandboxForm, serverAddForm } from './forms.js';
 
 /** Session operations the TUI needs; implemented by the CLI's SessionRecorder. */
 export interface SessionPort {
@@ -76,6 +78,8 @@ export interface ServerAddOptions {
   apiKeyEnv?: string;
   /** Context window when the server does not report it (Ollama, llama.cpp). */
   contextTokens?: number;
+  /** The model to use; omitted = chosen from the server's list. */
+  model?: string;
 }
 
 /** "<url> [name] [key=ENV] [context=N]" → url and options, or an error message. */
@@ -89,6 +93,7 @@ export function parseServerAdd(
   const options: ServerAddOptions = {};
   for (const token of rest) {
     if (token.startsWith('key=')) options.apiKeyEnv = token.slice(4);
+    else if (token.startsWith('model=')) options.model = token.slice(6);
     else if (token.startsWith('context=')) {
       const value = Number(token.slice(8));
       if (!Number.isInteger(value) || value < 512) {
@@ -180,6 +185,11 @@ export interface ConfigSetting {
   applies: string;
   /** Accepted values, for the help line. */
   values: string;
+  /**
+   * For the `/config` dialog: the user's own value as typed with the command
+   * ("" when unset), and the choices when it is one of a few.
+   */
+  input?: { value: string; choices?: readonly { value: string; label: string }[] };
 }
 
 /**
@@ -234,6 +244,11 @@ export interface AppContext {
   markdownOn(): boolean;
   /** Opens the alert list above the input. */
   openAlerts(): void;
+  /**
+   * Opens a dialog in the middle of the screen for several values at once;
+   * null where it cannot be shown (the command then takes its arguments).
+   */
+  openForm: ((spec: FormSpec) => void) | null;
 }
 
 export const KEY_HELP = [
@@ -497,7 +512,8 @@ const SERVER_USAGE = [
   '서버 연결 (OpenAI 호환: vLLM, Ollama, llama.cpp 등)',
   '  /server                       저장된 연결 고르기 (Enter로 목록 열기)',
   '  /server list                  저장된 연결 목록과 이 사용법',
-  '  /server add <주소> [이름] [key=환경변수] [context=토큰수]   서버를 살펴보고 저장한 뒤 전환',
+  '  /server add                   입력 창에서 주소·이름·모델·API 키 환경 변수·context를 넣어 등록',
+  '  /server add <주소> [이름] [model=모델] [key=환경변수] [context=토큰수]   한 줄로 등록',
   '    context= 는 서버가 context 길이를 알려 주지 않을 때(Ollama: ollama ps의 CONTEXT, llama.cpp: -c 값)',
   '  /server <이름>                 저장된 연결로 전환 (다음 실행의 기본값이 됨)',
   '  /server remove <이름>          연결 삭제',
@@ -542,9 +558,11 @@ const server: SlashCommand<AppContext> = {
     const extra = [
       {
         value: 'add',
-        label: 'add <주소> [이름]',
-        description: '새 서버 등록 (주소를 이어서 입력)',
-        next: true,
+        label: 'add',
+        description: ctx.openForm
+          ? '새 서버 등록 (입력 창에서 주소·모델 등 입력)'
+          : '새 서버 등록 (주소를 이어서 입력)',
+        next: ctx.openForm === null,
       },
       {
         value: 'remove',
@@ -579,6 +597,10 @@ const server: SlashCommand<AppContext> = {
             SERVER_USAGE,
           ].join('\n'),
         );
+        return;
+      }
+      if (sub === 'add' && rest.length === 0 && ctx.openForm) {
+        ctx.openForm(serverAddForm(servers, () => ctx.reloadModels()));
         return;
       }
       if (sub === 'add') {
@@ -633,6 +655,8 @@ function sandboxLines(v: SandboxView): string[] {
 }
 
 const SANDBOX_USAGE = [
+  '  /sandbox                   입력 창에서 실행 위치·쓰기 폴더·.git·홈·네트워크 바꾸기',
+  '  /sandbox status            현재 설정과 이 사용법',
   '  /sandbox use <위치>        실행 위치 (wsl, linux, none - 관리자가 허용한 것만)',
   '  /sandbox write <폴더...>   쓰기 허용 폴더 (. = 작업 폴더 전체)',
   '  /sandbox git on|off        .git 쓰기 허용',
@@ -685,8 +709,9 @@ const search: SlashCommand<AppContext> = {
 
 const sandbox: SlashCommand<AppContext> = {
   name: 'sandbox',
-  args: '[use|write|git|home|net|check] [값]',
-  description: '명령 실행 위치·격리 범위 보기 / 바꾸기',
+  args: '[use|write|git|home|net|check|status] [값]',
+  description: '명령 실행 위치·격리 범위 보기 / 바꾸기 (값 없이 = 입력 창)',
+  runsBare: true,
   complete: (prefix, ctx) => {
     const v = ctx.sandbox?.view();
     if (!v?.enabled) return [];
@@ -722,7 +747,13 @@ const sandbox: SlashCommand<AppContext> = {
       io.print('info', '이 실행에서는 명령 실행 설정을 쓸 수 없습니다.');
       return;
     }
-    const [sub = 'status', ...rest] = args.split(/\s+/).filter((t) => t !== '');
+    const words = args.split(/\s+/).filter((t) => t !== '');
+    // No arguments: the settings in a dialog, when command execution is on at all.
+    if (words.length === 0 && ctx.openForm && port.view().enabled) {
+      ctx.openForm(sandboxForm(port));
+      return;
+    }
+    const [sub = 'status', ...rest] = words;
     const show = (notes: string[] = []): void =>
       io.print('info', [...sandboxLines(port.view()), ...notes].join('\n'));
     try {
@@ -1256,7 +1287,8 @@ const alerts: SlashCommand<AppContext> = {
 };
 
 const CONFIG_USAGE = [
-  '사용법: /config                 내 설정·관리자 정책·적용 값',
+  '사용법: /config                 내 설정을 입력 창에서 바꾸기',
+  '        /config show            내 설정·관리자 정책·적용 값을 표로 보기',
   '        /config <항목> <값>     내 설정 바꾸기 (default = 내 설정 지우고 관리자 값 사용)',
   '        /config policy          관리자 정책 전체(blackbear policy show와 같음)',
   '내 설정은 관리자 정책보다 좁게만 정할 수 있습니다.',
@@ -1277,6 +1309,7 @@ const config: SlashCommand<AppContext> = {
         label: s.key,
         description: `${s.label} · 지금 ${s.effective} (${s.values})`,
       })),
+      { value: 'show', label: 'show', description: '내 설정과 관리자 정책 요약을 표로 보기' },
       { value: 'policy', label: 'policy', description: '관리자 정책 전체 보기' },
     ];
     return items.filter((i) => i.value.startsWith(prefix));
@@ -1292,7 +1325,12 @@ const config: SlashCommand<AppContext> = {
       io.print('info', port.policyText());
       return;
     }
-    if (key !== undefined) {
+    // No arguments: the settings in a dialog (the table stays at /config show).
+    if (key === undefined && ctx.openForm) {
+      ctx.openForm(configForm(port));
+      return;
+    }
+    if (key !== undefined && key !== 'show') {
       const value = rest.join(' ');
       if (value === '') {
         const s = port.settings().find((x) => x.key === key);
