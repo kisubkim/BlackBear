@@ -2552,23 +2552,32 @@ export function App(props: AppProps) {
         </Text>
       ))}
       {dialog?.rows.map((row, i) => {
-        // The focused text field shows its caret the way the input line does (reverse video).
-        if (dialog.cursor?.row === i) {
-          const at = dialog.cursor.column - textWidth(row.indent);
-          const [before, under, after] = splitColumns(row.text, at, at + 1);
+        // Content rows are "│ … │": the side borders keep the border color of the top and
+        // bottom lines, and only the text between them takes the row's style.
+        const framed =
+          row.tone !== 'border' && row.text.startsWith('│ ') && row.text.endsWith(' │');
+        if (!framed) {
           return (
             <Text key={`form-${i}`} wrap="truncate">
               {row.indent}
-              <Text {...FORM_STYLE[row.tone]}>{before}</Text>
-              <Text inverse>{under === '' ? ' ' : under}</Text>
-              <Text {...FORM_STYLE[row.tone]}>{after}</Text>
+              <Text {...FORM_STYLE[row.tone]}>{row.text === '' ? ' ' : row.text}</Text>
             </Text>
           );
         }
+        const inside = row.text.slice(2, -2);
+        // The focused text field shows its caret the way the input line does (reverse video).
+        const caret =
+          dialog.cursor?.row === i ? dialog.cursor.column - textWidth(row.indent) - 2 : null;
+        const [before, under, after] =
+          caret === null ? [inside, '', ''] : splitColumns(inside, caret, caret + 1);
         return (
           <Text key={`form-${i}`} wrap="truncate">
             {row.indent}
-            <Text {...FORM_STYLE[row.tone]}>{row.text === '' ? ' ' : row.text}</Text>
+            <Text {...FORM_STYLE.border}>{'│ '}</Text>
+            <Text {...FORM_STYLE[row.tone]}>{before}</Text>
+            {caret === null ? null : <Text inverse>{under === '' ? ' ' : under}</Text>}
+            <Text {...FORM_STYLE[row.tone]}>{after}</Text>
+            <Text {...FORM_STYLE.border}>{' │'}</Text>
           </Text>
         );
       })}
