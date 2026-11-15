@@ -210,7 +210,7 @@ export class ConnectionManager {
       notes.push(`context: ${chosen.contextLength.toLocaleString()} 토큰 (서버가 알려 줌)`);
     } else {
       notes.push(
-        'context 길이를 서버가 알려 주지 않아 문자 수 기준으로 계산합니다. 정확히 하려면 context=<토큰 수>로 다시 등록하세요',
+        'context 길이를 서버가 알려 주지 않아 문자 수 기준으로 계산합니다. 정확히 하려면 /server add 입력 창의 context 토큰 수(한 줄이면 context=<토큰 수>)를 넣어 다시 등록하세요',
       );
     }
 

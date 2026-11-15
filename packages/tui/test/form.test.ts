@@ -10,6 +10,7 @@ import {
   openForm,
   sandboxForm,
   textWidth,
+  wrapWords,
 } from '@blackbear/tui';
 import type {
   FormSpec,
@@ -126,6 +127,57 @@ describe('form dialog', () => {
     for (const row of narrow.rows) expect(textWidth(row.indent + row.text)).toBeLessThanOrEqual(40);
     expect(narrow.rows.some((r) => r.tone === 'focused')).toBe(true);
     expect(narrow.cursor).not.toBeNull();
+  });
+});
+
+describe('form layout on a real screen (found in the terminal check)', () => {
+  it('gives labels the room of the longest one and wraps long intro, help and errors', () => {
+    const long = spec({
+      intro: [
+        '내 설정 파일: C:\\Users\\someone\\AppData\\Local\\Temp\\a-very-long-folder-name\\config.json',
+      ],
+      fields: [
+        {
+          key: 'a',
+          label: '모델 호출 한도(한 요청)',
+          kind: 'text',
+          value: '12',
+          help: '지금 12회 · 관리자 12회까지, 한도에서 계속할지 물음 · 바로 적용 · 아주 긴 설명이 이어집니다',
+        },
+      ],
+    });
+    const s = {
+      ...openForm(long),
+      error:
+        '관리자 정책이 허용하지 않은 주소라 등록할 수 없습니다(허용 목록에 없음). network.model.allow에 있어야 합니다.',
+    };
+    const text = formLayout(s, 70, 30)
+      .rows.map((r) => r.text)
+      .join('\n');
+    expect(text).toContain('모델 호출 한도(한 요청)');
+    expect(text).not.toContain('…');
+    // The long path is one word, so it continues on the next rows: joined, it is whole.
+    const joined = formLayout(s, 70, 30)
+      .rows.map((r) => r.text.replace(/^│ /, '').replace(/ *│$/, ''))
+      .join('');
+    expect(joined).toContain(
+      'C:\\Users\\someone\\AppData\\Local\\Temp\\a-very-long-folder-name\\config.json',
+    );
+    expect(text).toContain('있어야 합니다.');
+    for (const row of formLayout(s, 70, 30).rows) {
+      expect(textWidth(row.indent + row.text)).toBeLessThanOrEqual(70);
+    }
+  });
+
+  it('wraps at spaces and cuts only words longer than a line', () => {
+    expect(wrapWords('하나 둘 셋 넷', 7)).toEqual(['하나 둘', '셋 넷']);
+    expect(wrapWords('abcdefghij', 4)).toEqual(['abcd', 'efgh', 'ij']);
+    expect(wrapWords('짧음', 10)).toEqual(['짧음']);
+  });
+
+  it('has no cursor on a choice or a switch', () => {
+    const onChoice = press(openForm(spec()), { type: 'tab' });
+    expect(formLayout(onChoice, 80, 20).cursor).toBeNull();
   });
 });
 

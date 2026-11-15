@@ -18,7 +18,7 @@ export function serverAddForm(servers: ServerPort, afterAdd: () => void): FormSp
   return {
     title: '새 LLM 서버 등록',
     intro: [
-      'OpenAI 호환 서버(vLLM, Ollama, llama.cpp 등)를 확인해 저장하고 그 서버로 바꿉니다.',
+      'OpenAI 호환 서버(vLLM, Ollama, llama.cpp)를 확인해 저장하고 전환합니다.',
       '주소와 모델은 관리자 정책이 허용한 것만 등록됩니다.',
     ],
     fields: [
@@ -100,7 +100,8 @@ export function configForm(port: ConfigPort): FormSpec {
     value: s.input?.value ?? '',
     ...(s.input?.choices ? { choices: s.input.choices } : {}),
     placeholder: '비우면 기본값',
-    help: `지금 ${s.effective} · 관리자 ${s.admin} · ${s.applies}`,
+    // Some values already say "지금 …" (the mode in use).
+    help: `${s.effective.startsWith('지금') ? s.effective : `지금 ${s.effective}`} · 관리자 ${s.admin} · ${s.applies}`,
   }));
   return {
     title: '내 설정',

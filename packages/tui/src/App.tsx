@@ -2452,14 +2452,16 @@ export function App(props: AppProps) {
 
   // Put the real terminal cursor where the editor cursor is, so the IME
   // composition window and text appear in place.
-  // With a dialog open the cursor sits in its focused text field (IME composition shows there).
-  const inputCursor =
-    dialog?.cursor != null
+  // With a dialog open the cursor sits in its focused text field (IME composition shows
+  // there); on a choice or a switch it is hidden rather than left on the input line.
+  const inputCursor = formOpen
+    ? dialog?.cursor
       ? { x: dialog.cursor.column, y: popupTop + dialog.cursor.row }
-      : editorCursorPosition(editor, columns, inputTop);
+      : undefined
+    : editorCursorPosition(editor, columns, inputTop);
   setCursorPosition(inputCursor);
   // The frame starts at the top-left corner, so this is also the absolute position (footer.ts).
-  props.footer?.setCursor(inputCursor);
+  props.footer?.setCursor(inputCursor ?? null);
 
   // ---- Guidance row under the status line ----
   let hint = KEY_HINTS;
@@ -2549,12 +2551,27 @@ export function App(props: AppProps) {
           {row.text}
         </Text>
       ))}
-      {dialog?.rows.map((row, i) => (
-        <Text key={`form-${i}`} wrap="truncate">
-          {row.indent}
-          <Text {...FORM_STYLE[row.tone]}>{row.text === '' ? ' ' : row.text}</Text>
-        </Text>
-      ))}
+      {dialog?.rows.map((row, i) => {
+        // The focused text field shows its caret the way the input line does (reverse video).
+        if (dialog.cursor?.row === i) {
+          const at = dialog.cursor.column - textWidth(row.indent);
+          const [before, under, after] = splitColumns(row.text, at, at + 1);
+          return (
+            <Text key={`form-${i}`} wrap="truncate">
+              {row.indent}
+              <Text {...FORM_STYLE[row.tone]}>{before}</Text>
+              <Text inverse>{under === '' ? ' ' : under}</Text>
+              <Text {...FORM_STYLE[row.tone]}>{after}</Text>
+            </Text>
+          );
+        }
+        return (
+          <Text key={`form-${i}`} wrap="truncate">
+            {row.indent}
+            <Text {...FORM_STYLE[row.tone]}>{row.text === '' ? ' ' : row.text}</Text>
+          </Text>
+        );
+      })}
       {sessionRows.map((row, i) => (
         <Text key={`session-${i}`} wrap="truncate" {...BROWSER_STYLE[row.tone]}>
           {row.text === '' ? ' ' : row.text}
@@ -2590,6 +2607,7 @@ export function App(props: AppProps) {
         state={editor}
         placeholder={question && answering ? '질문에 대한 답을 입력하세요' : ''}
         dimmed={false}
+        hideCursor={formOpen}
       />
       <Text dimColor>{'─'.repeat(columns)}</Text>
       <Text wrap="truncate">

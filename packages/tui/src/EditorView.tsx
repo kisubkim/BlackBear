@@ -10,6 +10,8 @@ export interface EditorViewProps {
   placeholder: string;
   /** Dimmed while a turn is running (typing is still allowed). */
   dimmed: boolean;
+  /** No cursor while keys go elsewhere (a dialog is open). */
+  hideCursor?: boolean;
 }
 
 /** Pasted image and file markers (`[이미지 N]`, `[파일: …]`, see App) are shown in cyan. */
@@ -35,7 +37,7 @@ function Segment({ text, dimmed }: { text: string; dimmed: boolean }) {
 }
 
 /** Multi-line input with an inverse-video cursor. Long lines wrap via Ink. */
-export function EditorView({ state, placeholder, dimmed }: EditorViewProps) {
+export function EditorView({ state, placeholder, dimmed, hideCursor = false }: EditorViewProps) {
   const all = lines(state);
   const { line: cursorLine, column } = cursorPosition(state);
   return (
@@ -58,7 +60,7 @@ export function EditorView({ state, placeholder, dimmed }: EditorViewProps) {
             </Text>
             <Segment text={before} dimmed={dimmed} />
             {isCursorLine ? (
-              <Text inverse dimColor={dimmed}>
+              <Text inverse={!hideCursor} dimColor={dimmed}>
                 {at}
               </Text>
             ) : null}

@@ -285,7 +285,41 @@ export interface FormLayout {
   cursor: { row: number; column: number } | null;
 }
 
-const LABEL_WIDTH = 16;
+/** Labels get the room of the longest one, within these bounds. */
+const LABEL_MIN = 10;
+const LABEL_MAX = 24;
+
+/**
+ * Splits text into lines of at most `width` display columns, at spaces where
+ * it can (a word longer than the line is cut).
+ */
+export function wrapWords(text: string, width: number): string[] {
+  const room = Math.max(1, width);
+  if (textWidth(text) <= room) return [text];
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    const next = line === '' ? word : `${line} ${word}`;
+    if (textWidth(next) <= room) {
+      line = next;
+      continue;
+    }
+    if (line !== '') lines.push(line);
+    line = word;
+    // A single word wider than the line goes in pieces of whole characters.
+    while (textWidth(line) > room) {
+      let cut = '';
+      for (const ch of line) {
+        if (cut !== '' && textWidth(cut + ch) > room) break;
+        cut += ch;
+      }
+      lines.push(cut);
+      line = line.slice(cut.length);
+    }
+  }
+  if (line !== '') lines.push(line);
+  return lines;
+}
 
 /**
  * The dialog as rows for an area of `columns` × `height`: a box in the
@@ -299,9 +333,20 @@ export function formLayout(state: FormState, columns: number, height: number): F
   const body: { text: string; tone: FormTone; caret?: number }[] = [];
   const spec = state.spec;
   body.push({ text: spec.title, tone: 'title' });
-  for (const line of spec.intro ?? []) body.push({ text: line, tone: 'intro' });
+  for (const line of spec.intro ?? []) {
+    for (const part of wrapWords(line, inner)) body.push({ text: part, tone: 'intro' });
+  }
   body.push({ text: '', tone: 'intro' });
 
+  // Room for the longest label (with " *"), so labels are not cut on wide screens.
+  const LABEL_WIDTH = Math.max(
+    LABEL_MIN,
+    Math.min(
+      LABEL_MAX,
+      Math.floor(inner * 0.4),
+      Math.max(...spec.fields.map((f) => textWidth(f.label + (f.required ? ' *' : '')))),
+    ),
+  );
   const fieldWidth = Math.max(8, inner - LABEL_WIDTH - 3);
   spec.fields.forEach((field, i) => {
     const focused = state.focus === i && !state.busy;
@@ -332,12 +377,20 @@ export function formLayout(state: FormState, columns: number, height: number): F
       tone: focused ? 'focused' : 'label',
       ...(focused && caretColumn !== undefined ? { caret: textWidth(prefix) + caretColumn } : {}),
     });
-    if (field.help)
-      body.push({ text: `${' '.repeat(LABEL_WIDTH + 3)}${field.help}`, tone: 'help' });
+    if (field.help) {
+      const pad = ' '.repeat(LABEL_WIDTH + 3);
+      for (const part of wrapWords(field.help, inner - pad.length)) {
+        body.push({ text: `${pad}${part}`, tone: 'help' });
+      }
+    }
   });
 
   body.push({ text: '', tone: 'intro' });
-  if (state.error) body.push({ text: `! ${state.error}`, tone: 'error' });
+  // A refusal from the server or the policy can be long: shown whole.
+  if (state.error) {
+    for (const part of wrapWords(`! ${state.error}`, inner))
+      body.push({ text: part, tone: 'error' });
+  }
   if (state.busy) body.push({ text: spec.busyText ?? '처리 중…', tone: 'busy' });
   const buttonFocused = state.focus >= spec.fields.length && !state.busy;
   body.push({
