@@ -2,7 +2,7 @@
 
 자동 테스트(가짜 서버·가짜 모델)로는 확인했지만 **실제 환경에서 아직 확인하지 않은 것**들입니다. 점검 방법과 기대 결과는 [수동 점검표](MANUAL_TEST_CHECKLIST.md)의 번호를 따릅니다. 확인하면 결과와 날짜를 적고 이 목록에서 지우세요.
 
-마지막 갱신: 2026-10-27
+마지막 갱신: 2026-11-16
 
 ## 1. 회사 PC · 사내 vLLM에서
 
@@ -12,7 +12,7 @@
 | 모드                    | 42~43, 50 | Shift+Tab 전환, Plan에서 코드 쓰기 거부, `/mode default` 저장                                                                                                                                | 〃                           |
 | CRLF·한글 파일          | 44        | CRLF·EUC-KR이 아닌 UTF-8 한글 파일 수정 후 줄바꿈 유지                                                                                                                                       | 〃                           |
 | Git 커밋                | 45        | `git_commit` 승인, `.blackbear/` 제외                                                                                                                                                        | Git 저장소                   |
-| 명령 실행               | 46~48     | WSL 격리, 격리 없음 표시, AppContainer 네트워크 차단                                                                                                                                         | WSL, 관리자 정책 `execution` |
+| 명령 실행               | 46~48     | WSL 격리, 격리 없음 표시, AppContainer 네트워크 차단(허용 목록은 8장)                                                                                                                        | WSL, 관리자 정책 `execution` |
 | 사내 미러 한 줄 설치    | -         | 실제 사내 웹 서버(https)에 `npm run mirror` 폴더를 올리고 Windows·Linux PC에서 한 줄 설치(get.ps1·get.sh)                                                                                    | 사내 웹 서버                 |
 | 업데이트(ADR 0015)      | -         | 실제 사내 미러에 서명된 release.json을 올리고, 회사 PC(사용자 설치)에서 시작 알림·blackbear update·다른 창 열림 안내, MSI 설치 PC의 관리자 배포 안내, auto 모드 종료 시 설치                 | 사내 웹 서버, 서명 키        |
 | 정책 서버(ADR 0016)     | -         | 사내 HTTPS에 서명된 policy.json을 올리고 policy-signing.json의 remote로 회사 PC가 받는지, 서버를 끈 상태에서 시작이 3초 안에 되는지, 버전을 올려 다시 올리면 다음 시작(간격 후)에 적용되는지 | 사내 웹 서버, 서명 키        |
@@ -79,7 +79,21 @@
 | MSI 사내 배포       | SCCM·Intune 등으로 `/qn POLICYDIR=...` 배포, 업그레이드(새 버전 MSI)                                                                               | 배포 도구                       |
 | 한 줄 설치 (GitHub) | 저장소 공개 후 `irm .../get.ps1 \| iex`, `curl .../get.sh \| sh`                                                                                   | 공개 저장소                     |
 
-## 8. 그 밖에
+## 8. 0.7.2~0.8.2에서 더한 기능
+
+점검표 번호는 아직 없습니다. 확인한 뒤 [수동 점검표](MANUAL_TEST_CHECKLIST.md)에도 옮기세요.
+
+| 항목                           | 확인할 것                                                                                                                                                                                                                 | 필요한 환경                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| 설정 입력 창 (0.8.2)           | 실제 터미널에서 `/server add`·`/config`·`/sandbox` 창이 가운데에 뜨는지, 한글 입력(연결 이름 등) 때 입력기 조합이 그 칸에 보이는지, 좁은 창(80열 이하)·낮은 창에서 잘리지 않는지, 거부 이유가 창 안에 보이는지            | Windows Terminal, VS Code 통합 터미널, 실제 서버   |
+| 서버 등록 모델 지정 (0.8.2)    | 입력 창의 모델 ID·`model=`로 실제 서버의 특정 모델이 등록되는지, 없는 모델은 서버의 모델 목록과 함께 거부되는지                                                                                                           | 사내 vLLM 또는 Ollama                              |
+| AppContainer 허용 목록 (0.8.2) | `isolation: ["appcontainer"]` + `network.tools.mode: "allowlist"`로 npm install·pip install·git clone이 사내 미러에서만 되는지, 목록 밖은 막히는지, 사내 프록시·백신 루트 인증서 환경에서 도구 설정(cafile 등)으로 되는지 | Windows, 사내 미러, 도구(Node·Python·Git) readable |
+| 목록 밖 주소 묻기 (0.8.1)      | `unlisted: "ask"`에서 TUI와 VS Code에 "명령의 네트워크 연결" 질문이 뜨는지, "이 세션 동안"이 그 주소만 여는지, `blackbear ask`에서는 묻지 않고 거부하는지                                                                 | WSL 또는 AppContainer, 실제 모델                   |
+| 자료 조사 모드 (0.8.0)         | 실제 SearXNG로 `/mode research` 조사 → `research/`에 출처 달린 문서, 작업 폴더 파일을 읽지 못함, 모드를 오갈 때 새 대화, `/resume`이 대화 종류에 맞는 모드로 여는지, VS Code에서 모드 전환 시 대화 창이 비워지는지        | AIBridge SearXNG 켬, 실제 모델, VS Code            |
+| 위험한 조합 경고 (0.7.2)       | 실제 배포할 정책 파일로 `blackbear policy check`·`doctor` 실행 → 자동 모드 + 격리 없음이면 경고, 권장 예시(auto-bounded)에서는 경고 없음                                                                                  | 사내 정책 파일                                     |
+| 자동 진행 + 경계 예시 (0.7.2)  | `admin-policy.auto-bounded.example.json`을 사내 주소로 바꿔 자동 모드에서 질문 없이 빌드·테스트·패키지 설치가 끝까지 되는지                                                                                               | 사내 미러, WSL 또는 AppContainer                   |
+
+## 9. 그 밖에
 
 - Windows Terminal 외 터미널(VS Code 통합 터미널, conhost)에서 Alt+V·Ctrl+R 키가 전달되는지.
 - 배포 패키지(`npm run package`)로 설치한 상태에서 위 항목 중 핵심(대화, 도구, 검색, 첨부)이 동작하는지.

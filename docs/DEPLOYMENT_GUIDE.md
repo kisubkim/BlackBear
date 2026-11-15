@@ -179,8 +179,10 @@ sudo ./install-policy.sh policy.json policy-signing.json   # tar.gz 안의 스�
 처음 실행한 뒤 대화 화면에서 다음을 합니다.
 
 ```
-/server add http://10.0.0.5:8000 사내vllm     # 서버 등록(정책이 허용한 주소만)
+/server add                                  # 입력 창에서 주소·이름·모델 등을 넣어 서버 등록(정책이 허용한 주소만)
+/server add http://10.0.0.5:8000 사내vllm     # 한 줄로 등록
 /model                                       # 모델 고르기
+/config                                      # 내 설정(호출 한도, 시간 제한, 시작 모드, 보관 기간)을 입력 창에서
 ```
 
 또는 `~/.blackbear/config.json`을 직접 고칩니다([`examples/config.example.json`](../examples/config.example.json)).
