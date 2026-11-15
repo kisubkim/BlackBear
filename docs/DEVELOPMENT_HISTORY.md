@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-15 · 0.8.2 릴리스
+
+- 사람의 결정: appcontainer-allowlist와 tui-forms를 main에 병합하고 push, 0.8.2 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS).
+- 포함: AppContainer에서도 허용 목록 주소로만 나가는 네트워크(목록 밖 주소 묻기 포함), 설정 입력 창(`/server add`, `/config`, `/sandbox`), 서버 등록 때 모델 지정(`model=`).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-15 · 설정 입력 창 (`/server add`, `/config`, `/sandbox`)
 
 - 수행: Claude Code (Claude Fable 5.2)
