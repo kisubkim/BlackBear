@@ -226,6 +226,13 @@ interface EnforcementAdapter {
 
 권장(Phase 5): Windows는 기본적으로 셸 도구 비활성. (a) AppContainer 도우미 PoC, (b) WSL 경유 실행 중 검증된 쪽을 채택. 관리형 설치는 WFP/방화벽 규칙(L3)을 설치 프로그램이 배포.
 
+구현: AppContainer 도우미와 WSL 경유 실행이 모두 동작합니다(ADR 0006). AppContainer의 허용 목록([ADR 0021](ADR/0021-boundaries-instead-of-questions.md) §4.3, 0.8.2)은 관리자 권한 없이 다음처럼 만듭니다.
+
+- 컨테이너 안: 127.0.0.1의 전달기. 판단하지 않고 연결을 넘기기만 합니다.
+- 통로: 명명된 파이프. ACL에는 현재 사용자와 그 작업 폴더의 컨테이너 SID만 넣습니다.
+- 컨테이너 밖: 실행기 프로세스 안의 프록시가 허용 목록과 `unlisted` 규칙을 검사합니다.
+- 프록시를 따르지 않는 프로그램은 네트워크가 없습니다. 다른 작업 폴더의 컨테이너는 이 파이프를 열지 못하는 것을 실기로 확인했습니다.
+
 ### 6.3 WSL 특이 사항
 
 - WSL2 Linux 프로세스는 interop으로 **Windows 실행 파일을 실행할 수 있어** Linux 샌드박스를 벗어날 수 있습니다. 샌드박스 안에서는 `/init`·`binfmt_misc` interop 경로를 차단하거나 `wsl.conf`의 `[interop] enabled=false`를 요구합니다.

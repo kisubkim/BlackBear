@@ -738,7 +738,11 @@ describe('run_command (ADR 0006)', () => {
 
 describe('commands reaching unlisted hosts (ADR 0021 §3)', () => {
   /** A runner whose command tries the given hosts through the bridge question. */
-  const reaching = (hosts: string[], results: boolean[], isolation: 'wsl' | 'none' = 'wsl') => {
+  const reaching = (
+    hosts: string[],
+    results: boolean[],
+    isolation: 'wsl' | 'appcontainer' | 'none' = 'wsl',
+  ) => {
     const runner: ExecRunner & { offered: boolean } = {
       isolation,
       level: isolation === 'none' ? 'L0' : 'L2',
@@ -861,5 +865,19 @@ describe('commands reaching unlisted hosts (ADR 0021 §3)', () => {
     await agent.runTurn('설치해줘');
     expect(unisolated.offered).toBe(false);
     expect(asked).toEqual([]);
+  });
+
+  it('asks for AppContainer commands too, whose proxy is outside the container (ADR 0021 §4.3)', async () => {
+    const results: boolean[] = [];
+    const runner = reaching(['cdn.example.org'], results, 'appcontainer');
+    const { agent, asked } = setup({
+      unlisted: 'ask',
+      runner,
+      answers: [{ approved: true, scope: 'once' }],
+    });
+    await agent.runTurn('설치해줘');
+    expect(runner.offered).toBe(true);
+    expect(asked.map((a) => a.summary)).toEqual(['cdn.example.org:443', 'cdn.example.org:443']);
+    expect(results).toEqual([true, false]);
   });
 });

@@ -580,7 +580,7 @@ export class Agent {
     if (
       network.mode !== 'allowlist' ||
       network.unlisted !== 'ask' ||
-      (isolation !== 'wsl' && isolation !== 'linux') ||
+      (isolation !== 'wsl' && isolation !== 'linux' && isolation !== 'appcontainer') ||
       !this.approvalPort.interactive
     ) {
       return undefined;

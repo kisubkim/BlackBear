@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { ISOLATION_LABEL, ISOLATION_LEVEL } from '@blackbear/policy';
 import type { ExecutionPolicy, Isolation, SensitivePathMatcher } from '@blackbear/policy';
 import { BRIDGE_PY } from './bridge.js';
-import { APPCONTAINER_CS, APPCONTAINER_PS1 } from './appcontainer.js';
+import { APPCONTAINER_CS, APPCONTAINER_FORWARDER_CS, APPCONTAINER_PS1 } from './appcontainer.js';
 
 /**
  * Runs commands where the policy says (ADR 0006): isolated with bubblewrap
@@ -329,16 +329,15 @@ export interface RunnerOptions {
 
 function networkLabel(policy: ExecutionPolicy, isolated: boolean): string {
   if (!isolated) return '네트워크 제한 없음';
-  // AppContainer blocks loopback too, so the allowlist bridge cannot be reached.
-  if (policy.isolation === 'appcontainer') {
-    return policy.network.mode === 'allowlist'
-      ? '네트워크 차단(AppContainer는 허용 목록 미지원)'
-      : '네트워크 차단';
-  }
   if (policy.network.mode === 'deny-all') return '네트워크 차단';
   const hosts = policy.network.allow.length;
   const ports = policy.network.hostPorts.length;
-  return `네트워크: 허용 목록(호스트 ${hosts}곳${ports > 0 ? `, 이 PC 포트 ${ports}개` : ''})`;
+  const asks = policy.network.unlisted === 'ask' ? ', 목록 밖은 물음' : '';
+  // AppContainer shares this PC's ports, so its forwarder cannot take theirs (ADR 0021 §4.3).
+  if (policy.isolation === 'appcontainer') {
+    return `네트워크: 허용 목록(호스트 ${hosts}곳${asks}${ports > 0 ? ', 이 PC 포트 전달은 AppContainer 미지원' : ''})`;
+  }
+  return `네트워크: 허용 목록(호스트 ${hosts}곳${ports > 0 ? `, 이 PC 포트 ${ports}개` : ''}${asks})`;
 }
 
 /** Runner for the isolation chosen by the policy, or null when execution is off. */
@@ -552,10 +551,34 @@ function appContainerRunner(
 ): ExecRunner {
   const sourceHash = createHash('sha256').update(APPCONTAINER_CS).digest('hex').slice(0, 12);
   const dll = join(tmpdir(), `blackbear-ac-${sourceHash}.dll`);
+  const forwarderHash = createHash('sha256')
+    .update(APPCONTAINER_FORWARDER_CS)
+    .digest('hex')
+    .slice(0, 12);
+  const forwarder = join(tmpdir(), `blackbear-acfwd-${forwarderHash}.exe`);
+  // With an allowlist the command reaches listed hosts through the proxy (ADR 0021 §4.3).
+  const networked = policy.network.mode === 'allowlist';
   const run = async (request: ExecRequest): Promise<ExecResult> => {
     const runDir = join(tmpdir(), `blackbear-exec-${randomBytes(6).toString('hex')}`);
     await mkdir(runDir, { recursive: true });
+    let answers: HostAnswerer | undefined;
     try {
+      const network: string[] = [];
+      if (networked) {
+        network.push(`pipe blackbear-net-${randomBytes(12).toString('hex')}`);
+        for (const rule of policy.network.allow) {
+          network.push(`allow ${rule.host.toLowerCase()} ${rule.ports.join(',')}`);
+        }
+        if (policy.network.unlisted === 'ask' && request.askHost) {
+          const askDir = join(runDir, 'ask');
+          const nonce = randomBytes(16).toString('hex');
+          await mkdir(askDir, { recursive: true });
+          answers = new HostAnswerer(askDir, nonce, request.askHost);
+          network.push(`ask ${askDir}`, `nonce ${nonce}`);
+        }
+        await writeFile(join(runDir, 'net.txt'), `${network.join('\n')}\n`);
+        await writeFile(join(runDir, 'forwarder.cs'), APPCONTAINER_FORWARDER_CS);
+      }
       const hidden = await sensitiveEntries(request.cwd, options.files);
       const writable = policy.sandbox.writable.map((w) =>
         w
@@ -589,12 +612,16 @@ function appContainerRunner(
             request.cwd,
             join(runDir, 'command.txt'),
             join(runDir, 'config.json'),
+            ...(networked
+              ? [join(runDir, 'net.txt'), join(runDir, 'forwarder.cs'), forwarder]
+              : []),
           ],
           decode: decodeWindowsOutput,
         },
         request,
       );
     } finally {
+      await answers?.stop();
       await rm(runDir, { recursive: true, force: true });
     }
   };

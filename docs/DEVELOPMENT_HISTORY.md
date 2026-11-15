@@ -6,6 +6,21 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-15 · AppContainer 허용 목록 구현 (ADR 0021 §4.3)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 조사 문서를 main에 병합하고 AppContainer 허용 목록을 구현.
+- 구현
+  - 실행기(C#)에 컨테이너 밖 프록시 `BlackbearProxy`: 명명된 파이프(ACL은 현재 사용자와 컨테이너 SID), CONNECT·`http://` 요청을 허용 목록과 `unlisted` 규칙으로 검사, 질문은 §3과 같은 파일 방식.
+  - 컨테이너 안 전달기 `BlackbearForwarder`(Add-Type으로 컴파일한 콘솔 프로그램): 비어 있는 포트에서 받아 파이프로 넘기기만 함. 명령의 `HTTP(S)_PROXY`를 그 주소로.
+  - 실행기의 작업 개체에 전달기와 명령을 함께 넣어 실행이 끝나면 정리. 파이프는 양쪽 다 비동기 모드(동기 모드는 양방향 전달이 멈춤).
+  - 에이전트: AppContainer에서도 목록 밖 주소 질문 제공. 실행 위치 표시에 허용 목록과 `hostPorts` 미지원 표시.
+- 확인: 실기 자동 테스트(로컬 HTTP 서버로 목록 안 통과, 목록 밖 거부, ask면 물어서 통과, 직접 연결 차단), 다른 작업 폴더의 컨테이너가 파이프를 열지 못함.
+- 함께 확인: 컨테이너 안에서 배치 파일을 이름만으로 못 찾던 것은 시험 셸의 `NoDefaultCurrentDirectoryInExePath=1` 때문(흑곰 문제 아님).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-08 · AppContainer 허용 목록 조사 (ADR 0021 §4.3)
 
 - 수행: Claude Code (Claude Opus 5.5)

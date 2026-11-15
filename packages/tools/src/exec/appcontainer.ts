@@ -23,10 +23,14 @@
  * only check them; `.git` and sensitive files get deny entries.
  */
 export const APPCONTAINER_PS1 = String.raw`
-param([string]$Cs, [string]$Dll, [string]$Name, [string]$Work, [string]$CmdFile, [string]$ConfigFile)
+param([string]$Cs, [string]$Dll, [string]$Name, [string]$Work, [string]$CmdFile, [string]$ConfigFile,
+      [string]$NetFile = '', [string]$FwdCs = '', [string]$FwdExe = '')
 $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Dll)) {
-  Add-Type -TypeDefinition ([IO.File]::ReadAllText($Cs)) -Language CSharp -OutputAssembly $Dll -OutputType Library
+  Add-Type -TypeDefinition ([IO.File]::ReadAllText($Cs)) -Language CSharp -OutputAssembly $Dll -OutputType Library -ReferencedAssemblies System.Core
+}
+if ($NetFile -and -not (Test-Path -LiteralPath $FwdExe)) {
+  Add-Type -TypeDefinition ([IO.File]::ReadAllText($FwdCs)) -Language CSharp -OutputAssembly $FwdExe -OutputType ConsoleApplication -ReferencedAssemblies System.Core
 }
 Add-Type -LiteralPath $Dll
 $cfg = [IO.File]::ReadAllText($ConfigFile) | ConvertFrom-Json
@@ -55,15 +59,328 @@ if (Test-Path -LiteralPath $git) {
   } else { Withhold $git '(OI)(CI)RX' }
 }
 foreach ($h in $cfg.hidden) { Withhold (Join-Path $Work $h.path) $null }
-exit [BlackbearAc]::Run($Name, $Work, $CmdFile)
+exit [BlackbearAc]::Run($Name, $Work, $CmdFile, $NetFile, $FwdExe)
+`;
+
+/**
+ * Network for AppContainer commands with an allowlist (ADR 0021 §4.3). The
+ * container has no network and cannot reach this PC's loopback, but it may
+ * open a named pipe whose DACL names its SID. So:
+ *
+ * - inside the container this forwarder listens on 127.0.0.1 (a free port,
+ *   reported as "ready <port>" on standard output) and passes every
+ *   connection unchanged to the pipe; it decides nothing;
+ * - outside, the launcher's BlackbearProxy (in APPCONTAINER_CS) serves the
+ *   pipe, reads the HTTP proxy request and connects only allowed host:port
+ *   pairs (or asks, see bridge.ts for the question files).
+ *
+ * The command gets HTTP(S)_PROXY pointing at the forwarder. Programs that
+ * ignore the proxy have no network, as before.
+ */
+export const APPCONTAINER_FORWARDER_CS = String.raw`
+using System;
+using System.IO;
+using System.IO.Pipes;
+using System.Net;
+using System.Net.Sockets;
+using System.Threading;
+
+public static class BlackbearForwarder
+{
+    public static int Main(string[] args)
+    {
+        if (args.Length < 1) return 2;
+        string pipe = args[0];
+        TcpListener listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        Console.Out.WriteLine("ready " + ((IPEndPoint)listener.LocalEndpoint).Port);
+        Console.Out.Flush();
+        while (true)
+        {
+            TcpClient client = listener.AcceptTcpClient();
+            Thread thread = new Thread(() => Forward(client, pipe));
+            thread.IsBackground = true;
+            thread.Start();
+        }
+    }
+
+    static void Forward(TcpClient client, string pipe)
+    {
+        NamedPipeClientStream upstream = null;
+        try
+        {
+            // Overlapped I/O: a synchronous handle would serialize the two directions.
+            upstream = new NamedPipeClientStream(".", pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
+            upstream.Connect(10000);
+            Splice(client.GetStream(), upstream);
+        }
+        catch { }
+        finally
+        {
+            client.Close();
+            if (upstream != null) upstream.Dispose();
+        }
+    }
+
+    static void Splice(Stream a, Stream b)
+    {
+        Thread back = new Thread(() => Pump(b, a));
+        back.IsBackground = true;
+        back.Start();
+        Pump(a, b);
+        back.Join();
+    }
+
+    static void Pump(Stream from, Stream to)
+    {
+        byte[] buffer = new byte[65536];
+        try
+        {
+            int n;
+            while ((n = from.Read(buffer, 0, buffer.Length)) > 0) { to.Write(buffer, 0, n); to.Flush(); }
+        }
+        catch { }
+        try { to.Close(); } catch { }
+        try { from.Close(); } catch { }
+    }
+}
 `;
 
 export const APPCONTAINER_CS = String.raw`
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
+using System.IO.Pipes;
+using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+
+// Network settings of one run, written by Blackbear: "pipe <name>",
+// "allow <host> <port,port>", "ask <folder>", "nonce <hex>".
+public sealed class BlackbearNetConfig
+{
+    public string Pipe;
+    public string AskDir;
+    public string Nonce;
+    public List<KeyValuePair<string, int[]>> Allow = new List<KeyValuePair<string, int[]>>();
+
+    public static BlackbearNetConfig Load(string path)
+    {
+        BlackbearNetConfig c = new BlackbearNetConfig();
+        foreach (string raw in File.ReadAllLines(path, Encoding.UTF8))
+        {
+            string line = raw.Trim();
+            int space = line.IndexOf(' ');
+            if (space <= 0) continue;
+            string key = line.Substring(0, space);
+            string value = line.Substring(space + 1).Trim();
+            if (key == "pipe") c.Pipe = value;
+            else if (key == "ask") c.AskDir = value;
+            else if (key == "nonce") c.Nonce = value;
+            else if (key == "allow")
+            {
+                string[] parts = value.Split(' ');
+                if (parts.Length != 2) continue;
+                List<int> ports = new List<int>();
+                foreach (string p in parts[1].Split(','))
+                {
+                    int n;
+                    if (int.TryParse(p, out n)) ports.Add(n);
+                }
+                c.Allow.Add(new KeyValuePair<string, int[]>(parts[0].ToLowerInvariant(), ports.ToArray()));
+            }
+        }
+        return c;
+    }
+}
+
+// The proxy outside the container (ADR 0021 §4.3): serves a named pipe that
+// only the user and the container's SID may open, reads one HTTP proxy
+// request per connection (CONNECT host:port or an absolute http:// URL) and
+// connects only allowed host:port pairs. Unlisted hosts are refused, or asked
+// through question files when the run has an ask folder (see bridge.ts).
+public sealed class BlackbearProxy
+{
+    static readonly Regex HostName = new Regex("^[a-z0-9.:-]{1,253}$");
+    const string Forbidden = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n";
+    const string BadRequest = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n";
+    const string BadGateway = "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n";
+
+    readonly BlackbearNetConfig config;
+    readonly PipeSecurity security;
+    readonly object askLock = new object();
+    readonly Dictionary<string, bool> answered = new Dictionary<string, bool>();
+    int questions;
+
+    public BlackbearProxy(BlackbearNetConfig config, PipeSecurity security)
+    {
+        this.config = config;
+        this.security = security;
+    }
+
+    public void Start()
+    {
+        Thread thread = new Thread(Serve);
+        thread.IsBackground = true;
+        thread.Start();
+    }
+
+    void Serve()
+    {
+        while (true)
+        {
+            NamedPipeServerStream pipe;
+            try
+            {
+                pipe = new NamedPipeServerStream(config.Pipe, PipeDirection.InOut,
+                    NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte,
+                    // Overlapped I/O: a synchronous handle would serialize the two directions.
+                    PipeOptions.Asynchronous, 65536, 65536, security);
+                pipe.WaitForConnection();
+            }
+            catch { Thread.Sleep(100); continue; }
+            Thread handler = new Thread(() => Handle(pipe));
+            handler.IsBackground = true;
+            handler.Start();
+        }
+    }
+
+    static string ReadHead(Stream s)
+    {
+        List<byte> head = new List<byte>();
+        byte[] one = new byte[1];
+        while (head.Count < 8192 && s.Read(one, 0, 1) == 1)
+        {
+            head.Add(one[0]);
+            int n = head.Count;
+            if (n >= 4 && head[n - 4] == 13 && head[n - 3] == 10 && head[n - 2] == 13 && head[n - 1] == 10) break;
+        }
+        return Encoding.ASCII.GetString(head.ToArray());
+    }
+
+    static void Send(Stream s, string text)
+    {
+        byte[] bytes = Encoding.ASCII.GetBytes(text);
+        s.Write(bytes, 0, bytes.Length);
+        s.Flush();
+    }
+
+    void Handle(Stream pipe)
+    {
+        TcpClient upstream = null;
+        try
+        {
+            string head = ReadHead(pipe);
+            int end = head.IndexOf("\r\n", StringComparison.Ordinal);
+            string first = end < 0 ? head : head.Substring(0, end);
+            string[] parts = first.Split(' ');
+            if (parts.Length < 3) { Send(pipe, BadRequest); return; }
+            string host;
+            int port;
+            byte[] forward = null;
+            if (parts[0].ToUpperInvariant() == "CONNECT")
+            {
+                int colon = parts[1].LastIndexOf(':');
+                if (colon <= 0 || !int.TryParse(parts[1].Substring(colon + 1), out port)) { Send(pipe, BadRequest); return; }
+                host = parts[1].Substring(0, colon).Trim('[', ']');
+            }
+            else if (parts[1].StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            {
+                string rest = parts[1].Substring(7);
+                int slash = rest.IndexOf('/');
+                string authority = slash < 0 ? rest : rest.Substring(0, slash);
+                string path = slash < 0 ? "/" : rest.Substring(slash);
+                int colon = authority.LastIndexOf(':');
+                port = 80;
+                if (colon > 0 && !int.TryParse(authority.Substring(colon + 1), out port)) { Send(pipe, BadRequest); return; }
+                host = colon > 0 ? authority.Substring(0, colon) : authority;
+                forward = Encoding.ASCII.GetBytes(parts[0] + " " + path + " " + parts[2] + head.Substring(first.Length));
+            }
+            else { Send(pipe, BadRequest); return; }
+            host = host.ToLowerInvariant().TrimEnd('.');
+            if (!Permitted(host, port)) { Send(pipe, Forbidden); return; }
+            try { upstream = new TcpClient(host, port); }
+            catch { Send(pipe, BadGateway); return; }
+            NetworkStream net = upstream.GetStream();
+            if (forward == null) Send(pipe, "HTTP/1.1 200 Connection Established\r\n\r\n");
+            else net.Write(forward, 0, forward.Length);
+            Splice(pipe, net);
+        }
+        catch { }
+        finally
+        {
+            try { pipe.Dispose(); } catch { }
+            if (upstream != null) upstream.Close();
+        }
+    }
+
+    bool Permitted(string host, int port)
+    {
+        foreach (KeyValuePair<string, int[]> rule in config.Allow)
+        {
+            if ((host == rule.Key || host.EndsWith("." + rule.Key, StringComparison.Ordinal)) && Array.IndexOf(rule.Value, port) >= 0) return true;
+        }
+        return Ask(host, port);
+    }
+
+    // One question per host:port and run; the answer must carry the run's nonce.
+    bool Ask(string host, int port)
+    {
+        if (string.IsNullOrEmpty(config.AskDir) || string.IsNullOrEmpty(config.Nonce)) return false;
+        if (!HostName.IsMatch(host) || port < 1 || port > 65535) return false;
+        string key = host + ":" + port;
+        lock (askLock)
+        {
+            bool known;
+            if (answered.TryGetValue(key, out known)) return known;
+            questions++;
+            string question = Path.Combine(config.AskDir, "q-" + questions + ".json");
+            string answer = Path.Combine(config.AskDir, "a-" + questions);
+            bool ok = false;
+            try
+            {
+                File.WriteAllText(question + ".tmp", "{\"host\":\"" + host + "\",\"port\":" + port + ",\"nonce\":\"" + config.Nonce + "\"}");
+                File.Move(question + ".tmp", question);
+                DateTime until = DateTime.UtcNow.AddSeconds(900);
+                while (DateTime.UtcNow < until)
+                {
+                    if (File.Exists(answer)) { ok = File.ReadAllText(answer).Trim() == config.Nonce + " allow"; break; }
+                    Thread.Sleep(100);
+                }
+            }
+            catch { ok = false; }
+            answered[key] = ok;
+            return ok;
+        }
+    }
+
+    static void Splice(Stream a, Stream b)
+    {
+        Thread back = new Thread(() => Pump(b, a));
+        back.IsBackground = true;
+        back.Start();
+        Pump(a, b);
+        back.Join();
+    }
+
+    static void Pump(Stream from, Stream to)
+    {
+        byte[] buffer = new byte[65536];
+        try
+        {
+            int n;
+            while ((n = from.Read(buffer, 0, buffer.Length)) > 0) { to.Write(buffer, 0, n); to.Flush(); }
+        }
+        catch { }
+        try { to.Close(); } catch { }
+        try { from.Close(); } catch { }
+    }
+}
 
 public static class BlackbearAc
 {
@@ -198,7 +515,60 @@ public static class BlackbearAc
         return text;
     }
 
+    // Starts the proxy outside and the forwarder inside the container, and
+    // points the command's HTTP(S)_PROXY at the forwarder. Null when ready,
+    // otherwise the reason (the command is then not run).
+    static string StartNetwork(string name, string netFile, string forwarderExe, IntPtr list, IntPtr job)
+    {
+        BlackbearNetConfig config = BlackbearNetConfig.Load(netFile);
+        if (string.IsNullOrEmpty(config.Pipe)) return "네트워크 설정에 파이프 이름이 없습니다";
+        PipeSecurity security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User, PipeAccessRights.FullControl, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(Sid(name)), PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        new BlackbearProxy(config, security).Start();
+
+        // The forwarder runs from the container's own folder, which the container may read.
+        string ac = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Packages", name.ToLowerInvariant(), "AC");
+        if (!Directory.Exists(ac)) return "AppContainer 폴더가 없습니다: " + ac;
+        string exe = Path.Combine(ac, "blackbear-forwarder.exe");
+        File.Copy(forwarderExe, exe, true);
+
+        AnonymousPipeServerStream ready = new AnonymousPipeServerStream(PipeDirection.In, HandleInheritability.Inheritable);
+        STARTUPINFOEX si = new STARTUPINFOEX();
+        si.StartupInfo.cb = Marshal.SizeOf(si);
+        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        si.StartupInfo.hStdOutput = ready.ClientSafePipeHandle.DangerousGetHandle();
+        si.StartupInfo.hStdError = GetStdHandle(-12);
+        si.lpAttributeList = list;
+        StringBuilder line = new StringBuilder("\"" + exe + "\" " + config.Pipe);
+        PROCESS_INFORMATION pi;
+        if (!CreateProcess(exe, line, IntPtr.Zero, IntPtr.Zero, true,
+                EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW, IntPtr.Zero, ac, ref si, out pi))
+            return "격리 안 프록시 전달기를 시작하지 못했습니다(" + Marshal.GetLastWin32Error() + ")";
+        AssignProcessToJobObject(job, pi.hProcess);
+        ResumeThread(pi.hThread);
+        // The command must not inherit the forwarder's output pipe.
+        ready.DisposeLocalCopyOfClientHandle();
+        StreamReader reader = new StreamReader(ready);
+        string first = null;
+        Thread wait = new Thread(() => { try { first = reader.ReadLine(); } catch { } });
+        wait.IsBackground = true;
+        wait.Start();
+        if (!wait.Join(15000) || first == null || !first.StartsWith("ready ", StringComparison.Ordinal))
+            return "격리 안 프록시 전달기가 응답하지 않습니다";
+        string proxy = "http://127.0.0.1:" + first.Substring(6).Trim();
+        foreach (string v in new string[] { "HTTP_PROXY", "HTTPS_PROXY" }) Environment.SetEnvironmentVariable(v, proxy);
+        // Servers the command starts inside the container itself are reached directly.
+        Environment.SetEnvironmentVariable("NO_PROXY", "localhost,127.0.0.1");
+        return null;
+    }
+
     public static int Run(string name, string workDir, string commandFile)
+    {
+        return Run(name, workDir, commandFile, null, null);
+    }
+
+    public static int Run(string name, string workDir, string commandFile, string netFile, string forwarderExe)
     {
         string command = File.ReadAllText(commandFile, Encoding.UTF8);
         SECURITY_CAPABILITIES caps = new SECURITY_CAPABILITIES();
@@ -228,6 +598,16 @@ public static class BlackbearAc
         if (Directory.Exists(temp)) { Environment.SetEnvironmentVariable("TEMP", temp); Environment.SetEnvironmentVariable("TMP", temp); }
         string system = Environment.GetFolderPath(Environment.SpecialFolder.System);
         StringBuilder line = new StringBuilder("cmd.exe /d /s /c \"" + command + "\"");
+        // Every process started for the run ends with the launcher.
+        IntPtr job = CreateJobObject(IntPtr.Zero, null);
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits));
+        if (!string.IsNullOrEmpty(netFile))
+        {
+            string problem = StartNetwork(name, netFile, forwarderExe, list, job);
+            if (problem != null) { Console.Error.WriteLine(problem); return 125; }
+        }
         string drive = MapDrive(workDir);
         try
         {
@@ -237,10 +617,6 @@ public static class BlackbearAc
                     drive != null ? drive + "\\" : workDir, ref si, out pi))
                 throw new Win32Exception(Marshal.GetLastWin32Error(), "CreateProcess");
 
-            IntPtr job = CreateJobObject(IntPtr.Zero, null);
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            SetInformationJobObject(job, 9, ref limits, (uint)Marshal.SizeOf(limits));
             AssignProcessToJobObject(job, pi.hProcess);
             ResumeThread(pi.hThread);
             WaitForSingleObject(pi.hProcess, 0xFFFFFFFF);

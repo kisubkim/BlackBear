@@ -3,12 +3,17 @@
 
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_SENSITIVE_PATTERNS, SensitivePathMatcher } from '@blackbear/policy';
 import type { ExecutionPolicy } from '@blackbear/policy';
 import {
+  APPCONTAINER_CS,
+  APPCONTAINER_FORWARDER_CS,
   APPCONTAINER_PS1,
   BRIDGE_PY,
   HostAnswerer,
@@ -20,7 +25,7 @@ import {
   shQuote,
   toWslPath,
 } from '@blackbear/tools';
-import type { ExecRunner, ToolContext } from '@blackbear/tools';
+import type { ExecRequest, ExecRunner, ToolContext } from '@blackbear/tools';
 
 const files = new SensitivePathMatcher(BUILTIN_SENSITIVE_PATTERNS);
 const policy = (over: Partial<ExecutionPolicy> = {}): ExecutionPolicy => ({
@@ -376,20 +381,28 @@ describe('AppContainer', () => {
     expect(APPCONTAINER_PS1).toContain("Withhold $git '(OI)(CI)RX'");
   });
 
-  it('says the network allowlist does not apply', () => {
-    const runner = createExecRunner(
-      policy({
-        isolation: 'appcontainer',
-        network: {
-          mode: 'allowlist',
-          allow: [{ host: 'example.com', ports: [443] }],
-          hostPorts: [],
-          unlisted: 'deny',
-        },
-      }),
-      { files },
+  it("applies the network allowlist, but cannot pass this PC's ports (ADR 0021 §4.3)", () => {
+    const label = (hostPorts: number[], unlisted: 'deny' | 'ask') =>
+      createExecRunner(
+        policy({
+          isolation: 'appcontainer',
+          network: {
+            mode: 'allowlist',
+            allow: [{ host: 'example.com', ports: [443] }],
+            hostPorts,
+            unlisted,
+          },
+        }),
+        { files },
+      )?.label;
+    expect(label([], 'deny')).toBe('AppContainer 격리 · 네트워크: 허용 목록(호스트 1곳)');
+    expect(label([5432], 'ask')).toBe(
+      'AppContainer 격리 · 네트워크: 허용 목록(호스트 1곳, 목록 밖은 물음, 이 PC 포트 전달은 AppContainer 미지원)',
     );
-    expect(runner?.label).toContain('AppContainer는 허용 목록 미지원');
+    // The forwarder inside only passes connections on; the deciding proxy is outside.
+    expect(APPCONTAINER_FORWARDER_CS).not.toContain('Permitted');
+    expect(APPCONTAINER_CS).toContain('new SecurityIdentifier(Sid(name))');
+    expect(APPCONTAINER_CS).not.toContain('S-1-15-2-1');
   });
 });
 
@@ -445,4 +458,68 @@ describe.runIf(process.platform === 'win32')('AppContainer isolation (live)', ()
     const subst = spawnSync('subst', [], { encoding: 'utf8' }).stdout;
     expect(subst).not.toContain(ws);
   }, 90_000);
+
+  it('reaches listed hosts through the proxy and refuses or asks for the rest (ADR 0021 §4.3)', async () => {
+    const serve = (body: string) =>
+      new Promise<Server>((resolve) => {
+        const s = createServer((_req, res) => res.end(body));
+        s.listen(0, '127.0.0.1', () => resolve(s));
+      });
+    const listed = await serve('LISTED-OK');
+    const unlisted = await serve('UNLISTED-OK');
+    const pL = (listed.address() as AddressInfo).port;
+    const pU = (unlisted.address() as AddressInfo).port;
+    const netWs = mkdtempSync(join(tmpdir(), 'blackbear-ac-net-'));
+    const curl = (port: number, flag = '') =>
+      `curl.exe -s -f ${flag} --max-time 15 --noproxy "" -x %HTTP_PROXY% http://127.0.0.1:${port}/ || echo REFUSED-${port}`;
+    const command = [
+      curl(pL),
+      'echo.',
+      curl(pL, '-p'), // CONNECT tunnel
+      'echo.',
+      curl(pU),
+      'echo.',
+      `curl.exe -s -f --max-time 5 http://127.0.0.1:${pL}/ || echo DIRECT-BLOCKED`,
+    ].join(' & ');
+    const runWith = (unlisted: 'deny' | 'ask', askHost?: ExecRequest['askHost']) =>
+      (
+        createExecRunner(
+          policy({
+            isolation: 'appcontainer',
+            network: {
+              mode: 'allowlist',
+              allow: [{ host: '127.0.0.1', ports: [pL] }],
+              hostPorts: [],
+              unlisted,
+            },
+          }),
+          { files },
+        ) as ExecRunner
+      ).run({
+        command,
+        cwd: netWs,
+        timeoutMs: 120_000,
+        signal,
+        ...(askHost ? { askHost } : {}),
+      });
+    try {
+      const refused = await runWith('deny');
+      expect(refused.output.match(/LISTED-OK/g)).toHaveLength(2);
+      expect(refused.output).toContain(`REFUSED-${pU}`);
+      expect(refused.output).not.toContain('UNLISTED-OK');
+      expect(refused.output).toContain('DIRECT-BLOCKED');
+
+      const asked: string[] = [];
+      const allowed = await runWith('ask', (host, port) => {
+        asked.push(`${host}:${port}`);
+        return Promise.resolve(true);
+      });
+      expect(allowed.output).toContain('UNLISTED-OK');
+      expect(allowed.output).toContain('DIRECT-BLOCKED');
+      expect(asked).toEqual([`127.0.0.1:${pU}`]);
+    } finally {
+      listed.close();
+      unlisted.close();
+    }
+  }, 240_000);
 });
