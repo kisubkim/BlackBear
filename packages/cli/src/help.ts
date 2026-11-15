@@ -73,7 +73,7 @@ check: 정책 파일을 설치하지 않고 검사해 모드별 동작(자동·�
 대화는 세션으로 저장되며(정책이 허용할 때), --resume/--continue로 이어갈 수 있습니다.
 Ctrl+C로 취소할 수 있습니다.`,
   server: `blackbear server [list] [--json]
-blackbear server add <주소> [이름] [key=환경변수] [context=토큰수]
+blackbear server add <주소> [이름] [model=모델] [key=환경변수] [context=토큰수]
 blackbear server use <이름>
 blackbear server remove <이름>
 

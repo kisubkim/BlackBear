@@ -126,6 +126,8 @@ export class ConnectionManager {
       name?: string | undefined;
       apiKeyEnv?: string | undefined;
       contextTokens?: number | undefined;
+      /** The model to use; omitted = chosen from the server's list. */
+      model?: string | undefined;
     } = {},
     signal?: AbortSignal,
   ): Promise<AddResult> {
@@ -159,12 +161,28 @@ export class ConnectionManager {
         `서버의 모델 ${models.length}개 중 관리자 정책이 허용한 모델이 없습니다.`,
       );
     }
+    // A model named by the person must be on the server and allowed; it is the only candidate.
+    if (options.model !== undefined && !usable.some((m) => m.id === options.model)) {
+      const onServer = models.some((m) => m.id === options.model);
+      throw new BlackbearError(
+        onServer ? ErrorCode.PolicyModelDenied : ErrorCode.CliUsage,
+        onServer
+          ? `관리자 정책이 허용하지 않은 모델입니다: ${options.model}`
+          : `서버에 그 모델이 없습니다: ${options.model} (서버의 모델: ${usable
+              .slice(0, 8)
+              .map((m) => m.id)
+              .join(', ')}${usable.length > 8 ? ' …' : ''})`,
+      );
+    }
     // A model that can call tools is worth more here than the first in the list.
-    const preferred = this.agent?.model ?? this.runtime.config.provider.model;
-    const candidates = [
-      ...usable.filter((m) => m.id === preferred),
-      ...usable.filter((m) => m.id !== preferred && !EMBEDDING_MODEL.test(m.id)),
-    ].slice(0, MAX_TOOL_PROBES);
+    const preferred = options.model ?? this.agent?.model ?? this.runtime.config.provider.model;
+    const candidates =
+      options.model !== undefined
+        ? usable.filter((m) => m.id === options.model)
+        : [
+            ...usable.filter((m) => m.id === preferred),
+            ...usable.filter((m) => m.id !== preferred && !EMBEDDING_MODEL.test(m.id)),
+          ].slice(0, MAX_TOOL_PROBES);
     let chosen = candidates[0] ?? (usable[0] as ModelInfo);
     let probe: ToolCallingProbe = { supported: false };
     for (const candidate of candidates) {

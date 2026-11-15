@@ -12,6 +12,8 @@ export * from './cursor.js';
 export * from './popup.js';
 export * from './session-browser.js';
 export * from './effort-editor.js';
+export * from './form.js';
+export * from './forms.js';
 export * from './banner.js';
 export * from './transcript.js';
 export * from './approvals.js';
