@@ -125,11 +125,12 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | 서버부터 PC까지 설치·설정 순서와 점검                        | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)                                                                  |
 | 관리자 정책 항목·구성 예·서명, 네트워크로 정책·흑곰 업데이트 | [ADMIN_GUIDE.md](ADMIN_GUIDE.md)                                                                            |
+| 사내 미러·정책 서버 띄우기(Windows·Linux, IIS·nginx, https)  | [SERVER_OPERATIONS.md](SERVER_OPERATIONS.md)                                                                |
 | 사용법(화면, 명령, 단축키)                                   | [USER_GUIDE.md](USER_GUIDE.md)                                                                              |
 | 설정 항목 전체, 명령줄                                       | [README](../README.md)                                                                                      |
 | 모듈·인터페이스·이벤트 설계                                  | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
 | 정책 모델, 결정과 집행                                       | [SECURITY_ARCHITECTURE.md](SECURITY_ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md)                   |
-| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0021                                                                                      |
+| 왜 그렇게 정했나(결정 기록)                                  | [ADR/](ADR/) 0001~0022                                                                                      |
 | VS Code에서 쓰기(확장 설치·사용)                             | [extensions/vscode/README.md](../extensions/vscode/README.md)                                               |
 | 편집기(VS Code 등) 연동 메시지 형식                          | [EDITOR_PROTOCOL.md](EDITOR_PROTOCOL.md)                                                                    |
 | 단계별 계획과 진행                                           | [ROADMAP.md](ROADMAP.md) · [DEVELOPMENT_HISTORY.md](DEVELOPMENT_HISTORY.md)                                 |

@@ -124,17 +124,18 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 
 릴리스 파일은 다음과 같습니다(`npm run package:msi` 또는 GitHub 릴리스).
 
-| 파일                                | 용도                          |
-| ----------------------------------- | ----------------------------- |
-| `Blackbear-<버전>-x64.msi`          | Windows, PC 전체 설치(관리자) |
-| `Blackbear-<버전>-win-x64.zip`      | Windows, 사용자 단위 설치     |
-| `Blackbear-<버전>-linux-x64.tar.gz` | Linux, 사용자 단위 설치       |
-| `Blackbear-vscode-<버전>.vsix`      | VS Code 확장(선택, CLI 필요)  |
-| `SHA256SUMS.txt`                    | 위 파일들의 체크섬            |
+| 파일                                        | 용도                           |
+| ------------------------------------------- | ------------------------------ |
+| `Blackbear-<버전>-x64.msi`                  | Windows, PC 전체 설치(관리자)  |
+| `Blackbear-<버전>-win-x64.zip`              | Windows, 사용자 단위 설치      |
+| `Blackbear-<버전>-linux-x64.tar.gz`         | Linux, 사용자 단위 설치        |
+| `Blackbear-vscode-<버전>.vsix`              | VS Code 확장(선택, CLI 필요)   |
+| `Blackbear-<버전>-server-kit.zip`·`.tar.gz` | 운영 서버 키트(미러·정책 서버) |
+| `SHA256SUMS.txt`                            | 위 파일들의 체크섬             |
 
-**한 줄 설치용 사내 미러** 만들기:
+**한 줄 설치용 사내 미러와 정책 서버**: [운영 서버 가이드](SERVER_OPERATIONS.md)를 따릅니다. 서버에 운영 서버 키트를 풀고, 릴리스 파일을 받아 `make-mirror`로 미러를 채운 뒤, 흑곰 자체 서버·IIS·nginx 중 하나로 https로 내줍니다(Windows·Linux 모두).
 
-- `npm run mirror -- https://files.corp.local/blackbear`로 `dist/mirror` 폴더를 만들어 웹 서버의 그 주소 폴더에 그대로 올립니다.
+- 개발 PC에서는 `npm run mirror -- https://files.corp.local/blackbear`로 `dist/mirror` 폴더를 만들어 웹 서버의 그 주소 폴더에 그대로 올려도 됩니다.
   - 위 파일들, `latest.txt`(최신 버전 번호), 미러 주소가 들어 있는 `get.ps1`·`get.sh`가 들어 있습니다.
   - 새 버전은 같은 폴더에 다시 실행하면 더해지고 `latest.txt`가 바뀝니다([관리자 매뉴얼 7.1](ADMIN_GUIDE.md#71-지금-되는-방법)).
 - 저장소가 공개되면 미러 없이 GitHub에서 바로 받을 수 있습니다.

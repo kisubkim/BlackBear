@@ -1,0 +1,19 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+// Types for publish-policy.mjs (used by its tests).
+export interface SignedPolicy {
+  raw: { protected: string; payload: string; signature: string };
+  kid: string;
+  version: number;
+  expiresAt: Date;
+}
+export function readSigned(text: string): SignedPolicy;
+export function signatureMatches(signed: SignedPolicy, signingText: string): boolean;
+export function publish(options: {
+  source: string;
+  folder: string;
+  signing?: string;
+  force?: boolean;
+  now?: Date;
+}): string[];

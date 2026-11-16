@@ -1,0 +1,349 @@
+# 운영 서버 가이드: 사내 미러와 정책 서버
+
+흑곰을 회사에 퍼뜨리고 관리하는 데 쓰는 서버 두 가지를 실제로 띄우고 운영하는 방법입니다. 정책의 내용과 서명은 [관리자 매뉴얼](ADMIN_GUIDE.md)에, PC 쪽 설치는 [배포 가이드](DEPLOYMENT_GUIDE.md)에 있습니다.
+
+| 서버          | PC가 받아 가는 것                                 | 관련 설정·문서                                     |
+| ------------- | ------------------------------------------------- | -------------------------------------------------- |
+| **미러 서버** | 흑곰 설치 파일, 한 줄 설치 스크립트, 새 버전 정보 | 관리자 매뉴얼 7장, 관리자 정책 `updates`(ADR 0015) |
+| **정책 서버** | 서명된 관리자 정책(`policy.json`)                 | 관리자 매뉴얼 6.3, `policy-signing.json`(ADR 0016) |
+
+둘 다 **읽기 전용 정적 파일**입니다. 서버 프로그램이 따로 필요 없고, 한 웹 서버의 한 폴더에서 함께 운영하는 것을 기본으로 합니다.
+
+---
+
+## 1. 무엇을 준비하나
+
+### 1.1 서버가 지켜야 할 것
+
+흑곰과 설치 스크립트는 다음을 전제로 합니다. 키트의 스크립트와 설정(흑곰 자체 서버, IIS `web.config`, nginx 설정)은 모두 이것을 맞춥니다.
+
+| 항목           | 내용                                                                                                      |
+| -------------- | --------------------------------------------------------------------------------------------------------- |
+| 요청           | `GET`, `HEAD`만. 쓰기·업로드는 받지 않음                                                                  |
+| 리디렉션       | **하지 않음**. 흑곰은 정책 서버와 업데이트 미러에서 리디렉션을 따르지 않습니다(다른 곳으로 끌려가지 않게) |
+| 폴더 목록      | 보이지 않음                                                                                               |
+| 정책 파일 크기 | 1MB 이하(흑곰이 받지 않음)                                                                                |
+| 캐시           | `latest.txt`, `SHA256SUMS.txt`, `release.json`, `get.ps1`, `get.sh`, `policy.json`은 `no-cache`           |
+| 비밀 파일      | 개인 키(`*.pem`, `*.key`, `*.pfx`, `*.p12`)와 설정 파일은 내주지 않음. **애초에 이 폴더에 두지 않음**     |
+| 전송           | 운영은 **https**. http는 시험용                                                                           |
+
+서명이 있어서 파일 내용이 중간에 바뀌면 PC가 거부하지만(정책 서명, 서명된 릴리스 목록), **누가 어떤 정책·버전을 받는지 숨기고, 오래된 응답을 끼워 넣는 것을 막으려면** https가 필요합니다.
+
+### 1.2 구성 고르기
+
+| 상황                                 | 권장                                                                                   | 장       |
+| ------------------------------------ | -------------------------------------------------------------------------------------- | -------- |
+| 먼저 시험해 보기                     | 흑곰 자체 서버(`start-server`), http                                                   | 3, 5.1   |
+| Windows 서버, IIS가 이미 있거나 표준 | **IIS + https**                                                                        | 4.4      |
+| Windows 서버, IIS 없이               | 흑곰 자체 서버 + https + 부팅 시 자동 실행                                             | 4.2, 4.3 |
+| Linux 서버, 웹 서버 표준이 nginx     | **nginx + https**                                                                      | 5.4      |
+| Linux 서버, 웹 서버 없이             | 흑곰 자체 서버(node 또는 python) + https + systemd                                     | 5.2, 5.3 |
+| 이미 사내 웹·파일 서버가 있음        | 그 서버의 한 폴더에 `mirror`, `policy`를 올리고 1.1의 규칙만 맞춤(7장의 점검으로 확인) | 7        |
+
+흑곰 자체 서버(`serve.mjs`, `serve.py`)는 의존성 없는 작은 정적 서버입니다. 흑곰과 함께 설치되는 Node.js로 돌아가므로 서버에 따로 설치할 것이 없습니다. 접속이 많거나 회사 표준 웹 서버가 있으면 IIS·nginx를 쓰세요.
+
+### 1.3 폴더와 주소
+
+```text
+C:\BlackbearServer\            (Linux: /srv/blackbear, /opt/blackbear-server)
+  kit\                          운영 서버 키트 (이 문서와 스크립트)
+  www\                          서버가 내주는 폴더 = BB_ROOT
+    mirror\                     설치 파일, SHA256SUMS.txt, latest.txt, get.ps1, get.sh, release.json
+    policy\                     policy.json (서명된 정책)
+  certs\                        인증서 (www 밖에 둠)
+  logs\                         접속 기록
+```
+
+PC가 쓰는 주소(`BB_PUBLIC_URL`이 `https://files.corp.local/blackbear`일 때):
+
+| 용도                               | 주소                                                                |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| 한 줄 설치(Windows)                | `irm https://files.corp.local/blackbear/mirror/get.ps1 \| iex`      |
+| 한 줄 설치(Linux)                  | `curl -fsSL https://files.corp.local/blackbear/mirror/get.sh \| sh` |
+| 관리자 정책 `updates.source`       | `https://files.corp.local/blackbear/mirror`                         |
+| `policy-signing.json` `remote.url` | `https://files.corp.local/blackbear/policy/policy.json`             |
+
+---
+
+## 2. 운영 서버 키트
+
+GitHub 릴리스의 **`Blackbear-<버전>-server-kit.zip`**(Windows) 또는 **`.tar.gz`**(Linux, 실행 권한 유지)를 받아 풉니다. 저장소에서는 `tools/server/`입니다.
+
+| 파일                                   | 하는 일                                                                       |
+| -------------------------------------- | ----------------------------------------------------------------------------- |
+| `serve.mjs` / `serve.py`               | 흑곰 자체 정적 서버(Node.js / Python 3.8+), 1.1의 규칙을 지킴                 |
+| `make-mirror.mjs`                      | 릴리스 파일로 미러 폴더 채우기. 모든 파일을 `SHA256SUMS.txt`와 대조한 뒤 복사 |
+| `publish-policy.mjs`                   | 서명된 정책 올리기. 평문 정책, 만료된 정책, 낮은 버전은 거부. 한 번에 교체    |
+| `check-server.mjs`                     | 운영 중인 서버를 흑곰과 같은 방식으로 점검                                    |
+| `windows\*.cmd` (설정: `settings.ps1`) | 실행, 자동 시작, IIS 설정, 미러·정책·점검, 시험용 인증서                      |
+| `linux/*.sh` (설정: `settings.sh`)     | 실행, systemd, nginx 설정, 미러·정책·점검, 시험용 인증서                      |
+
+**설정 파일 하나만 고칩니다.** Windows는 `windows\settings.ps1`, Linux는 `linux/settings.sh`입니다. 다른 스크립트는 모두 그 값을 읽습니다.
+
+| 설정                              | 뜻                                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------------- |
+| `BB_ROOT`                         | 서버가 내줄 폴더(`mirror`, `policy`가 이 아래)                                         |
+| `BB_PUBLIC_URL`                   | **PC가 접속할 주소**(끝에 `/` 없이). 미러의 설치 스크립트에 들어감                     |
+| `BB_HOST`, `BB_PORT`, `BB_PREFIX` | 흑곰 자체 서버가 받을 주소·포트·경로. `BB_PREFIX`는 `BB_PUBLIC_URL`의 경로와 같아야 함 |
+| `BB_LOG`                          | 접속 기록 파일                                                                         |
+| `BB_CERT`·`BB_KEY` 또는 `BB_PFX`  | HTTPS 인증서(비우면 http)                                                              |
+| `BB_NODE`                         | Node.js 경로(비우면 PATH의 node, 그다음 흑곰과 함께 설치된 node)                       |
+
+Node.js: 흑곰을 서버에 설치하면 함께 들어 있습니다(Windows `node\node.exe`, Linux `node/node`). 흑곰을 설치하지 않는다면 Node.js 22 이상을 설치하거나, Linux에서는 `BB_RUNTIME=python`으로 python3을 씁니다. `make-mirror`, `publish-policy`, `check-server`는 Node.js가 필요합니다.
+
+---
+
+## 3. 10분 만에 시험하기 (Windows, http)
+
+1. 서버 PC에 흑곰을 설치합니다(서버가 흑곰의 node.exe를 씀).
+2. 키트를 `C:\BlackbearServer\kit`에 풉니다.
+3. `kit\windows\settings.ps1`을 메모장으로 열어 `$BB_PUBLIC_URL`을 `http://<서버 이름>:8080/blackbear`로 고칩니다.
+4. GitHub 릴리스에서 `Blackbear-<버전>-x64.msi`, `-win-x64.zip`, `-linux-x64.tar.gz`, `Blackbear-vscode-<버전>.vsix`, `SHA256SUMS.txt`를 한 폴더(예: `C:\BlackbearServer\release`)에 받습니다.
+5. 명령 프롬프트에서:
+
+   ```bat
+   cd C:\BlackbearServer\kit\windows
+   make-mirror.cmd C:\BlackbearServer\release
+   start-server.cmd
+   ```
+
+6. 다른 창에서 `check-server.cmd -Hash`로 확인하고, 다른 PC에서 `irm http://<서버 이름>:8080/blackbear/mirror/get.ps1 | iex`로 설치해 봅니다(방화벽이 8080을 막으면 4.3의 `-OpenFirewall`).
+
+정책 서버까지 시험하려면 4장의 정책 올리기와 6장을 이어서 합니다.
+
+---
+
+## 4. Windows 서버
+
+### 4.1 흑곰 자체 서버 (http)
+
+`start-server.cmd`가 `settings.ps1`의 값으로 `serve.mjs`를 이 창에서 띄웁니다. 창을 닫거나 Ctrl+C로 끝납니다. 접속 기록은 창과 `BB_LOG`에 남습니다(시각, 주소, 요청, 상태, 크기. 쿼리 문자열은 남기지 않음).
+
+### 4.2 HTTPS
+
+인증서는 **사내 CA가 서버 이름으로 발급한 것**을 씁니다(8장). 두 가지 형식을 받습니다.
+
+- **PFX**(Windows에서 흔함): `settings.ps1`에 `$BB_PFX = 'C:\BlackbearServer\certs\server.pfx'`. 암호는 파일에 적지 않고 **시스템 환경 변수** `BB_PFX_PASSWORD`(`$BB_PFX_PASSWORD_ENV`로 이름 변경 가능)에 둡니다.
+
+  ```bat
+  setx /M BB_PFX_PASSWORD "<PFX 암호>"
+  ```
+
+  시스템 환경 변수는 그 서버의 사용자 누구나 읽을 수 있습니다. 서버에 일반 사용자가 로그인한다면 PEM 방식이나 IIS를 쓰세요.
+
+- **PEM**: `$BB_CERT`(인증서와 중간 CA 체인)와 `$BB_KEY`(개인 키, 암호 없음). 키 파일은 관리자·서비스 계정만 읽게 합니다.
+
+  ```bat
+  icacls C:\BlackbearServer\certs\server.key /inheritance:r /grant Administrators:F SYSTEM:F "NT AUTHORITY\LOCAL SERVICE":R
+  ```
+
+포트는 `$BB_PORT = 443`(다른 프로그램이 443을 쓰지 않을 때)으로 두고, `$BB_PUBLIC_URL`도 `https://...`로 바꿉니다. 시험만 할 때는 `new-test-cert.cmd`(관리자)로 자체 서명 인증서를 만들 수 있습니다. 8.2의 한계를 먼저 읽으세요.
+
+### 4.3 부팅 시 자동 실행
+
+관리자 명령 프롬프트에서:
+
+```bat
+install-autostart.cmd -OpenFirewall
+```
+
+- 예약 작업 `Blackbear server`가 부팅할 때 `serve.mjs`를 띄우고, 죽으면 1분 뒤 다시 띄웁니다.
+- 실행 계정은 권한이 낮은 **`NT AUTHORITY\LOCAL SERVICE`**입니다(`-User`로 바꿀 수 있음). 이 계정에 `BB_ROOT`·키트 읽기, 로그 폴더 쓰기, 인증서 읽기 권한을 줍니다.
+- `-OpenFirewall`은 Windows 방화벽에 `BB_PORT` 받기 규칙을 더합니다.
+- 상태: `작업 스케줄러` 또는 `Get-ScheduledTask "Blackbear server"`. 멈추기·지우기: `uninstall-autostart.cmd`.
+
+`settings.ps1`을 바꾼 뒤에는 `install-autostart.cmd`를 다시 실행해야 새 값이 예약 작업에 들어갑니다.
+
+### 4.4 IIS (권장)
+
+IIS는 인증서를 Windows 인증서 저장소에서 쓰므로 키 파일이나 암호를 따로 다루지 않아도 됩니다.
+
+1. 인증서를 **로컬 컴퓨터\개인** 저장소에 가져옵니다(사내 CA가 준 PFX를 두 번 눌러 "로컬 컴퓨터"로 가져오기, 또는 `certlm.msc`). 지문(Thumbprint)을 적어 둡니다.
+2. 관리자 명령 프롬프트에서:
+
+   ```bat
+   setup-iis.cmd -CertThumbprint <지문> -HostName files.corp.local -RequireHttps
+   ```
+
+   | 하는 일       | 내용                                                                                                                                                                                      |
+   | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | IIS 기능      | 웹 서버, 정적 콘텐츠, 요청 필터링, 로그, 관리 도구를 켭니다(Windows Server는 `Install-WindowsFeature`, Windows 10/11은 `Enable-WindowsOptionalFeature`). 이미 켜져 있으면 `-SkipFeatures` |
+   | 가상 디렉터리 | `Default Web Site`(`-Site`로 변경) 아래 `/blackbear`(`-App`)를 `BB_ROOT`로. `IIS_IUSRS`에 읽기 권한                                                                                       |
+   | `web.config`  | `BB_ROOT`에 둡니다: 목록 끔, GET/HEAD만, 키 파일·`web.config` 거부, MIME 형식(`.ps1`·`.sh`·`.gz`·`.vsix`·`.msi` 등), 바뀌는 파일 `no-cache`                                               |
+   | HTTPS         | `-CertThumbprint`로 https 바인딩을 만들고 인증서를 붙입니다. `-HostName`을 주면 SNI로 같은 서버의 다른 사이트와 함께 씁니다                                                               |
+   | http 막기     | `-RequireHttps`는 `/blackbear`만 https로 받게 합니다(사이트의 다른 내용은 그대로)                                                                                                         |
+
+3. 마지막에 나오는 주소로 `settings.ps1`의 `$BB_PUBLIC_URL`을 바꾸고 `make-mirror.cmd`, `check-server.cmd`를 실행합니다.
+
+IIS를 쓸 때는 `start-server.cmd`와 `install-autostart.cmd`를 쓰지 않습니다. 미러·정책 폴더 관리(`make-mirror`, `publish-policy`)와 점검은 같습니다.
+
+IIS 관리자에서 직접 만들 때 맞출 것: 가상 디렉터리의 실제 경로 = `BB_ROOT`, 디렉터리 검색 사용 안 함, 키트의 `web.config`를 `BB_ROOT`에 복사, https 바인딩. IIS가 모르는 확장자는 404.3으로 거부하므로 `web.config`의 MIME 형식이 꼭 필요합니다.
+
+---
+
+## 5. Linux 서버
+
+키트를 `/opt/blackbear-server`에, 데이터는 `/srv/blackbear/www`에 두는 것을 기준으로 합니다(`linux/settings.sh`의 기본값). 스크립트는 `sh ./스크립트.sh`로도 실행됩니다.
+
+### 5.1 흑곰 자체 서버 (node 또는 python)
+
+```sh
+cd /opt/blackbear-server/linux
+vi settings.sh                     # BB_PUBLIC_URL 등
+./make-mirror.sh ~/release         # 릴리스 파일 폴더
+./start-server.sh                  # 이 터미널에서 실행, Ctrl+C로 끝
+```
+
+`BB_RUNTIME`이 비어 있으면 Node.js(흑곰과 함께 설치된 것 포함)를 먼저 찾고, 없으면 python3을 씁니다. 두 서버는 같은 규칙으로 동작합니다.
+
+### 5.2 HTTPS
+
+`settings.sh`에 PEM 파일을 적습니다. 인증서 파일에는 중간 CA까지 이어 붙입니다.
+
+```sh
+BB_CERT=/etc/blackbear-server/server.crt
+BB_KEY=/etc/blackbear-server/server.key     # chmod 640, 그룹은 서비스 계정
+BB_PORT=443
+BB_PUBLIC_URL=https://files.corp.local/blackbear
+```
+
+PFX를 받았다면 PEM으로 바꿉니다: `openssl pkcs12 -in server.pfx -nokeys -out server.crt`, `openssl pkcs12 -in server.pfx -nocerts -nodes -out server.key`.
+
+### 5.3 systemd 서비스
+
+```sh
+sudo ./install-service.sh --dry-run    # 만들 unit 파일 확인(아무것도 바꾸지 않음)
+sudo ./install-service.sh
+```
+
+- 로그인할 수 없는 시스템 계정 `blackbear`(`BB_USER`)를 만들어 그 계정으로 실행합니다.
+- 내줄 폴더는 읽기 전용(`ReadOnlyPaths`), 시스템 전체도 읽기 전용(`ProtectSystem=strict`), 쓰기는 로그 폴더만 허용합니다.
+- 443·80처럼 1024 미만 포트는 그 권한(`CAP_NET_BIND_SERVICE`)만 줍니다. root로 돌지 않습니다.
+- 죽으면 5초 뒤 다시 띄웁니다. 상태 `systemctl status blackbear-server`, 기록 `journalctl -u blackbear-server`.
+- 지우기: `sudo ./uninstall-service.sh`. `settings.sh`를 바꾼 뒤에는 `install-service.sh`를 다시 실행합니다.
+
+### 5.4 nginx (권장)
+
+```sh
+sudo ./setup-nginx.sh --server-name files.corp.local \
+  --cert /etc/ssl/blackbear/server.crt --key /etc/ssl/blackbear/server.key [--install]
+```
+
+- `/etc/nginx/conf.d/blackbear.conf`를 쓰고 `nginx -t`로 검사한 뒤 다시 읽힙니다. 검사에 실패하면 이전 상태로 두고 실패한 설정을 `.failed`로 남깁니다.
+- `BB_ROOT`를 `BB_PREFIX`(기본 `/blackbear`)로 내주고, 1.1의 규칙(목록 없음, GET/HEAD만, 키 파일·숨김 파일 거부, MIME 형식, 바뀌는 파일 `no-cache`)을 넣습니다.
+- 인증서를 주면 https로 내주고, http 접속은 https로 보냅니다. 브라우저·한 줄 설치에는 편하지만 흑곰은 리디렉션을 따르지 않으므로 **흑곰에는 https 주소를 줍니다**.
+- nginx 계정이 읽을 수 있게 `BB_ROOT`에 읽기 권한을 주고, SELinux가 켜져 있으면 `httpd_sys_content_t` 형식을 붙입니다.
+- `--install`은 nginx가 없을 때 apt 또는 dnf로 설치합니다.
+
+직접 설정하려면 키트의 `linux/nginx-blackbear.conf` 예시를 쓰세요. **`location ^~` 를 쓰면 키 파일을 막는 정규식 규칙이 건너뛰어지니** 예시처럼 일반 접두어 location을 씁니다. Apache 등 다른 서버도 1.1의 규칙만 맞추면 됩니다(7장으로 확인).
+
+nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니다.
+
+---
+
+## 6. 운영
+
+### 6.1 미러: 새 버전 배포
+
+1. GitHub 릴리스(또는 개발 PC의 `dist/release`)의 파일을 한 폴더에 받습니다: `Blackbear-<버전>-x64.msi`, `-win-x64.zip`, `-linux-x64.tar.gz`, `Blackbear-vscode-<버전>.vsix`, `SHA256SUMS.txt`.
+2. `make-mirror.cmd <폴더>` (Linux `./make-mirror.sh <폴더>`). 버전을 고르려면 두 번째 인자로 `0.8.4`처럼 줍니다.
+   - 모든 파일을 `SHA256SUMS.txt`와 대조하고, 하나라도 다르면 아무것도 바꾸지 않습니다.
+   - 새 버전 파일을 더하고(예전 버전은 남음), 체크섬을 합치고, `latest.txt`를 새 버전으로, `get.ps1`·`get.sh`에 `BB_PUBLIC_URL/mirror`를 넣습니다.
+3. **흑곰 자동 업데이트**(관리자 정책 `updates.keys`)를 쓰면 관리 PC에서 서명된 릴리스 목록을 만들어 미러에 올립니다.
+
+   ```sh
+   blackbear release sign <미러 폴더 사본> ./keys/corp-2026.private.pem corp-2026 2027-06-30
+   # → release.json 을 서버의 mirror 폴더에 복사
+   ```
+
+   개인 키는 관리 PC에만 둡니다. 미러 서버에서 서명하지 마세요.
+
+4. `check-server.cmd -Hash`로 확인합니다.
+5. 되돌리기: `latest.txt`를 이전 버전으로 고치면 새로 설치하는 PC는 이전 버전을 받습니다(이미 설치한 PC는 다시 설치해야 되돌아감). 서명된 릴리스 목록을 쓰면 이전 버전으로 다시 서명해 올립니다.
+
+권장 순서는 시험 PC 몇 대 → 일부 부서 → 전체입니다(관리자 매뉴얼 7장).
+
+### 6.2 정책 서버: 정책 바꾸기
+
+처음 한 번: PC에 배포하는 `policy-signing.json`에 정책 서버 주소를 넣습니다(관리자 매뉴얼 6.3).
+
+```json
+"remote": { "url": "https://files.corp.local/blackbear/policy/policy.json", "refreshMinutes": 60 }
+```
+
+정책을 바꿀 때마다:
+
+1. 관리 PC에서 버전을 1 올려 서명합니다: `blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 <버전> <만료일>`.
+2. 서명된 파일을 서버로 옮겨 올립니다.
+
+   ```bat
+   publish-policy.cmd policy.signed.json C:\path\policy-signing.json
+   ```
+
+   - 평문 정책, 만료된 정책은 거부합니다. 만료가 14일 안이면 경고합니다.
+   - 공개 키 파일을 주면 서명을 확인합니다(**권장**). 개인 키는 필요 없고, 서버에 두지 마세요.
+   - 지금 올라가 있는 것보다 **낮은 버전은 거부**합니다(PC가 롤백으로 거부하므로). 같은 버전은 `-Force`(Linux `--force`)로만 다시 올립니다.
+   - 새 파일을 옆에 쓴 뒤 한 번에 바꿔치우므로, PC가 반쯤 쓴 파일을 받지 않습니다. 이전 파일은 `policy.json.previous`로 남고 서버는 이것을 내주지 않습니다.
+
+3. 한 PC에서 `blackbear policy pull`(바로 받기)과 `blackbear doctor`로 "정책 서버 사본", 서명, 버전을 확인합니다. 다른 PC는 다음 시작 때(`refreshMinutes`가 지났으면) 받습니다.
+
+정책 폴더의 `policy.json`(MSI·배포 도구로 둔 것)도 같은 버전으로 함께 갱신해 두면 서버가 오래 멈춰도 그 파일로 이어 갑니다. **만료 전에 다시 서명해 올리는 일정**(예: 만료 한 달 전)을 정해 두세요.
+
+---
+
+## 7. 점검과 문제 해결
+
+### 7.1 check-server
+
+```bat
+check-server.cmd -Hash                       :: Windows, BB_PUBLIC_URL 기준
+./check-server.sh --hash https://files.corp.local/blackbear   # Linux, 주소 지정
+```
+
+미러는 `latest.txt`, `SHA256SUMS.txt`, `get.ps1`·`get.sh`(이 주소를 가리키는지), 최신 버전 파일(`--hash`면 받아서 체크섬 비교), `release.json`, 폴더 목록 여부를 봅니다. 정책은 리디렉션·404·크기·서명된 형식·만료를 봅니다. 서명이 PC의 공개 키와 맞는지는 PC에서 `blackbear doctor`로 확인합니다. 결과가 모두 통과면 종료 코드 0입니다(감시 도구에 연결할 수 있음).
+
+### 7.2 자주 나오는 문제
+
+| 증상                                                             | 원인과 해결                                                                                                               |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 흑곰: "정책 서버가 다른 주소로 보내려 해서 따르지 않았습니다"    | 서버가 리디렉션함(http→https, 끝의 `/` 붙이기, 로드밸런서). `remote.url`·`updates.source`에 **최종 https 주소**를 씀      |
+| 인증서 오류(`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `SELF_SIGNED` 등) | 8장. 사내 CA 인증서가 PC의 신뢰 저장소에 있어야 함. 백신·프록시의 HTTPS 검사도 확인                                       |
+| IIS 404.3                                                        | MIME 형식이 없음. 키트의 `web.config`가 `BB_ROOT`에 있는지 확인                                                           |
+| IIS 403.14, nginx 403(폴더 주소)                                 | 정상. 폴더 목록을 보이지 않게 막은 것                                                                                     |
+| 한 줄 설치가 "체크섬이 맞지 않습니다"                            | 미러의 파일이 바뀌었거나 덜 올라감. `make-mirror`로 다시 채우고 `check-server -Hash`                                      |
+| 다른 PC에서 접속이 안 됨                                         | 방화벽(Windows `install-autostart.cmd -OpenFirewall`, Linux `ufw`·`firewall-cmd`), `BB_HOST`가 `127.0.0.1`인지            |
+| Linux nginx 403(파일)                                            | nginx 계정이 못 읽음(폴더 권한, SELinux). `setup-nginx.sh`를 다시 실행하거나 `chmod o+rX`, `chcon -t httpd_sys_content_t` |
+| 자동 시작이 안 됨(Windows)                                       | 작업 스케줄러에서 `Blackbear server`의 마지막 실행 결과. PFX 암호 환경 변수가 시스템 환경 변수에 있는지, 서비스 계정 권한 |
+| `get.ps1`이 다른 주소를 가리킴                                   | `BB_PUBLIC_URL`을 바꾼 뒤 `make-mirror`를 다시 실행하지 않음                                                              |
+
+---
+
+## 8. 인증서
+
+### 8.1 사내 CA 인증서 (운영)
+
+서버 이름(예: `files.corp.local`)을 SAN에 넣어 사내 CA에 발급받습니다. 도메인에 가입한 Windows PC는 보통 사내 CA를 이미 믿습니다. Linux PC는 CA 인증서를 `/usr/local/share/ca-certificates/`에 넣고 `update-ca-certificates`(RHEL 계열 `/etc/pki/ca-trust/source/anchors/` + `update-ca-trust`)를 실행합니다.
+
+**흑곰은 0.8.4부터 운영체제의 인증서 저장소를 믿습니다.** Windows 인증서 저장소나 Linux의 시스템 CA에 있는 사내 CA를 별도 설정 없이 씁니다. 그 전에는 Node.js에 들어 있는 공개 CA 목록만 믿었습니다. 이것은 정책 서버, 업데이트 미러, https LLM 서버에 모두 적용됩니다.
+
+- 끄기(Node.js 목록만 믿기): 환경 변수 `BLACKBEAR_SYSTEM_CA=0`
+- 저장소에 넣지 않고 CA 하나만 더하기: `NODE_EXTRA_CA_CERTS=<CA 인증서 PEM 파일>`
+- 한 줄 설치(`irm`, `curl`)는 원래 운영체제 저장소를 씁니다.
+
+### 8.2 자체 서명 인증서 (시험용)
+
+`new-test-cert.cmd`(Windows, 관리자)나 `new-test-cert.sh`(Linux)로 만들 수 있습니다. 접속하는 시험 PC마다 그 인증서를 신뢰 저장소에 넣어야 합니다.
+
+**백신·보안 프록시가 HTTPS를 검사하는 PC에서는 자체 서명 인증서가 동작하지 않을 수 있습니다.** 이런 제품은 연결을 중간에서 풀어 자기 루트 인증서로 다시 서명하는데, 원래 인증서가 자체 서명이면 일부러 믿을 수 없는 인증서로 바꿔 줍니다(개발 PC의 Norton에서 확인). 이때는 사내 CA 인증서를 쓰거나 그 제품에서 서버 주소를 검사 예외로 둡니다. 사내 CA 인증서는 백신이 자기 루트로 다시 서명해도 그 루트가 시스템 저장소에 있으므로 흑곰 0.8.4 이상에서 동작합니다.
+
+---
+
+## 9. 보안 점검표
+
+- [ ] 운영은 https, PC에 주는 주소는 리디렉션 없는 최종 주소
+- [ ] 정책은 서명해서만 올림(`publish-policy`가 평문을 거부). 개인 키는 관리 PC에만, 서버에는 공개 키도 필요할 때만
+- [ ] `BB_ROOT`에는 `mirror`, `policy`와 `web.config`(IIS)만. 인증서·키는 `BB_ROOT` 밖
+- [ ] 서버 쓰기 권한은 관리자만. 서비스 계정(LOCAL SERVICE, blackbear, IIS_IUSRS, nginx)은 읽기만
+- [ ] 자동 업데이트를 쓰면 서명된 릴리스 목록(`release.json`)과 `updates.keys`
+- [ ] 정책 만료 전 재서명 일정, 인증서 만료 전 갱신 일정
+- [ ] 접속 기록 보관(키트 서버 `BB_LOG`, IIS·nginx 로그)과 `check-server` 정기 실행

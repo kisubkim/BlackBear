@@ -3,9 +3,12 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { processIo } from './io.js';
+import { trustSystemCertificates } from './trust.js';
 import { suppressSqliteExperimentalWarning } from './warnings.js';
 
 suppressSqliteExperimentalWarning();
+// Company HTTPS servers often use an internal CA known only to the system store.
+trustSystemCertificates();
 
 // Ctrl+C outside the TUI (e.g. during `blackbear ask`): first press cancels the
 // running operation gracefully, a second press exits immediately.

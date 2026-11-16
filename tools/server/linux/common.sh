@@ -1,0 +1,76 @@
+# Shared by the server scripts: settings, runtime lookup, server command.
+# Sourced, not run. Settings may be overridden by BB_SETTINGS=/path/to/settings.sh.
+HERE=$(cd "$(dirname "$0")" && pwd)
+KIT=$(dirname "$HERE")
+. "${BB_SETTINGS:-$HERE/settings.sh}"
+# Every setting has a default, so a settings file with lines removed still works.
+: "${BB_ROOT:=/srv/blackbear/www}"
+: "${BB_PUBLIC_URL:=http://localhost:8080/blackbear}"
+: "${BB_HOST:=0.0.0.0}"
+: "${BB_PORT:=8080}"
+: "${BB_PREFIX:=/blackbear}"
+: "${BB_LOG=}"
+: "${BB_CERT=}"
+: "${BB_KEY=}"
+: "${BB_RUNTIME=}"
+: "${BB_NODE=}"
+: "${BB_SERVICE:=blackbear-server}"
+: "${BB_USER:=blackbear}"
+
+fail() {
+  printf '%s\n' "$*" >&2
+  exit 1
+}
+
+find_node() {
+  if [ -n "$BB_NODE" ] && [ -x "$BB_NODE" ]; then printf '%s\n' "$BB_NODE"; return 0; fi
+  if command -v node >/dev/null 2>&1; then command -v node; return 0; fi
+  for d in "$HOME/.local/share/blackbear" /opt/blackbear /usr/local/lib/blackbear; do
+    if [ -x "$d/node/node" ]; then printf '%s\n' "$d/node/node"; return 0; fi
+  done
+  return 1
+}
+
+# Prints the runtime to use: "node <path>" or "python <path>".
+find_runtime() {
+  case "$BB_RUNTIME" in
+    python)
+      command -v python3 >/dev/null 2>&1 || fail 'python3이 없습니다. BB_RUNTIME=node 로 바꾸거나 python3을 설치하세요.'
+      printf 'python %s\n' "$(command -v python3)"
+      ;;
+    node)
+      n=$(find_node) || fail 'Node.js를 찾지 못했습니다. 흑곰을 설치하거나 settings.sh의 BB_NODE에 경로를 적으세요.'
+      printf 'node %s\n' "$n"
+      ;;
+    '')
+      if n=$(find_node); then printf 'node %s\n' "$n"
+      elif command -v python3 >/dev/null 2>&1; then printf 'python %s\n' "$(command -v python3)"
+      else fail 'Node.js도 python3도 없습니다. 흑곰을 설치하거나 python3을 설치하세요.'
+      fi
+      ;;
+    *) fail "BB_RUNTIME은 node 또는 python입니다: $BB_RUNTIME" ;;
+  esac
+}
+
+ensure_folders() {
+  mkdir -p "$BB_ROOT/mirror" "$BB_ROOT/policy" || fail "폴더를 만들 수 없습니다: $BB_ROOT"
+  if [ -n "$BB_LOG" ]; then mkdir -p "$(dirname "$BB_LOG")" 2>/dev/null || true; fi
+}
+
+# The server command line as one string for systemd and sh (paths without spaces expected).
+server_command() {
+  runtime=$(find_runtime) || exit 1
+  # shellcheck disable=SC2086
+  set -- $runtime
+  kind=$1
+  bin=$2
+  if [ "$kind" = node ]; then script="$KIT/serve.mjs"; else script="$KIT/serve.py"; fi
+  cmd="$bin $script --root $BB_ROOT --port $BB_PORT --host $BB_HOST --prefix $BB_PREFIX"
+  if [ -n "$BB_LOG" ]; then cmd="$cmd --log $BB_LOG"; fi
+  if [ -n "$BB_CERT" ] || [ -n "$BB_KEY" ]; then
+    [ -r "$BB_CERT" ] || fail "인증서 파일을 읽을 수 없습니다: $BB_CERT"
+    [ -r "$BB_KEY" ] || fail "키 파일을 읽을 수 없습니다: $BB_KEY"
+    cmd="$cmd --cert $BB_CERT --key $BB_KEY"
+  fi
+  printf '%s\n' "$cmd"
+}

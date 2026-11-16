@@ -223,6 +223,44 @@ const winName = `Blackbear-${version}-win-x64`;
 const linuxNameOut = `Blackbear-${version}-linux-x64`;
 writeFileSync(join(release, `${winName}.zip`), zip(prefix(win, winName)));
 writeFileSync(join(release, `${linuxNameOut}.tar.gz`), tarGz(prefix(linux, linuxNameOut)));
+
+// ---- Server kit (mirror and policy server, docs/SERVER_OPERATIONS.md) ----
+// One set of files for both systems: .zip for Windows, .tar.gz keeps the
+// Linux scripts executable. No Node.js inside: the server uses the Node.js
+// installed with Blackbear (or python3 on Linux).
+const kitDir = join(root, 'tools', 'server');
+const kitFiles = (dir) => readdirSync(join(kitDir, dir)).filter((f) => !f.endsWith('.d.mts'));
+const serverKit = [
+  { path: 'COPYRIGHT', data: readFileSync(join(release, 'COPYRIGHT')) },
+  { path: 'README.md', data: readFileSync(join(kitDir, 'README.md')) },
+  { path: 'SERVER_OPERATIONS.md', data: readFileSync(join(root, 'docs', 'SERVER_OPERATIONS.md')) },
+  ...['serve.mjs', 'make-mirror.mjs', 'publish-policy.mjs', 'check-server.mjs'].map((f) => ({
+    path: f,
+    data: readFileSync(join(kitDir, f)),
+  })),
+  {
+    path: 'serve.py',
+    data: Buffer.from(text(join(kitDir, 'serve.py')).replace(/\r\n/g, '\n')),
+    mode: 0o755,
+  },
+  ...['get.ps1', 'get.sh'].map((f) => ({
+    path: `templates/${f}`,
+    data: readFileSync(join(root, 'install', f)),
+  })),
+  ...kitFiles('windows').map((f) => ({
+    path: `windows/${f}`,
+    // Windows PowerShell 5.1 reads a .ps1 without a BOM in the ANSI code page.
+    data: windowsText(text(join(kitDir, 'windows', f)), f.endsWith('.ps1')),
+  })),
+  ...kitFiles('linux').map((f) => ({
+    path: `linux/${f}`,
+    data: Buffer.from(text(join(kitDir, 'linux', f)).replace(/\r\n/g, '\n'), 'utf8'),
+    mode: f.endsWith('.sh') && f !== 'settings.sh' && f !== 'common.sh' ? 0o755 : 0o644,
+  })),
+];
+const kitName = `Blackbear-${version}-server-kit`;
+writeFileSync(join(release, `${kitName}.zip`), zip(prefix(serverKit, kitName)));
+writeFileSync(join(release, `${kitName}.tar.gz`), tarGz(prefix(serverKit, kitName)));
 // Staging folder for the MSI (`npm run package:msi`, ADR 0014): the Windows files
 // without the per-user install scripts; "bb" in its own folder so the MSI can leave it out.
 const stage = join(release, 'msi-stage');
@@ -245,6 +283,8 @@ const vsixName = `Blackbear-vscode-${version}.vsix`;
 const releaseSums = [
   `${winName}.zip`,
   `${linuxNameOut}.tar.gz`,
+  `${kitName}.zip`,
+  `${kitName}.tar.gz`,
   ...(existsSync(join(release, vsixName)) ? [vsixName] : []),
 ]
   .map(
@@ -256,5 +296,5 @@ const releaseSums = [
   .join('\n');
 writeFileSync(join(release, 'SHA256SUMS.txt'), `${releaseSums}\n`);
 process.stdout.write(
-  `dist/release/${winName}.zip\ndist/release/${linuxNameOut}.tar.gz\n(Node.js v${NODE_VERSION} 포함)\n`,
+  `dist/release/${winName}.zip\ndist/release/${linuxNameOut}.tar.gz\n(Node.js v${NODE_VERSION} 포함)\ndist/release/${kitName}.zip, .tar.gz (운영 서버 키트)\n`,
 );

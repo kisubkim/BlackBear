@@ -454,7 +454,7 @@ Register-ScheduledTask -TaskName 'Blackbear policy sync' -Action $action -Trigge
 
 ### 6.3 흑곰이 정책 서버에서 직접 받기 (ADR 0016)
 
-사내 웹 서버에 서명된 정책 파일 하나를 올려 두면, 각 PC의 흑곰이 시작할 때 받아 옵니다. 서버 프로그램은 필요 없습니다(정적 파일).
+사내 웹 서버에 서명된 정책 파일 하나를 올려 두면, 각 PC의 흑곰이 시작할 때 받아 옵니다. 서버 프로그램은 필요 없습니다(정적 파일). 서버를 띄우고 정책을 올리는 방법(Windows·Linux, IIS·nginx·흑곰 자체 서버, https)은 [운영 서버 가이드](SERVER_OPERATIONS.md)에 있습니다.
 
 1. 정책 서버 주소를 **서명 공개 키 파일**(`policy-signing.json`)에 넣어 배포합니다(처음 한 번, MSI `POLICYDIR`이나 배포 도구로):
 
@@ -490,7 +490,7 @@ Register-ScheduledTask -TaskName 'Blackbear policy sync' -Action $action -Trigge
 | 사용자 설치 | 한 줄 설치를 다시 실행(사내 미러의 `latest.txt`가 가리키는 버전을 받아 체크섬 확인 뒤 설치)                                                |
 | Linux       | 한 줄 설치 재실행 또는 구성 관리 도구로 tar.gz 배포                                                                                        |
 
-**사내 미러 만들기**: 개발 PC(저장소)에서 미러 폴더를 만들어 웹 서버 한 폴더(예: `https://files.corp.local/blackbear/`)에 그대로 올립니다.
+**사내 미러 만들기**: 운영 서버 키트(릴리스의 `server-kit.zip`)의 `make-mirror`로 릴리스 파일에서 바로 만들 수 있습니다. 서버 실행, https, IIS·nginx, 자동 시작은 [운영 서버 가이드](SERVER_OPERATIONS.md)를 따르세요. 개발 PC(저장소)에서는 다음처럼 미러 폴더를 만들어 웹 서버 한 폴더(예: `https://files.corp.local/blackbear/`)에 그대로 올립니다.
 
 ```bash
 npm run package:msi                                            # dist/release 에 배포 파일

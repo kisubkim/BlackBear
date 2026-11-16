@@ -68,16 +68,19 @@
 
 ## 7. 설치·배포 (Phase 8)
 
-| 항목                | 확인할 것                                                                                                                                          | 필요한 환경                     |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| 깨끗한 VM           | Windows 11·Ubuntu 새 VM에서 압축 풀기 → 설치 → `doctor` → 실제 서버와 대화 → 제거 (`npm run test:install`은 개발 PC·WSL에서만 통과)                | VM                              |
-| 정책 배포 (Windows) | 관리자 권한으로 `install-policy.cmd policy.json` → 일반 사용자 `doctor`에서 "정책 위치 권한 [OK] 관리형", 일반 사용자가 policy.json을 고칠 수 없음 | Windows 관리자 권한             |
-| 정책 배포 (Linux)   | `sudo ./install-policy.sh policy.json` → `/etc/blackbear` root 0644, `doctor` 관리형                                                               | Linux + sudo                    |
-| 코드 서명           | 사내 인증서로 스크립트 서명 절차 정하기(ADR 0013 §3)                                                                                               | 코드 서명 인증서                |
-| 체크섬              | 릴리스의 `SHA256SUMS.txt`로 내려받은 파일 확인                                                                                                     | —                               |
-| MSI 설치·제거       | 관리자 PowerShell에서 `tools/build/test/install-msi.ps1 <msi>` → 설치, 시스템 PATH, 정책 복사·관리형, bb, 제거 후 정책 유지                        | Windows 관리자 권한 (테스트 PC) |
-| MSI 사내 배포       | SCCM·Intune 등으로 `/qn POLICYDIR=...` 배포, 업그레이드(새 버전 MSI)                                                                               | 배포 도구                       |
-| 한 줄 설치 (GitHub) | 저장소 공개 후 `irm .../get.ps1 \| iex`, `curl .../get.sh \| sh`                                                                                   | 공개 저장소                     |
+| 항목                     | 확인할 것                                                                                                                                                                           | 필요한 환경                           |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| 깨끗한 VM                | Windows 11·Ubuntu 새 VM에서 압축 풀기 → 설치 → `doctor` → 실제 서버와 대화 → 제거 (`npm run test:install`은 개발 PC·WSL에서만 통과)                                                 | VM                                    |
+| 정책 배포 (Windows)      | 관리자 권한으로 `install-policy.cmd policy.json` → 일반 사용자 `doctor`에서 "정책 위치 권한 [OK] 관리형", 일반 사용자가 policy.json을 고칠 수 없음                                  | Windows 관리자 권한                   |
+| 정책 배포 (Linux)        | `sudo ./install-policy.sh policy.json` → `/etc/blackbear` root 0644, `doctor` 관리형                                                                                                | Linux + sudo                          |
+| 코드 서명                | 사내 인증서로 스크립트 서명 절차 정하기(ADR 0013 §3)                                                                                                                                | 코드 서명 인증서                      |
+| 체크섬                   | 릴리스의 `SHA256SUMS.txt`로 내려받은 파일 확인                                                                                                                                      | —                                     |
+| MSI 설치·제거            | 관리자 PowerShell에서 `tools/build/test/install-msi.ps1 <msi>` → 설치, 시스템 PATH, 정책 복사·관리형, bb, 제거 후 정책 유지                                                         | Windows 관리자 권한 (테스트 PC)       |
+| MSI 사내 배포            | SCCM·Intune 등으로 `/qn POLICYDIR=...` 배포, 업그레이드(새 버전 MSI)                                                                                                                | 배포 도구                             |
+| 한 줄 설치 (GitHub)      | 저장소 공개 후 `irm .../get.ps1 \| iex`, `curl .../get.sh \| sh`                                                                                                                    | 공개 저장소                           |
+| 운영 서버: IIS           | `setup-iis.cmd -CertThumbprint ... -RequireHttps` → `check-server.cmd -Hash` 통과, 키 파일·`web.config`·폴더 목록 거부, PC에서 한 줄 설치·`policy pull` (개발 PC에 IIS 없어 미확인) | Windows Server 또는 IIS 켠 PC, 관리자 |
+| 운영 서버: 자동 시작     | `install-autostart.cmd -OpenFirewall` → 재부팅 후 LOCAL SERVICE로 서버가 뜨는지, PFX 암호 시스템 환경 변수, 다른 PC에서 접속                                                        | Windows 관리자 권한                   |
+| 운영 서버: 사내 CA https | 사내 CA 인증서로 키트 서버·IIS·nginx를 https로 띄우고, 회사 PC의 흑곰(0.8.4+)이 별도 설정 없이 정책·업데이트를 받는지(운영체제 인증서 저장소 신뢰)                                  | 사내 CA 인증서                        |
 
 ## 8. 0.7.2~0.8.2에서 더한 기능
 

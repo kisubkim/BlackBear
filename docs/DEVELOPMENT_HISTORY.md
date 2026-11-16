@@ -6,6 +6,24 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-16 · 운영 서버 키트, 운영체제 인증서 신뢰 (ADR 0022)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 요청: 미러 서버·정책 서버 운영 부분이 부실하고 실행 가이드와 bat가 없음. Windows·Linux 모두, Node·Python과 IIS·http·https까지 가이드와 자동화 스크립트.
+- 산출
+  - `tools/server/`: 정적 서버 `serve.mjs`·`serve.py`, `make-mirror.mjs`(체크섬 확인), `publish-policy.mjs`(평문·만료·낮은 버전 거부, 서명 확인, 한 번에 교체), `check-server.mjs`
+  - `windows/`: `settings.ps1`과 `.cmd`(서버 실행, 예약 작업 자동 시작, IIS 설정·`web.config`, 미러·정책·점검, 시험 인증서)
+  - `linux/`: `settings.sh`와 스크립트(서버 실행, systemd 서비스, nginx 설정, 미러·정책·점검, 시험 인증서)
+  - 릴리스에 `Blackbear-<버전>-server-kit.zip`·`.tar.gz`. `npm run mirror`는 키트의 make-mirror를 씀(이제 체크섬도 확인)
+  - 흑곰 CLI가 시작할 때 운영체제 인증서 저장소도 믿음(`trust.ts`, 끄기 `BLACKBEAR_SYSTEM_CA=0`)
+  - 문서: `docs/SERVER_OPERATIONS.md`, ADR 0022, 관리자 매뉴얼·배포 가이드·사용 설명서 연결
+- 확인: 단위 테스트, WSL에서 Linux 스크립트 전체와 systemd unit 검사, nginx 컨테이너에서 https 점검, Windows `.cmd`로 http·PFX https 실행과 점검, PowerShell 5.1 문법 검사.
+- 확인 중 고친 것: `settings.sh`에서 줄을 지우면 스크립트가 멈추던 것(모든 값에 기본값), 인증서 오류 안내가 `UNABLE_TO_VERIFY_*`를 놓치던 것.
+- 확인하지 못한 것: IIS, 예약 작업 등록(관리자 권한 없음), Windows에서 자체 서명 https 받기(개발 PC의 Norton이 HTTPS를 검사하며 자체 서명 인증서를 믿을 수 없는 인증서로 바꿈. 가이드 8.2에 적음).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-16 · 0.8.3 릴리스
 
 - 사람의 결정: tui-forms-fixes를 main에 병합하고 push, 0.8.3 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, SHA256SUMS).
