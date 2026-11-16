@@ -53,7 +53,9 @@ echo ""
 echo "설치 완료. 다음을 실행하세요:"
 echo "  blackbear doctor     점검(정책, 설정, 서버 연결)"
 echo "  blackbear            대화 시작"
-echo ""
-echo "관리자 정책이 없으면 모든 서버가 거부됩니다(기본 거부). 받은 정책 파일을 다음 중 하나로 적용하세요:"
-echo "  - sudo ./install-policy.sh <policy.json> [policy-signing.json] (정식, root 소유 0644로 배포)"
-echo "  - export BLACKBEAR_ADMIN_POLICY=<정책 파일 경로> (시스템 정책이 없을 때만, 시험용)"
+if [ ! -f "${BLACKBEAR_POLICY_DIR:-/etc/blackbear}/policy.json" ]; then
+  echo ""
+  echo "관리자 정책이 없으면 모든 서버가 거부됩니다(기본 거부). 받은 정책 파일을 다음 중 하나로 적용하세요:"
+  echo "  - sudo ./install-policy.sh <policy.json> [policy-signing.json] (정식, root 소유 0644로 배포)"
+  echo "  - export BLACKBEAR_ADMIN_POLICY=<정책 파일 경로> (시스템 정책이 없을 때만, 시험용)"
+fi

@@ -9,7 +9,8 @@
  *   node --use-system-ca check-server.mjs mirror <mirror URL> [--hash]
  *   node --use-system-ca check-server.mjs policy <policy.json URL>
  *
- * mirror: latest.txt, SHA256SUMS.txt, get.ps1/get.sh (pointing at this URL),
+ * mirror: latest.txt, SHA256SUMS.txt, get.ps1/get.sh (pointing at this URL, and
+ *         whether the policy server they install from has the policy and keys),
  *         the files of the latest version (with --hash: downloaded and checked),
  *         release.json when present; no redirects, no folder listing.
  * policy: a signed policy (not a plain one), under 1MB, no redirect, not expired.
@@ -70,11 +71,27 @@ export async function checkMirror(base, { hash = false } = {}) {
   }
   if (sums !== null) pass(`SHA256SUMS.txt: 파일 ${expected.size}개`);
 
+  let policyBase = null;
   for (const name of ['get.ps1', 'get.sh']) {
     const body = await text(name);
     if (body === null) continue;
     if (body.includes(`'${url}'`)) pass(`${name}: 이 주소를 가리킴`);
     else fail(`${name}: 다른 주소를 가리킵니다. make-mirror 의 --url 을 이 주소로 다시 만드세요`);
+    if (name === 'get.ps1') policyBase = /^\$policyBase = '([^']+)'/m.exec(body)?.[1] ?? '';
+  }
+  if (policyBase === '') {
+    warn('한 줄 설치가 정책을 설치하지 않습니다(make-mirror 에 --policy-url 을 주면 함께 설치)');
+  } else if (policyBase) {
+    const missing = [];
+    for (const name of ['policy.json', 'policy-signing.json']) {
+      const r = await get(`${policyBase}/${name}`, 'HEAD');
+      if (r.status !== 200) missing.push(`${name}(HTTP ${r.status})`);
+    }
+    if (missing.length === 0) pass(`한 줄 설치가 정책도 설치: ${policyBase}/`);
+    else
+      warn(
+        `한 줄 설치가 정책을 받지 못합니다: ${policyBase}/ 에 ${missing.join(', ')}. publish-policy 에 공개 키 파일(policy-signing.json)을 함께 주세요`,
+      );
   }
 
   if (latest) {

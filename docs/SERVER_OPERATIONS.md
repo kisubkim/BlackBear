@@ -248,7 +248,7 @@ nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니�
 1. GitHub 릴리스(또는 개발 PC의 `dist/release`)의 파일을 한 폴더에 받습니다: `Blackbear-<버전>-x64.msi`, `-win-x64.zip`, `-linux-x64.tar.gz`, `Blackbear-vscode-<버전>.vsix`, `SHA256SUMS.txt`.
 2. `make-mirror.cmd <폴더>` (Linux `./make-mirror.sh <폴더>`). 버전을 고르려면 두 번째 인자로 `0.8.4`처럼 줍니다.
    - 모든 파일을 `SHA256SUMS.txt`와 대조하고, 하나라도 다르면 아무것도 바꾸지 않습니다.
-   - 새 버전 파일을 더하고(예전 버전은 남음), 체크섬을 합치고, `latest.txt`를 새 버전으로, `get.ps1`·`get.sh`에 `BB_PUBLIC_URL/mirror`를 넣습니다.
+   - 새 버전 파일을 더하고(예전 버전은 남음), 체크섬을 합치고, `latest.txt`를 새 버전으로, `get.ps1`·`get.sh`에 `BB_PUBLIC_URL/mirror`와 정책 서버 주소 `BB_PUBLIC_URL/policy`를 넣습니다(6.3).
 3. **흑곰 자동 업데이트**(관리자 정책 `updates.keys`)를 쓰면 관리 PC에서 서명된 릴리스 목록을 만들어 미러에 올립니다.
 
    ```sh
@@ -281,13 +281,42 @@ nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니�
    ```
 
    - 평문 정책, 만료된 정책은 거부합니다. 만료가 14일 안이면 경고합니다.
-   - 공개 키 파일을 주면 서명을 확인합니다(**권장**). 개인 키는 필요 없고, 서버에 두지 마세요.
+   - 공개 키 파일을 주면 서명을 확인하고, 그 파일도 `policy/policy-signing.json`으로 올립니다(**권장**, 한 줄 설치가 정책을 함께 설치하려면 필요, 6.3). 공개 키라 내줘도 됩니다. 개인 키는 필요 없고, 서버에 두지 마세요.
    - 지금 올라가 있는 것보다 **낮은 버전은 거부**합니다(PC가 롤백으로 거부하므로). 같은 버전은 `-Force`(Linux `--force`)로만 다시 올립니다.
    - 새 파일을 옆에 쓴 뒤 한 번에 바꿔치우므로, PC가 반쯤 쓴 파일을 받지 않습니다. 이전 파일은 `policy.json.previous`로 남고 서버는 이것을 내주지 않습니다.
 
 3. 한 PC에서 `blackbear policy pull`(바로 받기)과 `blackbear doctor`로 "정책 서버 사본", 서명, 버전을 확인합니다. 다른 PC는 다음 시작 때(`refreshMinutes`가 지났으면) 받습니다.
 
 정책 폴더의 `policy.json`(MSI·배포 도구로 둔 것)도 같은 버전으로 함께 갱신해 두면 서버가 오래 멈춰도 그 파일로 이어 갑니다. **만료 전에 다시 서명해 올리는 일정**(예: 만료 한 달 전)을 정해 두세요.
+
+### 6.3 한 줄 설치로 정책까지 설치
+
+키트의 `make-mirror`로 만든 미러의 `get.ps1`·`get.sh`는 프로그램을 설치하면서 정책 서버(`BB_PUBLIC_URL/policy`)의 `policy.json`과 `policy-signing.json`도 받아 설치합니다. 사용자는 주소나 정책 파일을 따로 다루지 않습니다.
+
+| 단계      | 내용                                                                                                                                                                                                                                                    |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 받기      | 리디렉션은 따르지 않습니다. 두 파일 중 하나라도 없으면 정책 없이 프로그램만 설치합니다                                                                                                                                                                  |
+| 확인      | `policy.json`이 서명된 정책인지, `policy-signing.json`에 공개 키가 있는지 봅니다. 아니면 설치하지 않습니다. 서명 자체는 흑곰이 시작할 때마다 확인합니다                                                                                                 |
+| 설치      | 패키지의 `install-policy`로 관리형 폴더(Windows `C:\ProgramData\Blackbear`, Linux `/etc/blackbear`)에 둡니다. 정책은 그 PC의 모든 사용자에게 적용되므로 **관리자 권한이 필요**합니다. Windows는 승인 창(UAC)을 띄우고, Linux는 `sudo`로 암호를 묻습니다 |
+| 이미 있음 | 정책이 이미 있는 PC는 그대로 둡니다. 새 정책은 흑곰이 정책 서버에서 받습니다(`remote.url`)                                                                                                                                                              |
+
+- 사용자가 관리자가 아니어서 승인하지 못하면 프로그램만 설치되고, 관리자가 나중에 정책만 설치하는 명령이 화면에 나옵니다.
+
+  ```powershell
+  # Windows, 관리자 PowerShell
+  $env:BLACKBEAR_POLICY_ONLY='1'; irm https://files.corp.local/blackbear/mirror/get.ps1 | iex
+  ```
+
+  ```sh
+  # Linux
+  curl -fsSL https://files.corp.local/blackbear/mirror/get.sh | sudo env BLACKBEAR_POLICY_ONLY=1 sh
+  ```
+
+- 정책 없이 프로그램만: `BLACKBEAR_NO_POLICY=1`. 다른 정책 서버: `BLACKBEAR_POLICY_BASE=<폴더 주소>`.
+- 처음 설치하는 PC는 정책 서버가 내주는 공개 키를 그대로 믿습니다. 프로그램 파일을 같은 서버에서 받는 것과 같은 신뢰이므로, 미러와 정책 서버는 **https**로 운영하고 쓰기 권한을 관리자로 제한하세요. 한 번 설치된 뒤에는 그 공개 키로 서명된 정책만 받습니다.
+- 공개 키 파일에 `remote.url`이 있어야 설치된 PC가 이후 정책 서버에서 새 정책을 받습니다(`publish-policy`가 없으면 알려 줌).
+- `check-server`의 미러 점검이 한 줄 설치가 정책을 받을 수 있는지(`policy.json`, `policy-signing.json`)도 봅니다.
+- 개발 PC의 `npm run mirror`는 `--policy-url <정책 서버 폴더 주소>`를 줄 때만 정책을 설치합니다.
 
 ---
 

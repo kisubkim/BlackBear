@@ -70,7 +70,9 @@ Write-Host ''
 Write-Host '설치 완료. 새 터미널을 열고 다음을 실행하세요:' -ForegroundColor Green
 Write-Host '  blackbear doctor     점검(정책, 설정, 서버 연결)'
 Write-Host '  blackbear            대화 시작'
-Write-Host ''
-Write-Host '관리자 정책이 없으면 모든 서버가 거부됩니다(기본 거부). 받은 정책 파일을 다음 중 하나로 적용하세요:'
-Write-Host '  - 관리자 권한으로 install-policy.cmd <policy.json> [policy-signing.json] (정식, 폴더 권한까지 설정)'
-Write-Host '  - setx BLACKBEAR_ADMIN_POLICY "<정책 파일 경로>" (시스템 정책이 없을 때만, 시험용)'
+if (-not (Test-Path -LiteralPath (Join-Path $env:ProgramData 'Blackbear\policy.json'))) {
+  Write-Host ''
+  Write-Host '관리자 정책이 없으면 모든 서버가 거부됩니다(기본 거부). 받은 정책 파일을 다음 중 하나로 적용하세요:'
+  Write-Host '  - 관리자 권한으로 install-policy.cmd <policy.json> [policy-signing.json] (정식, 폴더 권한까지 설정)'
+  Write-Host '  - setx BLACKBEAR_ADMIN_POLICY "<정책 파일 경로>" (시스템 정책이 없을 때만, 시험용)'
+}

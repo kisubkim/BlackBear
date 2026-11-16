@@ -11,6 +11,7 @@ export function fillMirror(options: {
   release: string;
   version: string;
   url: string;
+  policyUrl?: string;
   folder: string;
   templates?: { ps1: string; sh: string };
-}): { url: string; folder: string; version: string; files: string[] };
+}): { url: string; policyUrl: string; folder: string; version: string; files: string[] };

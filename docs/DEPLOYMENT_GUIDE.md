@@ -158,18 +158,21 @@ msiexec /i Blackbear-0.3.0-x64.msi /qn POLICYDIR=\\fileserver\blackbear\policy\
 
 ```powershell
 irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 | iex
-# 사내 미러(npm run mirror 로 만든 폴더):
-irm https://files.corp.local/blackbear/get.ps1 | iex
+# 사내 미러(운영 서버 키트의 make-mirror 로 만든 폴더):
+irm https://files.corp.local/blackbear/mirror/get.ps1 | iex
 ```
 
-- 사용자 단위로 설치합니다(`%LOCALAPPDATA%\Programs\Blackbear`, 사용자 PATH). 관리자 권한은 필요 없습니다.
-- 정책은 관리자가 따로 배포합니다: zip 안의 `install-policy.cmd policy.json [policy-signing.json]`를 관리자 권한으로 실행합니다.
+- 사용자 단위로 설치합니다(`%LOCALAPPDATA%\Programs\Blackbear`, 사용자 PATH). 프로그램 설치에는 관리자 권한이 필요 없습니다.
+- 사내 미러의 한 줄 설치는 **정책 서버의 정책도 함께 설치**합니다. 정책은 PC 전체에 적용되어 Windows 승인 창(Linux는 sudo)이 뜹니다. 승인하지 못하면 프로그램만 설치되고, 관리자가 정책만 설치하는 명령이 안내됩니다([운영 서버 가이드 6.3](SERVER_OPERATIONS.md#63-한-줄-설치로-정책까지-설치)).
+- 정책을 직접 배포할 때는 zip 안의 `install-policy.cmd policy.json [policy-signing.json]`를 관리자 권한으로 실행합니다.
 
 ### Linux
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh | sh
 sudo ./install-policy.sh policy.json policy-signing.json   # tar.gz 안의 스크립트, /etc/blackbear
+# 사내 미러: 정책 서버의 정책도 함께 설치(sudo 암호를 물음)
+curl -fsSL https://files.corp.local/blackbear/mirror/get.sh | sh
 ```
 
 - 한 줄 설치는 체크섬(`SHA256SUMS.txt`)이 맞지 않으면 설치하지 않습니다.

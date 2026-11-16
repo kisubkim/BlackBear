@@ -6,6 +6,22 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-16 · 한 줄 설치로 정책까지 설치 (ADR 0022 §1.1)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 요청: 한 줄 설치할 때 정책도 같이 받게.
+- 변경
+  - `get.ps1`·`get.sh`: 정책 서버의 `policy.json`·`policy-signing.json`을 받아 형식 확인 후 패키지의 `install-policy`로 설치(Windows UAC, Linux sudo). 정책 먼저, 프로그램 나중. 승인 못 하면 프로그램만 설치하고 관리자용 명령 안내. `BLACKBEAR_POLICY_ONLY`, `BLACKBEAR_NO_POLICY`, `BLACKBEAR_POLICY_BASE`.
+  - `make-mirror --policy-url`(키트 스크립트는 `BB_PUBLIC_URL/policy`를 넘김), `npm run mirror -- ... --policy-url`.
+  - `publish-policy`: 공개 키 파일도 정책 폴더에 올림, `remote.url`이 없으면 알림.
+  - `check-server`: 한 줄 설치가 정책을 받을 수 있는지 점검. IIS·nginx 설정에 `policy-signing.json` no-cache.
+  - `install.ps1`·`install.sh`: 정책이 이미 있으면 "정책이 없으면..." 안내를 생략.
+- 확인: 단위 테스트, WSL(일반 사용자: 정책 없음·권한 없음 안내, root: 정책만 설치·이미 있음·서명 안 된 정책 거부·`NO_POLICY`), Windows(정책 없음, 서명 안 된 정책 거부, `NO_POLICY`).
+- 확인하지 못한 것: Windows UAC 승인 후 실제 설치(개발 PC에서 승인 창을 띄우지 않음).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-16 · 0.8.4 릴리스
 
 - 사람의 결정: server-kit을 main에 병합하고 push, 0.8.4 릴리스(MSI, zip, tar.gz, VS Code 확장 vsix, 운영 서버 키트 zip·tar.gz, SHA256SUMS).

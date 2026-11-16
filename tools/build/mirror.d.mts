@@ -8,4 +8,5 @@ export function mergeSums(existing: string, added: string): string;
 export function buildMirror(
   urlArg: string,
   folderArg?: string,
+  policyUrl?: string,
 ): { url: string; folder: string; version: string };

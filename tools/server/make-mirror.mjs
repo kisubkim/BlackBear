@@ -13,7 +13,9 @@
  *   <out>/Blackbear-<version>-*.{msi,zip,tar.gz}, Blackbear-vscode-<version>.vsix
  *   <out>/SHA256SUMS.txt     checksums of every version in the folder
  *   <out>/latest.txt         this version (what the one-line install picks)
- *   <out>/get.ps1, get.sh    one-line installers that point at <URL>
+ *   <out>/get.ps1, get.sh    one-line installers that point at <URL>; with
+ *                            --policy-url they also install the signed policy
+ *                            published there (publish-policy.mjs)
  *
  * Every file is checked against the release's SHA256SUMS.txt before it is
  * copied. Older versions already in the folder are kept.
@@ -117,8 +119,16 @@ export function installerTemplates() {
  * installers at `url`. The Windows zip and Linux archive are required; the
  * MSI and the VS Code extension are copied when present.
  */
-export function fillMirror({ release, version, url: urlArg, folder, templates }) {
+export function fillMirror({
+  release,
+  version,
+  url: urlArg,
+  policyUrl: policyArg,
+  folder,
+  templates,
+}) {
   const url = mirrorUrl(urlArg);
+  const policyUrl = policyArg ? mirrorUrl(policyArg) : '';
   const sumsPath = join(release, 'SHA256SUMS.txt');
   if (!existsSync(sumsPath)) throw new Error(`${sumsPath} 가 없습니다`);
   const releaseSums = readFileSync(sumsPath, 'utf8');
@@ -148,26 +158,34 @@ export function fillMirror({ release, version, url: urlArg, folder, templates })
   );
   writeFileSync(join(folder, 'latest.txt'), `${version}\n`);
   const t = templates ?? installerTemplates();
+  const ps1 = pointAtMirror(t.ps1, "$mirror = ''", `$mirror = '${url}'`);
+  const sh = pointAtMirror(t.sh, "MIRROR=''", `MIRROR='${url}'`);
   writeFileSync(
     join(folder, 'get.ps1'),
-    pointAtMirror(t.ps1, "$mirror = ''", `$mirror = '${url}'`),
+    policyUrl ? pointAtMirror(ps1, "$policyBase = ''", `$policyBase = '${policyUrl}'`) : ps1,
   );
-  writeFileSync(join(folder, 'get.sh'), pointAtMirror(t.sh, "MIRROR=''", `MIRROR='${url}'`));
-  return { url, folder, version, files };
+  writeFileSync(
+    join(folder, 'get.sh'),
+    policyUrl ? pointAtMirror(sh, "POLICY_BASE=''", `POLICY_BASE='${policyUrl}'`) : sh,
+  );
+  return { url, policyUrl, folder, version, files };
 }
 
 function parse(argv) {
   const out = {};
   for (let i = 0; i < argv.length; i += 2) {
     const key = (argv[i] ?? '').replace(/^--/, '');
-    if (!['release', 'url', 'out', 'version'].includes(key) || argv[i + 1] === undefined) {
+    if (
+      !['release', 'url', 'policy-url', 'out', 'version'].includes(key) ||
+      argv[i + 1] === undefined
+    ) {
       throw new Error(`알 수 없는 인자이거나 값이 없습니다: ${argv[i]}`);
     }
     out[key] = argv[i + 1];
   }
   if (!out.release || !out.url || !out.out) {
     throw new Error(
-      '사용법: node make-mirror.mjs --release <릴리스 파일 폴더> --url <미러 주소> --out <미러 폴더> [--version X.Y.Z]',
+      '사용법: node make-mirror.mjs --release <릴리스 파일 폴더> --url <미러 주소> --out <미러 폴더> [--policy-url <정책 서버 폴더 주소>] [--version X.Y.Z]',
     );
   }
   return out;
@@ -177,10 +195,11 @@ function main(argv) {
   const args = parse(argv);
   const release = resolve(args.release);
   const version = args.version ?? newestVersion(release);
-  const { url, folder, files } = fillMirror({
+  const { url, policyUrl, folder, files } = fillMirror({
     release,
     version,
     url: args.url,
+    ...(args['policy-url'] ? { policyUrl: args['policy-url'] } : {}),
     folder: resolve(args.out),
   });
   process.stdout.write(
@@ -190,6 +209,9 @@ function main(argv) {
       '사용자 설치:',
       `  Windows: irm ${url}/get.ps1 | iex`,
       `  Linux:   curl -fsSL ${url}/get.sh | sh`,
+      policyUrl
+        ? `한 줄 설치가 ${policyUrl}/ 의 정책(policy.json, policy-signing.json)도 함께 설치합니다(관리자 승인 필요).`
+        : '한 줄 설치는 정책을 설치하지 않습니다(--policy-url 을 주면 함께 설치).',
       '서명된 릴리스 목록(흑곰 자동 업데이트용)은 관리 PC에서: blackbear release sign <미러 폴더> <개인 키> <키 ID> <만료일>',
       '',
     ].join('\n'),

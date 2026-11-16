@@ -15,6 +15,8 @@
  *     versions as a rollback); --force allows the same version again.
  * The file is written next to the old one and renamed over it, so a PC never
  * downloads half a file. The previous file is kept as policy.json.previous.
+ * With --signing the public key file is published as policy-signing.json as
+ * well: the one-line installers (get.ps1, get.sh) install both on a new PC.
  * Private keys never come here: signing is done on the admin PC.
  */
 
@@ -86,17 +88,33 @@ export function signatureMatches(signed, signingText) {
   );
 }
 
+/** Writes `text` to `target` through a .new file, so readers never see half a file. */
+function replaceFile(target, text) {
+  writeFileSync(`${target}.new`, text);
+  renameSync(`${target}.new`, target);
+}
+
 /** Checks and publishes; returns lines to print. */
 export function publish({ source, folder, signing, force = false, now = new Date() }) {
   const signed = readSigned(readFileSync(source, 'utf8'));
   const notes = [];
+  let signingText = null;
   if (signing) {
-    if (!signatureMatches(signed, readFileSync(signing, 'utf8'))) {
+    signingText = readFileSync(signing, 'utf8').replace(/^\uFEFF/, '');
+    if (!signatureMatches(signed, signingText)) {
       throw new Error('서명이 공개 키와 맞지 않습니다(파일이 바뀌었거나 다른 키로 서명)');
     }
     notes.push(`서명 확인: 키 ${signed.kid}`);
+    const remote = JSON.parse(signingText).remote?.url;
+    if (typeof remote !== 'string') {
+      notes.push(
+        '주의: 공개 키 파일에 remote.url 이 없어, 한 줄 설치로 정책을 받은 PC가 이 서버에서 새 정책을 받지 않습니다.',
+      );
+    }
   } else {
-    notes.push('서명은 확인하지 않았습니다(--signing policy-signing.json 을 주면 확인)');
+    notes.push(
+      '서명은 확인하지 않았습니다. --signing policy-signing.json 을 주면 서명을 확인하고, 한 줄 설치가 정책을 함께 설치하도록 공개 키 파일도 올립니다.',
+    );
   }
   if (Number.isNaN(signed.expiresAt.getTime()) || signed.expiresAt <= now) {
     throw new Error(`이미 만료된 정책입니다(${signed.expiresAt.toISOString()}). 다시 서명하세요.`);
@@ -124,8 +142,15 @@ export function publish({ source, folder, signing, force = false, now = new Date
     copyFileSync(target, `${target}.previous`);
   }
   mkdirSync(folder, { recursive: true });
-  writeFileSync(`${target}.new`, `${JSON.stringify(signed.raw)}\n`);
-  renameSync(`${target}.new`, target);
+  // The public key file first: an installer that reads both never pairs the
+  // new policy with keys that cannot check it.
+  if (signingText !== null) {
+    replaceFile(join(folder, 'policy-signing.json'), signingText);
+    notes.push(
+      `공개 키 파일도 올렸습니다: ${join(folder, 'policy-signing.json')} (한 줄 설치가 정책과 함께 설치)`,
+    );
+  }
+  replaceFile(target, `${JSON.stringify(signed.raw)}\n`);
   return [
     `올렸습니다: ${target} (버전 ${signed.version}, 만료 ${signed.expiresAt.toISOString().slice(0, 10)})`,
     ...notes,

@@ -20,8 +20,11 @@ export { mergeSums, mirrorUrl, pointAtMirror };
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-/** Fills `folderArg` (default dist/mirror) for the mirror at `urlArg`. */
-export function buildMirror(urlArg, folderArg) {
+/**
+ * Fills `folderArg` (default dist/mirror) for the mirror at `urlArg`. With
+ * `policyUrl` the installers also install the policy published there.
+ */
+export function buildMirror(urlArg, folderArg, policyUrl) {
   const version = JSON.parse(
     readFileSync(join(root, 'packages', 'cli', 'package.json'), 'utf8'),
   ).version;
@@ -29,18 +32,24 @@ export function buildMirror(urlArg, folderArg) {
     release: join(root, 'dist', 'release'),
     version,
     url: urlArg,
+    ...(policyUrl ? { policyUrl } : {}),
     folder: resolve(folderArg ?? join(root, 'dist', 'mirror')),
   });
   return { url, folder, version };
 }
 
-function main(args) {
+function main(argv) {
+  const at = argv.indexOf('--policy-url');
+  const policyUrl = at >= 0 ? argv[at + 1] : undefined;
+  const args = at >= 0 ? argv.filter((_, i) => i !== at && i !== at + 1) : argv;
   const [urlArg, folderArg] = args;
-  if (!urlArg) {
-    process.stderr.write('사용법: npm run mirror -- <미러 주소> [폴더, 기본 dist/mirror]\n');
+  if (!urlArg || (at >= 0 && !policyUrl)) {
+    process.stderr.write(
+      '사용법: npm run mirror -- <미러 주소> [폴더, 기본 dist/mirror] [--policy-url <정책 서버 폴더 주소>]\n',
+    );
     return 2;
   }
-  const { url, folder, version } = buildMirror(urlArg, folderArg);
+  const { url, folder, version } = buildMirror(urlArg, folderArg, policyUrl);
   process.stdout.write(
     [
       `미러 폴더: ${folder} (버전 ${version}, latest.txt 갱신)`,

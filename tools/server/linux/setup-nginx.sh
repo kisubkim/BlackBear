@@ -64,7 +64,7 @@ block() {
     location ~ ^$p/(.*/)?\. { return 404; }
     location ~ ^$p/(.*/)?web\.config\$ { return 404; }
 
-    location ~ ^$p/(mirror/(latest\.txt|SHA256SUMS\.txt|release\.json|get\.ps1|get\.sh)|policy/policy\.json)\$ {
+    location ~ ^$p/(mirror/(latest\.txt|SHA256SUMS\.txt|release\.json|get\.ps1|get\.sh)|policy/(policy|policy-signing)\.json)\$ {
         alias $root/\$1;
         limit_except GET { deny all; }
         types {

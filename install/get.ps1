@@ -11,6 +11,12 @@
 #                            A copy made by "npm run mirror" already points at its mirror.
 #   BLACKBEAR_INSTALL_DIR    install folder (default %LOCALAPPDATA%\Programs\Blackbear)
 #   BLACKBEAR_NO_PATH=1      do not change the user PATH
+#   BLACKBEAR_POLICY_BASE    policy server folder URL holding the signed policy.json and
+#                            policy-signing.json. A copy made by the server kit's
+#                            make-mirror already points at it. The policy applies to every
+#                            user of the PC, so installing it asks for administrator approval.
+#   BLACKBEAR_NO_POLICY=1    install the program only
+#   BLACKBEAR_POLICY_ONLY=1  install the policy only (an administrator setting up a PC)
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -18,6 +24,70 @@ $ProgressPreference = 'SilentlyContinue'
 
 $repo = 'kisubkim/BlackBear'
 $mirror = ''
+$policyBase = ''
+
+# Downloads the company policy and installs it for all users with the package's
+# install-policy.ps1 (C:\ProgramData\Blackbear, writable by administrators only).
+# Blackbear checks the signature itself on every start; this only makes sure the
+# files are a signed policy and its public keys. Returns $true when installed.
+function Install-CompanyPolicy([string]$Pkg, [string]$Work) {
+  $pbase = $env:BLACKBEAR_POLICY_BASE
+  if (-not $pbase) { $pbase = $policyBase }
+  if (-not $pbase -or $env:BLACKBEAR_NO_POLICY -eq '1') { return $false }
+  $pbase = $pbase.TrimEnd('/')
+  $installed = Join-Path $env:ProgramData 'Blackbear\policy.json'
+  if ((Test-Path -LiteralPath $installed) -and $env:BLACKBEAR_POLICY_ONLY -ne '1') {
+    Write-Host "회사 정책이 이미 있습니다($installed). 흑곰이 정책 서버에서 새 정책을 받아 쓰므로 그대로 둡니다."
+    return $true
+  }
+  if ($pbase.StartsWith('http://')) { Write-Host '주의: 정책 서버가 http입니다. 사내 운영은 https를 쓰세요.' -ForegroundColor Yellow }
+  $files = @{}
+  foreach ($name in 'policy.json', 'policy-signing.json') {
+    $file = Join-Path $Work $name
+    try {
+      # Like Blackbear itself: redirects are not followed.
+      $r = Invoke-WebRequest "$pbase/$name" -OutFile $file -PassThru -UseBasicParsing -MaximumRedirection 0
+      if ($r.StatusCode -ne 200) { throw "HTTP $($r.StatusCode)" }
+    } catch {
+      Write-Host "정책 서버에서 $name 을 받지 못했습니다($pbase/$name): $($_.Exception.Message)" -ForegroundColor Yellow
+      return $false
+    }
+    $files[$name] = $file
+  }
+  try {
+    $policy = Get-Content -Raw -Encoding UTF8 $files['policy.json'] | ConvertFrom-Json
+    $signing = Get-Content -Raw -Encoding UTF8 $files['policy-signing.json'] | ConvertFrom-Json
+  } catch {
+    Write-Host '정책 서버의 파일이 JSON이 아닙니다.' -ForegroundColor Yellow
+    return $false
+  }
+  if (-not ($policy.protected -is [string] -and $policy.payload -is [string] -and $policy.signature -is [string])) {
+    Write-Host '정책 서버의 policy.json이 서명된 정책이 아닙니다. 설치하지 않았습니다.' -ForegroundColor Yellow
+    return $false
+  }
+  if (@($signing.keys).Count -lt 1) {
+    Write-Host '정책 서버의 policy-signing.json에 공개 키가 없습니다. 설치하지 않았습니다.' -ForegroundColor Yellow
+    return $false
+  }
+
+  $script = Join-Path $Pkg 'install-policy.ps1'
+  $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
+  if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    & powershell -NoProfile -ExecutionPolicy Bypass -File $script $files['policy.json'] $files['policy-signing.json'] | Out-Host
+    return ($LASTEXITCODE -eq 0)
+  }
+  Write-Host '회사 정책은 이 PC의 모든 사용자에게 적용되어 관리자 승인이 필요합니다. Windows 승인 창에서 "예"를 누르세요.'
+  $quoted = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $script, $files['policy.json'], $files['policy-signing.json']) |
+    ForEach-Object { '"' + $_ + '"' }
+  try {
+    $p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList ($quoted -join ' ')
+    if ($p.ExitCode -eq 0) { Write-Host "회사 정책을 설치했습니다: $(Split-Path $installed)"; return $true }
+    Write-Host "정책 설치가 실패했습니다(exit $($p.ExitCode))." -ForegroundColor Yellow
+  } catch {
+    Write-Host '관리자 승인을 받지 못했습니다.' -ForegroundColor Yellow
+  }
+  return $false
+}
 $base = $env:BLACKBEAR_DOWNLOAD_BASE
 if (-not $base) { $base = $mirror }
 $version = $env:BLACKBEAR_VERSION
@@ -50,11 +120,27 @@ try {
 
   Expand-Archive -LiteralPath (Join-Path $work $name) -DestinationPath $work
   $pkg = Join-Path $work "Blackbear-$version-win-x64"
+  $policyOnly = $env:BLACKBEAR_POLICY_ONLY -eq '1'
+  $hasPolicyServer = [bool]($env:BLACKBEAR_POLICY_BASE -or $policyBase) -and $env:BLACKBEAR_NO_POLICY -ne '1'
+  if ($policyOnly -and -not $hasPolicyServer) { throw '정책 서버 주소가 없습니다(BLACKBEAR_POLICY_BASE).' }
+  # The policy first, so the program's install message sees it.
+  $policyOk = $true
+  if ($hasPolicyServer) { $policyOk = Install-CompanyPolicy -Pkg $pkg -Work $work }
+  if ($policyOnly) {
+    if (-not $policyOk) { throw '정책을 설치하지 못했습니다.' }
+    return
+  }
   $installArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $pkg 'install.ps1'))
   if ($env:BLACKBEAR_INSTALL_DIR) { $installArgs += @('-Dir', $env:BLACKBEAR_INSTALL_DIR) }
   if ($env:BLACKBEAR_NO_PATH -eq '1') { $installArgs += '-NoPath' }
   & powershell @installArgs
   if ($LASTEXITCODE -ne 0) { throw "설치 실패 (exit $LASTEXITCODE)" }
+  if (-not $policyOk) {
+    $retry = if ($mirror -or $env:BLACKBEAR_DOWNLOAD_BASE) { "$base/get.ps1" } else { "https://raw.githubusercontent.com/$repo/main/install/get.ps1" }
+    Write-Host ''
+    Write-Host '프로그램은 설치했지만 회사 정책은 아직 없습니다. 정책이 없으면 흑곰은 모든 기능을 막는 기본 거부로 동작합니다.' -ForegroundColor Yellow
+    Write-Host "관리자에게 요청하세요. 관리자 PowerShell에서: `$env:BLACKBEAR_POLICY_ONLY='1'; irm $retry | iex" -ForegroundColor Yellow
+  }
 } finally {
   Set-Location ([IO.Path]::GetTempPath())
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue

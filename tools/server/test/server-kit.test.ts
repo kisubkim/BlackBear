@@ -173,6 +173,39 @@ describe('make-mirror.mjs', () => {
     expect(readFileSync(join(out, 'get.ps1'), 'utf8')).toContain(`$mirror = '${url}'`);
     expect(readFileSync(join(out, 'get.sh'), 'utf8')).toContain(`MIRROR='${url}'`);
     expect(existsSync(join(out, 'Blackbear-1.0.0-win-x64.zip'))).toBe(true);
+    // Without --policy-url the installers install no policy.
+    expect(readFileSync(join(out, 'get.ps1'), 'utf8')).toContain("$policyBase = ''");
+    expect(readFileSync(join(out, 'get.sh'), 'utf8')).toContain("POLICY_BASE=''");
+  });
+
+  it('points the installers at the policy server when given', () => {
+    const out = mkdtempSync(join(tmpdir(), 'bb-mirror-'));
+    const policyUrl = 'https://files.corp.local/blackbear/policy/';
+    const result = fillMirror({
+      release: release('1.2.0'),
+      version: '1.2.0',
+      url: 'https://files.corp.local/blackbear/mirror',
+      policyUrl,
+      folder: out,
+      templates,
+    });
+    expect(result.policyUrl).toBe('https://files.corp.local/blackbear/policy');
+    expect(readFileSync(join(out, 'get.ps1'), 'utf8')).toContain(
+      "$policyBase = 'https://files.corp.local/blackbear/policy'",
+    );
+    expect(readFileSync(join(out, 'get.sh'), 'utf8')).toContain(
+      "POLICY_BASE='https://files.corp.local/blackbear/policy'",
+    );
+    expect(() =>
+      fillMirror({
+        release: release('1.2.0'),
+        version: '1.2.0',
+        url: 'https://x.corp/m',
+        policyUrl: "https://x.corp/p';calc",
+        folder: out,
+        templates,
+      }),
+    ).toThrow();
   });
 
   it('refuses files that do not match the release checksums', () => {
@@ -207,6 +240,11 @@ describe('publish-policy.mjs', () => {
     expect(out[0]).toContain('버전 1');
     expect(out).toContain('서명 확인: 키 corp');
     expect(readSigned(readFileSync(join(folder, 'policy.json'), 'utf8')).version).toBe(1);
+    // The public keys are published too, for the one-line installers.
+    expect(JSON.parse(readFileSync(join(folder, 'policy-signing.json'), 'utf8'))).toEqual(
+      v1.signing,
+    );
+    expect(out.join('\n')).toContain('remote.url 이 없어');
 
     // Same version: refused unless forced. Lower: always refused.
     expect(() => publish({ source: join(dir, 'v1.json'), folder })).toThrow('같은 버전');
@@ -259,6 +297,7 @@ describe('check-server.mjs against serve.mjs', () => {
       release: rel,
       version: '3.0.0',
       url: `${base}/mirror`,
+      policyUrl: `${base}/policy`,
       folder: join(root, 'mirror'),
       templates: {
         ps1: readFileSync(join(kit, '..', '..', 'install', 'get.ps1'), 'utf8'),
@@ -276,8 +315,13 @@ describe('check-server.mjs against serve.mjs', () => {
   });
 
   it('passes a good mirror (with checksums) and a signed policy', async () => {
+    // Without the public key file the installers cannot install the policy.
+    const before = await checkMirror(`${base}/mirror`);
+    expect(before.lines.join('\n')).toContain('policy-signing.json(HTTP 404)');
+    writeFileSync(join(root, 'policy', 'policy-signing.json'), '{"keys":[]}');
     const mirror = await checkMirror(`${base}/mirror`, { hash: true });
     expect(mirror.lines.join('\n')).toContain('체크섬 일치');
+    expect(mirror.lines.join('\n')).toContain('한 줄 설치가 정책도 설치');
     expect(mirror.ok).toBe(true);
     const policy = await checkPolicy(`${base}/policy/policy.json`);
     expect(policy.lines.join('\n')).toContain('버전 4');
