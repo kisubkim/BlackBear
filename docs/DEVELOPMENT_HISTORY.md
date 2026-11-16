@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-17 · 0.8.5 릴리스
+
+- 사람의 결정: one-line-policy를 main에 병합하고 push, 0.8.5 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).
+- 포함: 사내 미러의 한 줄 설치가 정책 서버의 정책도 함께 설치(Windows UAC, Linux sudo).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-16 · 한 줄 설치로 정책까지 설치 (ADR 0022 §1.1)
 
 - 수행: Claude Code (Claude Opus 5.5)
