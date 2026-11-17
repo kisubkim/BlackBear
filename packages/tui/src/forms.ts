@@ -148,7 +148,10 @@ export function sandboxForm(port: SandboxPort): FormSpec {
         kind: 'choice',
         value: v.isolation ?? '',
         choices: v.choices.map((c) => ({ value: c.id, label: `${c.label} (${c.level})` })),
-        help: 'L0 = 격리 없음(이 PC의 권한 그대로)',
+        help:
+          v.choices.length > 1
+            ? '←→ 또는 Space로 고름 · L0 = 격리 없음(이 PC의 권한 그대로)'
+            : '관리자 정책(execution.isolation)이 이것만 허용합니다. WSL·AppContainer는 관리자가 그 목록에 넣어야 고를 수 있습니다. L0 = 격리 없음',
       },
       {
         key: 'writable',

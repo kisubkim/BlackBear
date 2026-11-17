@@ -367,8 +367,10 @@ export function formLayout(state: FormState, columns: number, height: number): F
     } else if (field.kind === 'toggle') {
       shown = value === 'on' ? '[x] 켜기' : '[ ] 끄기';
     } else {
-      const label = field.choices?.find((c) => c.value === value)?.label ?? value;
-      shown = `◀ ${label} ▶`;
+      const choices = field.choices ?? [];
+      const label = choices.find((c) => c.value === value)?.label ?? value;
+      // Arrows only when ←→ can change something.
+      shown = choices.length > 1 ? `◀ ${label} ▶` : `${label} (고를 수 있는 것이 이것뿐)`;
     }
     const marker = focused ? '›' : ' ';
     const prefix = `${marker} ${padToWidth(truncateToWidth(field.label + (field.required ? ' *' : ''), LABEL_WIDTH), LABEL_WIDTH)} `;

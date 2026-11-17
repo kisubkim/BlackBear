@@ -230,4 +230,33 @@ describe('/sandbox dialog', () => {
     expect(out[0]).toContain('네트워크 허용 목록');
     expect(out[1]).toBe('참고: 관리자 범위 안에서 적용');
   });
+
+  it('says so when the admin policy leaves only one place to run', () => {
+    const one: SandboxView = {
+      enabled: true,
+      isolation: 'none',
+      choices: [{ id: 'none', label: '격리 없음', level: 'L0' }],
+      label: '격리 없음',
+      level: 'L0',
+      writable: ['.'],
+      gitWritable: false,
+      showHome: false,
+      network: 'deny-all',
+    };
+    const port: SandboxPort = {
+      view: () => one,
+      set: () => [],
+      check: () => Promise.resolve('ok'),
+    };
+    const s = openForm(sandboxForm(port));
+    const shown = formLayout(s, 100, 30)
+      .rows.map((r) => r.text)
+      .join('\n');
+    expect(shown).toContain('격리 없음 (L0) (고를 수 있는 것이 이것뿐)');
+    expect(shown).not.toContain('◀');
+    expect(shown).toContain('execution.isolation');
+    // ←→ and Space leave it as it is.
+    const moved = press(s, { type: 'move', to: 'right' }, text(' '));
+    expect(changedKeys(moved)).toEqual([]);
+  });
 });

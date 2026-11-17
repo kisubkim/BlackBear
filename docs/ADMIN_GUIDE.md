@@ -319,7 +319,7 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 - 설정 없이 켜지지 않는 것: 업데이트(`updates`, 미러 주소가 필요), 수집기 전송(`telemetry.otlp`), 대체 검색 서비스(`web.fallback`, API 키 필요)
 - 사용자는 여전히 자기 설정으로 좁힐 수만 있습니다.
 
-격리를 쓰면서 나머지는 모두 열려면 `isolation`을 `["wsl", "appcontainer", "linux", "none"]`처럼 바꿉니다. 이때 기본 실행 위치는 이 PC에서 쓸 수 있는 격리(Windows는 WSL)가 되고, 사용자가 `/sandbox use none`을 골라야 격리 없이 실행됩니다.
+격리를 쓰면서 나머지는 모두 열려면 `isolation`을 `["wsl", "appcontainer", "linux", "none"]`처럼 바꿉니다. 이때 기본 실행 위치는 이 PC에서 쓸 수 있는 격리(Windows는 WSL)가 되고, 사용자가 `/sandbox use none`을 골라야 격리 없이 실행됩니다. 이 파일 그대로는 실행 위치가 "격리 없음" 하나뿐이라 `/sandbox` 창의 실행 위치를 바꿀 수 없습니다(창에 "고를 수 있는 것이 이것뿐"으로 표시).
 
 ### 3.8 묻지 않고 계속 진행 (경계 안에서, 권장)
 
