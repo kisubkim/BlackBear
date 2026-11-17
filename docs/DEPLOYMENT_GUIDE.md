@@ -164,6 +164,7 @@ irm https://files.corp.local/blackbear/mirror/get.ps1 | iex
 
 - 사용자 단위로 설치합니다(`%LOCALAPPDATA%\Programs\Blackbear`, 사용자 PATH). 프로그램 설치에는 관리자 권한이 필요 없습니다.
 - 사내 미러의 한 줄 설치는 **정책 서버의 정책도 함께 설치**합니다. 정책은 PC 전체에 적용되어 Windows 승인 창(Linux는 sudo)이 뜹니다. 승인하지 못하면 프로그램만 설치되고, 관리자가 정책만 설치하는 명령이 안내됩니다([운영 서버 가이드 6.3](SERVER_OPERATIONS.md#63-한-줄-설치로-정책까지-설치)).
+- **PC 전체 설치(MSI)가 있는 PC**: MSI는 시스템 PATH에 들어가고 Windows는 시스템 PATH를 사용자 PATH보다 먼저 찾으므로, 사용자 설치를 더해도 MSI 쪽 흑곰이 실행됩니다. 그래서 한 줄 설치는 MSI가 있으면 사용자 설치 대신 미러의 MSI(체크섬 확인)로 PC 전체 설치를 올립니다(관리자 승인). 미러에 MSI가 있어야 합니다. 승인하지 못하면 아무것도 바꾸지 않고 관리자에게 요청할 명령을 보여 줍니다.
 - 정책을 직접 배포할 때는 zip 안의 `install-policy.cmd policy.json [policy-signing.json]`를 관리자 권한으로 실행합니다.
 
 ### Linux

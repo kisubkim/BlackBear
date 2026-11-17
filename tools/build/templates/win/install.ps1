@@ -66,6 +66,16 @@ if (-not (Test-Path $config)) {
   Write-Host "기존 설정 파일을 그대로 둡니다: $config"
 }
 
+# A PC-wide (MSI) installation is in the system PATH, which comes before the user PATH.
+$machineDir = Join-Path $env:ProgramFiles 'Blackbear'
+if ((Test-Path -LiteralPath (Join-Path $machineDir $marker)) -and
+  -not $machineDir.TrimEnd('\').Equals($Dir.TrimEnd('\'), [StringComparison]::OrdinalIgnoreCase)) {
+  Write-Host ''
+  Write-Host "주의: 이 PC에는 PC 전체 설치(MSI)가 있습니다($machineDir)." -ForegroundColor Yellow
+  Write-Host '  blackbear 명령은 그쪽이 먼저 실행되어 이 사용자 설치는 쓰이지 않습니다.' -ForegroundColor Yellow
+  Write-Host '  새 버전은 MSI로 설치하거나(관리자), MSI를 제거한 뒤 이 설치를 쓰세요.' -ForegroundColor Yellow
+}
+
 Write-Host ''
 Write-Host '설치 완료. 새 터미널을 열고 다음을 실행하세요:' -ForegroundColor Green
 Write-Host '  blackbear doctor     점검(정책, 설정, 서버 연결)'
