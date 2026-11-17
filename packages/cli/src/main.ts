@@ -18,7 +18,7 @@ import type { UpdateDeps } from './commands/update.js';
 import { recordAudit } from '@blackbear/policy';
 import { refreshRemotePolicy, remoteResultText } from '@blackbear/engine';
 import { modelList } from './commands/model-list.js';
-import { configShow, policyCheck, policyShow } from './commands/show.js';
+import { configCheck, configShow, policyCheck, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
 import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
 import type { SessionOptions } from '@blackbear/engine';
@@ -85,6 +85,8 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
     switch (command.name) {
       case 'config-show':
         return configShow(runtime, options.json);
+      case 'config-check':
+        return configCheck(runtime, command.file);
       case 'policy-show':
         return policyShow(runtime, options.json);
       case 'policy-pull':

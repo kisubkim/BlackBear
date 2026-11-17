@@ -39,6 +39,23 @@ function Server-Arguments {
   return $list
 }
 
+# console\console.mjs 인자(운영 콘솔). 인증서는 서버와 같은 것을 씁니다.
+function Console-Arguments {
+  if (-not $BB_CONSOLE_DATA) { throw 'settings.ps1의 $BB_CONSOLE_DATA가 비어 있습니다.' }
+  $list = @((Join-Path $KitDir 'console\console.mjs'), '--root', $BB_ROOT, '--data', $BB_CONSOLE_DATA,
+    '--public-url', $BB_PUBLIC_URL, '--port', "$BB_CONSOLE_PORT", '--host', $BB_CONSOLE_HOST)
+  $logs = @($BB_CONSOLE_LOGS | Where-Object { $_ })
+  if ($logs.Count -eq 0 -and $BB_LOG) { $logs = @($BB_LOG) }
+  foreach ($l in $logs) { $list += @('--log', $l) }
+  if ($BB_BLACKBEAR) { $list += @('--blackbear', $BB_BLACKBEAR) }
+  if ($BB_PFX) {
+    $list += @('--pfx', $BB_PFX, '--passphrase-env', $BB_PFX_PASSWORD_ENV)
+  } elseif ($BB_CERT -and $BB_KEY) {
+    $list += @('--cert', $BB_CERT, '--key', $BB_KEY)
+  }
+  return $list
+}
+
 # 다른 스크립트에 따옴표를 붙여 넘길 때 씁니다(예약 작업 인자).
 function Quote-Arguments([string[]]$list) {
   ($list | ForEach-Object { if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' '

@@ -1,0 +1,212 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+// The admin policy as a form (docs/ADMIN_GUIDE.md §2). Sections without a
+// form here (updates, telemetry, attachments...) stay as they are in the JSON.
+
+import {
+  APPROVAL_LABEL,
+  CATEGORY_LABEL,
+  ISOLATION_LABEL,
+  MODE_LABEL,
+  TOOL_LABEL,
+  h,
+} from './common.js';
+import { fieldKit } from './form-kit.js';
+
+const MODES = Object.keys(MODE_LABEL);
+const modeOptions = MODES.map((m) => [m, MODE_LABEL[m]]);
+const approvalOptions = Object.entries(APPROVAL_LABEL);
+const PORTS = /^\d{1,5}$/;
+
+export function renderPolicyForm(container, target, changed) {
+  const f = fieldKit(target, changed);
+  const section = (title, ...rows) => h('div', {}, h('h3', {}, title), ...rows);
+  container.replaceChildren(
+    section(
+      'LLM 서버 (network.model)',
+      f.custom(
+        'network.model.allow',
+        '허용할 서버',
+        (v = []) =>
+          v.map((r) => (r.description ? `${r.url} | ${r.description}` : r.url)).join('\n'),
+        (ls) =>
+          ls.map((l) => {
+            const [url, ...rest] = l.split('|').map((x) => x.trim());
+            const description = rest.join(' | ');
+            return description ? { url, description } : { url };
+          }),
+        { placeholder: 'http://10.0.0.5:8000/v1 | 사내 vLLM' },
+        '한 줄에 "주소 | 설명". 여기 없는 서버로는 흑곰이 연결하지 않습니다.',
+      ),
+      f.lines('network.model.deny', '막을 도메인', { placeholder: 'openai.com' }),
+      f.bool('network.model.requireTls', 'https만 허용', false),
+    ),
+    section(
+      '모델 (modelProfiles)',
+      f.custom(
+        'modelProfiles',
+        '쓸 수 있는 모델',
+        (v = {}) =>
+          Object.entries(v)
+            .map(([id, p]) =>
+              [id, p?.maxMode ?? 'auto', p?.maxIterations ?? ''].join(' | ').replace(/ \| $/, ''),
+            )
+            .join('\n'),
+        (ls, old = {}) => {
+          const out = {};
+          for (const l of ls) {
+            const [id, mode, iter] = l.split('|').map((x) => x.trim());
+            if (mode && !MODES.includes(mode))
+              throw new Error(`모드는 ${MODES.join(', ')} 중 하나입니다: ${mode}`);
+            const p = { ...(old[id] ?? {}) };
+            if (mode) p.maxMode = mode;
+            if (iter) p.maxIterations = Number(iter);
+            else delete p.maxIterations;
+            out[id] = p;
+          }
+          return out;
+        },
+        { placeholder: 'Qwen/Qwen2.5-Coder-32B-Instruct | auto-edit | 30' },
+        '한 줄에 "모델 ID | 최대 모드 | 호출 한도". * 는 모든 모델. 여기 없는 모델은 쓸 수 없습니다. 모델별 도구 목록은 JSON에서.',
+      ),
+    ),
+    section(
+      '도구 (tools)',
+      f.checks('tools.allowed', '쓸 수 있는 도구', Object.entries(TOOL_LABEL), []),
+      f.bool('tools.askUser', '모델이 선택지로 묻기', true, 'ask_user: 대화 안에서만 동작'),
+    ),
+    section(
+      '모드와 승인 (modes)',
+      f.checks(
+        'modes.allowed',
+        '고를 수 있는 모드',
+        modeOptions,
+        MODES,
+        'Plan은 항상 쓸 수 있습니다',
+      ),
+      ...Object.entries(CATEGORY_LABEL).map(([cat, label]) =>
+        f.select(
+          `modes.approval.${cat}`,
+          `${label} 승인`,
+          approvalOptions,
+          'allow',
+          cat === 'read' ? '"모드에 맡김"은 모드가 정함(자동 모드면 묻지 않음)' : null,
+        ),
+      ),
+    ),
+    section(
+      '명령 실행 (execution)',
+      f.select(
+        'execution.shell',
+        '명령 실행',
+        [
+          ['disabled', '끔'],
+          ['enabled', '켬'],
+        ],
+        'disabled',
+      ),
+      f.checks(
+        'execution.isolation',
+        '실행 위치',
+        Object.entries(ISOLATION_LABEL),
+        ['wsl', 'linux'],
+        '격리 없음(L0)을 넣으면 명령이 PC의 모든 파일·네트워크에 닿습니다',
+      ),
+      f.lines(
+        'execution.sandbox.writable',
+        '쓰기 허용 폴더',
+        { placeholder: '.' },
+        '작업 폴더 기준(. = 작업 폴더 전체)',
+      ),
+      f.bool('execution.sandbox.gitWritable', '.git 쓰기 허용', false),
+      f.bool('execution.sandbox.showHome', '홈 폴더 보이기', false),
+      f.lines('execution.sandbox.readable', 'AppContainer가 읽을 도구 폴더', {
+        placeholder: 'C:\\Program Files\\nodejs',
+      }),
+    ),
+    section(
+      '명령의 네트워크 (network.tools)',
+      f.select(
+        'network.tools.mode',
+        '네트워크',
+        [
+          ['deny-all', '모두 막음'],
+          ['allowlist', '허용 목록만'],
+        ],
+        'deny-all',
+        '격리(L2)에서만 적용됩니다',
+      ),
+      f.custom(
+        'network.tools.allow',
+        '허용 목록',
+        (v = []) => v.map((r) => `${r.host}:${(r.ports ?? [443]).join(',')}`).join('\n'),
+        (ls) =>
+          ls.map((l) => {
+            const [host, ports = '443'] = l.split(':');
+            const list = ports.split(',').map((p) => p.trim());
+            if (!host || list.some((p) => !PORTS.test(p)))
+              throw new Error(`"호스트:포트,포트" 형식이 아닙니다: ${l}`);
+            return { host: host.trim(), ports: list.map(Number) };
+          }),
+        { placeholder: 'registry.npmjs.org:443' },
+        '한 줄에 "호스트:포트,포트"(포트를 빼면 443)',
+      ),
+      f.select(
+        'network.tools.unlisted',
+        '목록 밖 주소',
+        [
+          ['deny', '묻지 않고 막음'],
+          ['ask', '물어보기'],
+        ],
+        'deny',
+      ),
+    ),
+    section(
+      '민감 파일 (files)',
+      f.lines(
+        'files.deny',
+        '더 막을 파일',
+        { placeholder: '**/*.sqlite' },
+        '내장 목록(.env, 키 파일 등)은 항상 막힘',
+      ),
+    ),
+    section(
+      '웹 검색 (web)',
+      f.select(
+        'web.search.provider',
+        '검색 서비스',
+        [
+          ['', '없음'],
+          ['searxng', 'SearXNG'],
+          ['brave', 'Brave'],
+          ['google', 'Google'],
+        ],
+        '',
+        '없음이면 웹 도구가 꺼집니다(SearXNG는 주소 필요)',
+        { emptyRemoves: 'web.search' },
+      ),
+      f.text('web.search.url', '서비스 주소', { placeholder: 'http://127.0.0.1:18080' }),
+      f.text('web.search.apiKeyEnv', 'API 키 환경 변수', { placeholder: 'BRAVE_API_KEY' }),
+      f.bool('web.fetch.enabled', '웹 페이지 열기', true),
+    ),
+    section(
+      '보관과 진행',
+      f.bool('session.persistence', '대화 저장', true),
+      f.number('session.maxRetentionDays', '대화 보관 상한(일)', { min: 1, max: 3650, def: 30 }),
+      f.number('logging.maxRetentionDays', '로그 보관 상한(일)', { min: 1, max: 3650, def: 30 }),
+      f.number(
+        'agent.maxIterations',
+        '요청당 모델 호출 한도',
+        { min: 1, max: 200, optional: true },
+        '비우면 한도 없이 반복·실패만 감지',
+      ),
+      f.bool('agent.askToContinue', '한도·막힘에서 계속할지 묻기', true),
+    ),
+    h(
+      'p',
+      { class: 'muted' },
+      '업데이트(updates), 텔레메트리(telemetry), 첨부(attachments) 등은 오른쪽 JSON에서 고칩니다.',
+    ),
+  );
+}

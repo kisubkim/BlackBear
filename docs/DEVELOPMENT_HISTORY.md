@@ -6,6 +6,29 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-17 · 운영 콘솔 (ADR 0023), `blackbear config check`
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 요청: config.json·정책 작성이 불편함. 미러·정책 서버 쪽에 웹 화면을 만들고, 외부에서 접속 가능하게, 관리자 로그인 뒤에만 관리 화면. 로그인 없이는 현재 정책, 미러 통계, 파일 목록.
+- 산출
+  - `tools/server/console/`
+    - `console.mjs`: 서버와 계정 명령
+    - `auth.mjs`: scrypt 계정·세션·실패 제한
+    - `stats.mjs`: 흑곰 자체 서버·nginx·IIS 접속 기록
+    - `public/`: 공개 화면, 로그인, 관리 화면(정책·config.json 양식, 브라우저 서명, 게시, 활동 기록)
+  - 실행 스크립트
+    - Windows: `start-console.cmd`, `add-console-user.cmd`, `install-autostart.cmd -Console`
+    - Linux: `start-console.sh`, `add-console-user.sh`, `install-service.sh --console`
+    - 설정: `BB_CONSOLE_*`, `BB_BLACKBEAR`
+  - 운영 서버 키트에 콘솔과 예시 파일 포함
+  - CLI `blackbear config check <파일>`
+  - ESLint에 콘솔 화면(브라우저 모듈) 설정
+  - 문서: 운영 서버 가이드 6.4, 정책 배포 가이드, ADR 0023
+- 확인: 단위 테스트, 헤드리스 Edge로 전체 흐름(로그인 → 양식 수정 → 키 파일 브라우저 서명 → 게시 → config 검사), WSL·Windows 실행 스크립트.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-17 · `/sandbox` 실행 위치를 바꿀 수 없어 보이던 것
 
 - 수행: Claude Code (Claude Opus 5.5)

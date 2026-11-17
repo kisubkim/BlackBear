@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { signatureText, trustText } from '../policy-text.js';
 import { searchServiceLabel } from '@blackbear/tools';
@@ -13,6 +14,7 @@ import {
   MODE_LABEL,
   TOOL_REASON_TEXT,
   UserConfigSchema,
+  describeIssues,
   describeMode,
   formatEndpoint,
   loadAdminPolicy,
@@ -137,6 +139,47 @@ export function executionLines(policy: EffectivePolicy): string[] {
     `  네트워크: ${net}`,
     `  승인 규칙: ${RULE_TEXT[policy.approval.execute ?? 'ask']} (모드대로 = 자동 모드에서만 승인 없이 실행)`,
   ];
+}
+
+/**
+ * `blackbear config check <file>`: checks a user settings file without using
+ * it. The values are never printed (a file may hold names of secrets).
+ */
+export function configCheck(runtime: Runtime, file: string): number {
+  const { io } = runtime;
+  const path = resolve(io.cwd, file);
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(path, 'utf8').replace(/^\uFEFF/, ''));
+  } catch (err) {
+    const missing = (err as NodeJS.ErrnoException).code === 'ENOENT';
+    io.stderr.write(`${path}: ${missing ? '파일이 없습니다' : 'JSON이 아닙니다'}\n`);
+    return ExitCode.Failure;
+  }
+  const parsed = UserConfigSchema.safeParse(raw);
+  if (!parsed.success) {
+    io.stderr.write(
+      [
+        `${path}: 유효하지 않습니다`,
+        ...describeIssues(parsed.error).map((i) => `  ! ${i.path}: ${i.message}`),
+        '',
+      ].join('\n'),
+    );
+    return ExitCode.Failure;
+  }
+  const c = parsed.data;
+  const names = Object.keys(c.connections);
+  io.stdout.write(
+    [
+      `${path}: 유효함`,
+      `  사용할 서버: ${c.provider.baseUrl ?? '(없음 - 처음 실행할 때 /server add)'}${c.provider.model ? ` · 모델 ${c.provider.model}` : ''}`,
+      `  저장된 연결: ${names.length > 0 ? names.join(', ') : '(없음)'}`,
+      `  시작 모드: ${MODE_LABEL[c.agent.mode]}`,
+      '  관리자 정책보다 넓은 값은 PC에서 적용되지 않습니다(blackbear doctor, /status 로 확인).',
+      '',
+    ].join('\n'),
+  );
+  return ExitCode.Ok;
 }
 
 export function configShow(runtime: Runtime, json: boolean): number {

@@ -37,6 +37,7 @@ export type Command =
   | { name: 'doctor' }
   | { name: 'model-list' }
   | { name: 'config-show' }
+  | { name: 'config-check'; file: string }
   | { name: 'policy-show' }
   | { name: 'policy-check'; file: string }
   | { name: 'policy-keygen'; folder: string; kid?: string }
@@ -166,9 +167,15 @@ export function parseCli(argv: readonly string[]): ParseResult {
       );
     case 'config':
       if (sub === 'show') return noExtra(2, { name: 'config-show' });
+      if (sub === 'check') {
+        const file = rest[0];
+        if (file === undefined)
+          return fail('검사할 설정 파일이 필요합니다: blackbear config check <파일>');
+        return noExtra(3, { name: 'config-check', file });
+      }
       return fail(
         sub === undefined
-          ? 'config 하위 명령이 필요합니다: show'
+          ? 'config 하위 명령이 필요합니다: show, check'
           : `알 수 없는 config 하위 명령: ${sub}`,
       );
     case 'policy':

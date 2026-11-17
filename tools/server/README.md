@@ -29,6 +29,10 @@
 | `linux/prepare-policy.sh`                                             | 배포할 정책 만들기(`--publish`면 바로 올림)                                             |
 | `linux/new-test-cert.sh`                                              | 시험용 자체 서명 인증서                                                                 |
 | `templates/get.ps1` · `get.sh`                                        | 한 줄 설치 스크립트 원본(make-mirror가 미러 주소를 넣어 복사)                           |
+| `console/`                                                            | 운영 콘솔(웹 화면): 정책 요약·통계·파일 목록, 관리자용 정책·config.json 만들기와 게시   |
+| `windows\start-console.cmd` · `add-console-user.cmd`                  | 콘솔 띄우기, 관리자 계정(자동 실행: `install-autostart.cmd -Console`)                   |
+| `linux/start-console.sh` · `add-console-user.sh`                      | 콘솔 띄우기, 관리자 계정(서비스: `install-service.sh --console`)                        |
+| `examples/`                                                           | 콘솔의 정책·config.json 시작점(흑곰의 예시 파일)                                        |
 
 ## 가장 빠른 시작 (Windows, http, 시험용)
 

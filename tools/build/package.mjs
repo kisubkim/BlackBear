@@ -264,6 +264,20 @@ const serverKit = [
     data: Buffer.from(text(join(kitDir, 'linux', f)).replace(/\r\n/g, '\n'), 'utf8'),
     mode: f.endsWith('.sh') && f !== 'settings.sh' && f !== 'common.sh' ? 0o755 : 0o644,
   })),
+  // Operations console (console/console.mjs) and the pages it serves.
+  ...kitFiles('console')
+    .filter((f) => f.endsWith('.mjs'))
+    .map((f) => ({ path: `console/${f}`, data: readFileSync(join(kitDir, 'console', f)) })),
+  ...readdirSync(join(kitDir, 'console', 'public'))
+    .filter((f) => !f.endsWith('.d.ts'))
+    .map((f) => ({
+      path: `console/public/${f}`,
+      data: readFileSync(join(kitDir, 'console', 'public', f)),
+    })),
+  // Starting points for the console's policy and config.json builders.
+  ...readdirSync(join(root, 'examples'))
+    .filter((f) => /^(admin-policy|config).*\.json$/.test(f))
+    .map((f) => ({ path: `examples/${f}`, data: readFileSync(join(root, 'examples', f)) })),
 ];
 const kitName = `Blackbear-${version}-server-kit`;
 writeFileSync(join(release, `${kitName}.zip`), zip(prefix(serverKit, kitName)));

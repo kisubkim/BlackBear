@@ -16,6 +16,12 @@ KIT=$(dirname "$HERE")
 : "${BB_NODE=}"
 : "${BB_SERVICE:=blackbear-server}"
 : "${BB_USER:=blackbear}"
+: "${BB_CONSOLE_HOST:=0.0.0.0}"
+: "${BB_CONSOLE_PORT:=8090}"
+: "${BB_CONSOLE_DATA:=/var/lib/blackbear-console}"
+: "${BB_CONSOLE_LOGS=}"
+: "${BB_BLACKBEAR=}"
+: "${BB_CONSOLE_SERVICE:=blackbear-console}"
 
 fail() {
   printf '%s\n' "$*" >&2
@@ -72,5 +78,16 @@ server_command() {
     [ -r "$BB_KEY" ] || fail "키 파일을 읽을 수 없습니다: $BB_KEY"
     cmd="$cmd --cert $BB_CERT --key $BB_KEY"
   fi
+  printf '%s\n' "$cmd"
+}
+
+# The console command line (Node.js only). Certificates are the server's.
+console_command() {
+  node=$(find_node) || fail '운영 콘솔에는 Node.js가 필요합니다(흑곰을 설치하면 함께 들어 있음).'
+  cmd="$node $KIT/console/console.mjs --root $BB_ROOT --data $BB_CONSOLE_DATA --public-url $BB_PUBLIC_URL --port $BB_CONSOLE_PORT --host $BB_CONSOLE_HOST"
+  logs=${BB_CONSOLE_LOGS:-$BB_LOG}
+  for l in $logs; do cmd="$cmd --log $l"; done
+  if [ -n "$BB_BLACKBEAR" ]; then cmd="$cmd --blackbear $BB_BLACKBEAR"; fi
+  if [ -n "$BB_CERT" ] && [ -n "$BB_KEY" ]; then cmd="$cmd --cert $BB_CERT --key $BB_KEY"; fi
   printf '%s\n' "$cmd"
 }

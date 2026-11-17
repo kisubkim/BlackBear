@@ -29,6 +29,7 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
   blackbear server add <주소> [이름]  서버를 살펴보고 저장, 기본 연결로 지정
   blackbear server use <이름>       기본 연결 바꾸기
   blackbear config show            적용 중인 사용자 설정 표시
+  blackbear config check <파일>    사용자 설정 파일(config.json) 검사
   blackbear policy show            적용 중인 보안 정책(우선순위 반영 결과) 표시
   blackbear policy check <파일>    관리자 정책 파일 검사(모드별 동작, 예전 형식은 새 형식으로)
   blackbear policy keygen <폴더> [키 ID]   정책 서명 키 만들기(개인 키, policy-signing.json)
@@ -56,9 +57,11 @@ API 키 환경 변수, LLM 서버 연결(/models)을 순서대로 점검합니�
 설정된 OpenAI 호환 서버의 /models 결과를 표시합니다.
 서버 주소가 관리자 허용 목록에 없으면 요청을 보내지 않고 거부합니다.`,
   config: `blackbear config show [--json]
+blackbear config check <파일>
 
-사용자 설정 파일 위치와 CLI 옵션까지 반영된 최종 설정을 표시합니다.
-API 키 값은 저장·표시하지 않으며, 키를 담은 환경 변수 이름과 설정 여부만 보여 줍니다.`,
+show: 사용자 설정 파일 위치와 CLI 옵션까지 반영된 최종 설정을 표시합니다.
+      API 키 값은 저장·표시하지 않으며, 키를 담은 환경 변수 이름과 설정 여부만 보여 줍니다.
+check: 설정 파일을 쓰지 않고 형식만 검사합니다(배포할 config.json 확인용).`,
   policy: `blackbear policy show [--json]
 blackbear policy check <파일> [--json]
 

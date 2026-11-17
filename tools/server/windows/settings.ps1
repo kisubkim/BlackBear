@@ -28,3 +28,16 @@ $BB_NODE = ''
 
 # 부팅 시 자동 실행(install-autostart)으로 띄울 때 쓸 예약 작업 이름
 $BB_TASK_NAME = 'Blackbear server'
+
+# --- 운영 콘솔(start-console): 정책·미러·통계 웹 화면과 관리자용 정책·config.json 만들기 ---
+# HTTPS는 위의 인증서(BB_CERT·BB_KEY 또는 BB_PFX)를 함께 씁니다. http면 관리자 로그인은 이 PC에서만 됩니다.
+$BB_CONSOLE_HOST = '0.0.0.0'
+$BB_CONSOLE_PORT = 8090
+# 관리자 계정(users.json)과 활동 기록(audit.log). BB_ROOT 밖에 두세요(공개되면 안 됨).
+$BB_CONSOLE_DATA = 'C:\BlackbearServer\console'
+# 통계에 쓸 접속 기록(파일 또는 폴더 여러 개). 비우면 BB_LOG.
+#   IIS 예: 'C:\inetpub\logs\LogFiles\W3SVC1' (폴더면 최근 *.log 파일들을 읽음)
+$BB_CONSOLE_LOGS = @()
+# 정책·config.json 검사에 쓸 blackbear.mjs. 비우면 PATH와 흑곰 설치 폴더에서 찾음
+$BB_BLACKBEAR = ''
+$BB_CONSOLE_TASK_NAME = 'Blackbear console'

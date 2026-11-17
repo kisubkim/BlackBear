@@ -173,6 +173,30 @@ export default tseslint.config(
     },
   },
   {
+    // The server console's pages (ES modules in the browser).
+    files: ['tools/server/console/public/**/*.js'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: {
+        window: 'readonly',
+        document: 'readonly',
+        location: 'readonly',
+        navigator: 'readonly',
+        fetch: 'readonly',
+        crypto: 'readonly',
+        atob: 'readonly',
+        btoa: 'readonly',
+        TextEncoder: 'readonly',
+        URL: 'readonly',
+        Blob: 'readonly',
+        Node: 'readonly',
+        confirm: 'readonly',
+        setTimeout: 'readonly',
+        setInterval: 'readonly',
+      },
+    },
+  },
+  {
     files: ['packages/*/test/**', 'tools/*/test/**', 'extensions/*/test/**'],
     rules: { '@typescript-eslint/no-non-null-assertion': 'off' },
   },
