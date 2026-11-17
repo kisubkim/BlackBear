@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-17 · 0.8.6 릴리스
+
+- 사람의 결정: 화면 캡처를 문서에 넣어 커밋하고, main에 병합해 0.8.6 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).
+- 포함: 운영 콘솔(ADR 0023), `blackbear config check`, 정책 배포 가이드와 `prepare-policy`, `policy keygen` 폴더 오류 수정, MSI가 있는 PC의 한 줄 설치, `/sandbox` 선택지 표시.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-17 · 운영 콘솔 (ADR 0023), `blackbear config check`
 
 - 수행: Claude Code (Claude Opus 5.5)
