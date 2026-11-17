@@ -331,6 +331,27 @@ nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니�
 
 공개 화면의 정책은 PC가 받아 가는 `policy.json`과 같은 내용이라 새로 드러나는 것은 없습니다. 통계에는 횟수만 나오고 PC 주소는 나오지 않습니다.
 
+<details>
+<summary>화면 보기 (시험 서버에서 찍은 것, 주소는 예시)</summary>
+
+공개 화면: 요약 카드, 설치 명령, 지금 배포 중인 정책, 사용 통계, 미러 파일
+
+![운영 콘솔 공개 화면](images/console/public.png)
+
+관리 화면 · 정책 만들기: 왼쪽 양식, 오른쪽 서명·올리기와 JSON
+
+![운영 콘솔 정책 만들기](images/console/admin-policy.png)
+
+개인 키 파일로 브라우저에서 서명해 올린 결과
+
+![운영 콘솔 정책 올리기 결과](images/console/admin-publish.png)
+
+관리 화면 · config.json 만들기: 서버 연결, 진행·보관 설정, 검사 결과와 JSON
+
+![운영 콘솔 config.json 만들기](images/console/admin-config.png)
+
+</details>
+
 **띄우기**
 
 ```bat

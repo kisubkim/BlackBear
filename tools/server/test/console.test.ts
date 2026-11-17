@@ -284,6 +284,9 @@ describe('console server', () => {
     const r = await post('api/admin/policy/publish', { signed: v2 });
     const body = await json(r);
     expect(r.status, body.error).toBe(200);
+    // Server paths are not shown to the browser.
+    expect(body.lines.join('\n')).toContain('BB_ROOT');
+    expect(body.lines.join('\n')).not.toContain(root);
     const s = await json(fetch(`${base}/api/status`));
     expect(s.policy.version).toBe(2);
 

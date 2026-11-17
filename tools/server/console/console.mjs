@@ -518,7 +518,9 @@ export function createConsole(options) {
         const lines = publish({ source: join(work, 'policy.json'), folder, signing: signingPath });
         audit(req, s.user, 'publish', `version=${signed.version} kid=${signed.kid}`);
         statsCache = { at: 0, value: null };
-        json(res, 200, { ok: true, lines, check: check.ok === null ? check.output : null });
+        // Server paths are shown relative to the served folder.
+        const shown = lines.map((l) => l.split(root).join('BB_ROOT'));
+        json(res, 200, { ok: true, lines: shown, check: check.ok === null ? check.output : null });
       } catch (error) {
         audit(req, s.user, 'publish', 'refused');
         json(res, 400, { error: error.message });

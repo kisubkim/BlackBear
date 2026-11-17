@@ -274,6 +274,11 @@ const serverKit = [
       path: `console/public/${f}`,
       data: readFileSync(join(kitDir, 'console', 'public', f)),
     })),
+  // Screenshots referenced by SERVER_OPERATIONS.md (images/console/...).
+  ...readdirSync(join(root, 'docs', 'images', 'console')).map((f) => ({
+    path: `images/console/${f}`,
+    data: readFileSync(join(root, 'docs', 'images', 'console', f)),
+  })),
   // Starting points for the console's policy and config.json builders.
   ...readdirSync(join(root, 'examples'))
     .filter((f) => /^(admin-policy|config).*\.json$/.test(f))

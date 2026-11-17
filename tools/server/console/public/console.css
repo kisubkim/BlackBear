@@ -302,6 +302,7 @@ textarea.code {
   }
 }
 .notice {
+  overflow-wrap: anywhere;
   border-left: 4px solid var(--accent);
   background: var(--code);
   padding: 10px 12px;
