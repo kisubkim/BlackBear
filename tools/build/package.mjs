@@ -234,7 +234,14 @@ const serverKit = [
   { path: 'COPYRIGHT', data: readFileSync(join(release, 'COPYRIGHT')) },
   { path: 'README.md', data: readFileSync(join(kitDir, 'README.md')) },
   { path: 'SERVER_OPERATIONS.md', data: readFileSync(join(root, 'docs', 'SERVER_OPERATIONS.md')) },
-  ...['serve.mjs', 'make-mirror.mjs', 'publish-policy.mjs', 'check-server.mjs'].map((f) => ({
+  { path: 'POLICY_DEPLOYMENT.md', data: readFileSync(join(root, 'docs', 'POLICY_DEPLOYMENT.md')) },
+  ...[
+    'serve.mjs',
+    'make-mirror.mjs',
+    'publish-policy.mjs',
+    'prepare-policy.mjs',
+    'check-server.mjs',
+  ].map((f) => ({
     path: f,
     data: readFileSync(join(kitDir, f)),
   })),

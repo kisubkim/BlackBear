@@ -208,6 +208,14 @@ try {
       Write-Host "관리자에게 요청하세요. 관리자 PowerShell에서: irm $retry | iex  (또는 새 MSI를 배포)" -ForegroundColor Yellow
       throw "PC 전체 설치(MSI)를 $version 으로 올리지 못했습니다."
     }
+    # A per-user copy next to it never runs (system PATH first); remove it so
+    # "which one am I running" has one answer. Its uninstaller keeps user data.
+    $userCopy = Join-Path $env:LOCALAPPDATA 'Programs\Blackbear'
+    if ((Test-Path -LiteralPath (Join-Path $userCopy 'blackbear.mjs')) -and (Test-Path -LiteralPath (Join-Path $userCopy 'uninstall.ps1'))) {
+      Write-Host "쓰이지 않는 사용자 설치를 지웁니다: $userCopy (설정·세션·로그는 남김)"
+      & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $userCopy 'uninstall.ps1') | Out-Host
+      if ($LASTEXITCODE -ne 0) { Write-Host "사용자 설치를 지우지 못했습니다. 흑곰을 모두 닫고 $userCopy\uninstall.cmd 를 실행하세요." -ForegroundColor Yellow }
+    }
   } else {
     $installArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $pkg 'install.ps1'))
     if ($env:BLACKBEAR_INSTALL_DIR) { $installArgs += @('-Dir', $env:BLACKBEAR_INSTALL_DIR) }

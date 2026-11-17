@@ -125,6 +125,7 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
 | 서버부터 PC까지 설치·설정 순서와 점검                        | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)                                                                  |
 | 관리자 정책 항목·구성 예·서명, 네트워크로 정책·흑곰 업데이트 | [ADMIN_GUIDE.md](ADMIN_GUIDE.md)                                                                            |
+| 정책 배포를 처음부터 순서대로(키, 서명 자동화, PC에 넣기)    | [POLICY_DEPLOYMENT.md](POLICY_DEPLOYMENT.md)                                                                |
 | 사내 미러·정책 서버 띄우기(Windows·Linux, IIS·nginx, https)  | [SERVER_OPERATIONS.md](SERVER_OPERATIONS.md)                                                                |
 | 사용법(화면, 명령, 단축키)                                   | [USER_GUIDE.md](USER_GUIDE.md)                                                                              |
 | 설정 항목 전체, 명령줄                                       | [README](../README.md)                                                                                      |

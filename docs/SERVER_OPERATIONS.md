@@ -271,9 +271,9 @@ nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니�
 "remote": { "url": "https://files.corp.local/blackbear/policy/policy.json", "refreshMinutes": 60 }
 ```
 
-정책을 바꿀 때마다:
+정책을 바꿀 때마다(처음부터의 전체 순서는 [정책 배포 가이드](POLICY_DEPLOYMENT.md)):
 
-1. 관리 PC에서 버전을 1 올려 서명합니다: `blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 <버전> <만료일>`.
+1. 관리 PC에서 버전을 올려 서명합니다. `prepare-policy.cmd <policy.json> <키 폴더>`가 검사·버전·서명·공개 키 파일(정책 서버 주소 포함)을 한 번에 만들고, 정책 서버와 같은 PC면 `-Publish`로 바로 올립니다. 손으로 하려면 `blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 <버전> <만료일>`.
 2. 서명된 파일을 서버로 옮겨 올립니다.
 
    ```bat

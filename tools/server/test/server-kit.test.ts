@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -20,6 +21,7 @@ import { parseArgs, resolveRequest, start } from '../serve.mjs';
 import { fillMirror, newestVersion } from '../make-mirror.mjs';
 import { publish, readSigned } from '../publish-policy.mjs';
 import { checkMirror, checkPolicy } from '../check-server.mjs';
+import { daysLater, pickKey, prepare } from '../prepare-policy.mjs';
 
 const kit = join(__dirname, '..');
 const sha = (data: string | Buffer): string => createHash('sha256').update(data).digest('hex');
@@ -272,6 +274,91 @@ describe('publish-policy.mjs', () => {
     expect(() => publish({ source: join(dir, 'old.json'), folder })).toThrow('만료');
     expect(readSigned(readFileSync(join(folder, 'policy.json'), 'utf8')).version).toBe(2);
   });
+});
+
+// The real program checks and signs; built by `npm run bundle`.
+const bundle = join(kit, '..', '..', 'dist', 'release', 'blackbear.mjs');
+
+describe('prepare-policy.mjs', () => {
+  it('picks the only key with a private key file, or the one named', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bb-keys-'));
+    const signing = { keys: [{ kid: 'old' }, { kid: 'new' }] };
+    expect(() => pickKey(dir, signing)).toThrow('keygen');
+    writeFileSync(join(dir, 'new.private.pem'), 'x');
+    expect(pickKey(dir, signing).kid).toBe('new');
+    writeFileSync(join(dir, 'old.private.pem'), 'x');
+    expect(() => pickKey(dir, signing)).toThrow('--kid');
+    expect(pickKey(dir, signing, 'old').kid).toBe('old');
+    expect(daysLater(new Date('2026-01-01T00:00:00Z'), 31)).toBe('2026-02-01');
+  });
+
+  it.skipIf(!existsSync(bundle))(
+    'checks, signs and writes the deploy folder with the next version',
+    async () => {
+      const bb = { node: process.execPath, mjs: bundle };
+      const dir = mkdtempSync(join(tmpdir(), 'bb-prepare-'));
+      const keys = join(dir, 'keys');
+      const keygen = spawnSync(process.execPath, [bundle, 'policy', 'keygen', keys, 'corp-2026'], {
+        encoding: 'utf8',
+      });
+      expect(keygen.status).toBe(0);
+      const policy = join(dir, 'policy.json');
+      writeFileSync(
+        policy,
+        readFileSync(join(kit, '..', '..', 'examples', 'admin-policy.example.json')),
+      );
+      const out = join(dir, 'deploy');
+      const url = 'https://files.corp.local/blackbear/policy/policy.json';
+      const served = (version: number | null) => async () => ({ version, note: null });
+
+      const first = await prepare({ policy, keys, url, out, bb, lookup: served(0) });
+      expect(first.join('\n')).toContain('정책 버전: 1');
+      const signed = readSigned(readFileSync(join(out, 'policy.json'), 'utf8'));
+      expect(signed.version).toBe(1);
+      expect(signed.kid).toBe('corp-2026');
+      const deploySigning = JSON.parse(readFileSync(join(out, 'policy-signing.json'), 'utf8'));
+      expect(deploySigning.remote).toEqual({ url, refreshMinutes: 60 });
+      // The key folder is left as it was, and no private key reaches the deploy folder.
+      expect(JSON.parse(readFileSync(join(keys, 'policy-signing.json'), 'utf8')).remote).toBe(
+        undefined,
+      );
+      expect(readdirSync(out).sort()).toEqual(['policy-signing.json', 'policy.json']);
+
+      // Next time: above the server's version; an explicit version must be higher.
+      await prepare({ policy, keys, url, out, bb, lookup: served(4) });
+      expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(5);
+      await expect(
+        prepare({ policy, keys, url, out, bb, version: 5, lookup: served(4) }),
+      ).rejects.toThrow('커야 합니다');
+
+      // Published straight to a policy server folder.
+      const server = join(dir, 'www', 'policy');
+      const lines = await prepare({
+        policy,
+        keys,
+        url,
+        out,
+        bb,
+        lookup: served(5),
+        publishTo: server,
+      });
+      expect(lines.join('\n')).toContain('정책 서버에 올림');
+      expect(readSigned(readFileSync(join(server, 'policy.json'), 'utf8')).version).toBe(6);
+      expect(existsSync(join(server, 'policy-signing.json'))).toBe(true);
+
+      // An invalid policy is not signed.
+      writeFileSync(policy, '{"schemaVersion":3,"bogus":true}');
+      await expect(prepare({ policy, keys, url, out, bb, lookup: served(6) })).rejects.toThrow(
+        '유효하지 않습니다',
+      );
+      expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(6);
+      // A URL that is not the policy file.
+      await expect(
+        prepare({ policy, keys, url: 'https://files.corp.local/blackbear/policy/', out, bb }),
+      ).rejects.toThrow('policy.json 파일 주소');
+    },
+    60_000,
+  );
 });
 
 describe('check-server.mjs against serve.mjs', () => {

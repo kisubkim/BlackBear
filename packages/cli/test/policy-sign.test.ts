@@ -1,7 +1,14 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -44,6 +51,11 @@ describe('signed policy commands (ADR 0012)', () => {
     expect(keygen.out()).toContain('corp-1.private.pem');
     // Never overwrites a key.
     expect(await main(['policy', 'keygen', admin, 'corp-1'], capture().io)).toBe(1);
+    // A folder that does not exist yet is created.
+    expect(
+      await main(['policy', 'keygen', join(home, 'new', 'keys'), 'corp-2'], capture().io),
+    ).toBe(0);
+    expect(existsSync(join(home, 'new', 'keys', 'corp-2.private.pem'))).toBe(true);
 
     const sign = capture();
     expect(

@@ -363,6 +363,8 @@ blackbear policy check old-policy.json --json > policy.json   # 예전 형식을
 
 서명하면 정책이 중간에 바뀌거나 예전 버전으로 되돌려지는 것을 막을 수 있습니다.
 
+> 처음부터 순서대로 하는 방법과, 정책 원본과 키 폴더만 주면 검사·버전·서명·정책 서버 주소까지 한 번에 하는 `prepare-policy` 스크립트는 [정책 배포 가이드](POLICY_DEPLOYMENT.md)에 있습니다. 아래는 손으로 하는 방법입니다.
+
 ```bash
 # 1) 키 만들기 (한 번). 개인 키는 이 관리 PC에만 보관
 blackbear policy keygen ./keys corp-2026

@@ -6,6 +6,21 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-17 · 정책 배포 가이드와 prepare-policy, keygen 폴더 오류
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 요청: 중앙에서 정책을 받게 하는 데 시간이 오래 걸렸고 정책 배포가 쉽지 않았음. 처음부터 순서대로 안내하는 문서와, `policy.json`과 키가 있으면 바로 배포용 정책을 만드는 자동화 스크립트.
+- 산출
+  - `docs/POLICY_DEPLOYMENT.md`: 관리 PC 준비 → 정책 원본 → 키 → 배포 정책 만들기 → 정책 서버 → PC에 처음 넣기 → 확인 → 바꿀 때마다 → 재서명·키 교체 → 문제 해결.
+  - `tools/server/prepare-policy.mjs`와 `prepare-policy.cmd`·`.sh`: `blackbear policy check` → 버전 자동(이전 배포·정책 서버·`minPolicyVersion` 중 최대 + 1) → `blackbear policy sign` → `deploy`에 `policy.json`·`policy-signing.json`(정책 서버 주소 `remote.url` 포함)만 → 서명 재확인 → `-Publish`면 정책 서버 폴더에 올림. 개인 키는 복사하지 않음.
+  - 운영 서버 키트에 포함.
+- 고친 버그: `blackbear policy keygen`이 없는 폴더를 주면 `[BB_INTERNAL]` 오류로 끝나던 것(폴더를 만듦).
+- 한 줄 설치: MSI를 최신으로 올린 뒤, 쓰이지 않던 사용자 설치를 그 제거 스크립트로 지움(설정·세션·로그는 남김).
+- 확인: 단위 테스트(실제 흑곰으로 keygen·검사·서명·버전·게시), Windows `.cmd`로 keygen → prepare → `-Publish` → check-server, 만든 정책을 흑곰 `doctor`가 "서명 확인됨"·정책 서버 인식.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-17 · MSI가 있는 PC에서 한 줄 설치 후 버전이 그대로이던 문제
 
 - 수행: Claude Code (Claude Opus 5.5)

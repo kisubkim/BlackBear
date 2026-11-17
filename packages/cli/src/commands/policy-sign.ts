@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import {
   SIGNING_FILE,
@@ -39,6 +39,8 @@ export function policyKeygen(io: Io, folder: string, kid?: string): number {
     }
   }
   const key = generateSigningKey();
+  // A new key usually goes to a new folder.
+  mkdirSync(dir, { recursive: true });
   writeFileSync(privatePath, key.privateKeyPem, { mode: 0o600 });
   writeFileSync(
     publicPath,
