@@ -24,6 +24,8 @@ import { webFetchTool, webSearchTool } from './web.js';
 import type { WebAccess } from './web.js';
 import { askUserTool } from './ask-user.js';
 import type { UserQuestionPort } from './ask-user.js';
+import { delegateTasksTool } from './delegate-tasks.js';
+import type { DelegatePort } from './delegate-tasks.js';
 
 export interface ToolContext {
   signal: AbortSignal;
@@ -45,6 +47,10 @@ export interface ToolContext {
    * (ADR 0021 §3); absent when the policy refuses such hosts or nobody can answer.
    */
   askNetwork?: (host: string, port: number, signal: AbortSignal) => Promise<boolean>;
+  /** The call being run (for tools that report progress against it). */
+  callId?: string;
+  /** Runs read-only sub-agents (delegate_tasks, ADR 0024); absent inside a sub-agent. */
+  delegate?: DelegatePort;
 }
 
 /**
@@ -184,5 +190,6 @@ export function builtinTools(): Tool[] {
     webSearchTool,
     webFetchTool,
     askUserTool,
+    delegateTasksTool,
   ];
 }

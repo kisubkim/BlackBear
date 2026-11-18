@@ -87,6 +87,16 @@ const TURN_END_TEXT: Readonly<Record<string, string>> = {
   stuck: '진전이 없어(같은 동작 반복 또는 연속 실패) 응답을 멈췄습니다.',
 };
 
+/** How a sub-agent of delegate_tasks ended (same words as the terminal). */
+const SUBAGENT_STATUS_TEXT: Readonly<Record<string, string>> = {
+  completed: '완료',
+  cancelled: '취소',
+  timeout: '시간 초과',
+  max_iterations: '호출 한도',
+  stuck: '진전 없음',
+  error: '오류',
+};
+
 /** Longest tool result preview kept for the view. */
 const DETAIL_LIMIT = 4000;
 
@@ -210,6 +220,31 @@ export class ChatModel {
       case 'file_changed':
         this.rows.push({ kind: 'file', preview: event.preview });
         return;
+      // Sub-agents show as tool rows of their own under the delegate_tasks row.
+      case 'subagent_start':
+        this.rows.push({
+          kind: 'tool',
+          callId: `${event.callId}:${event.index}`,
+          name: `하위 작업 ${event.index + 1}/${event.total}`,
+          summary: event.title,
+          result: '',
+          status: 'running',
+          detail: '',
+        });
+        return;
+      case 'subagent_step': {
+        const row = this.tool(`${event.callId}:${event.index}`);
+        if (!row) return;
+        row.result = `호출 ${event.iteration}${event.toolName ? ` · ${event.toolName}${event.summary ? ` ${event.summary}` : ''}` : ''}`;
+        return;
+      }
+      case 'subagent_end': {
+        const row = this.tool(`${event.callId}:${event.index}`);
+        if (!row) return;
+        row.status = event.status === 'completed' ? 'ok' : 'failed';
+        row.result = `${SUBAGENT_STATUS_TEXT[event.status] ?? event.status} · 호출 ${event.iterations}`;
+        return;
+      }
       case 'context_trimmed':
         this.addNotice(`오래된 메시지 ${event.droppedMessages}개를 이번 요청에서 뺐습니다.`);
         return;

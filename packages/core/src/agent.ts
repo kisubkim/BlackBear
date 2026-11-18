@@ -43,8 +43,9 @@ import type {
   ToolDenyReason,
 } from '@blackbear/policy';
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
-import { charSize } from './context/conversation.js';
-import type { Conversation } from './context/conversation.js';
+import { Conversation, charSize } from './context/conversation.js';
+import { SUBAGENT_SYSTEM, createDelegator } from './delegate.js';
+import type { SubagentOutcome } from './delegate.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type {
   LlmProvider,
@@ -57,6 +58,7 @@ import type {
 import {
   ChangeJournal,
   NO_PROJECT_FILES,
+  ToolRegistry,
   ensureProjectDirIgnored,
   inProjectDir,
   isProjectFilePath,
@@ -64,12 +66,13 @@ import {
 } from '@blackbear/tools';
 import type {
   ChangeRecord,
+  DelegatePort,
+  DelegateTask,
   ExecRunner,
   PreparedCall,
   ProjectFiles,
   Tool,
   ToolContext,
-  ToolRegistry,
   UserQuestionPort,
   WebAccess,
 } from '@blackbear/tools';
@@ -130,6 +133,8 @@ export interface AgentOptions {
   maxTokens?: number | undefined;
   /** Reasoning effort; omitted = the server's default (nothing is sent). */
   reasoningEffort?: ReasoningEffort | undefined;
+  /** Set on a sub-agent (ADR 0024): it cannot delegate again. */
+  subagent?: boolean;
 }
 
 /** Result of `Agent.compact`; on anything but "compacted" the conversation is unchanged. */
@@ -197,6 +202,8 @@ export class Agent {
   private readonly questions: UserQuestionPort | undefined;
   /** The running turn's time limit, paused while a person is being asked something. */
   private deadline: DeadlineSignal | undefined;
+  /** Token use of the running turn; sub-agents add theirs to it. */
+  private turnUsage: Usage | undefined;
   private readonly files: SensitivePathMatcher;
 
   constructor(
@@ -766,6 +773,7 @@ export class Agent {
     const toolSpecs: ToolSpec[] = provider.supportsTools ? this.offeredSpecs(scope) : [];
     const toolTokens = estimateToolSpecTokens(toolSpecs);
     const usage: Usage = { promptTokens: 0, completionTokens: 0 };
+    this.turnUsage = usage;
     let trimmedReported = false;
     let iterations = 0;
     const stuck = new StuckDetector();
@@ -974,8 +982,86 @@ export class Agent {
       return finish('error', toBlackbearError(err));
     } finally {
       if (this.deadline === deadline) this.deadline = undefined;
+      if (this.turnUsage === usage) this.turnUsage = undefined;
       deadline.dispose();
     }
+  }
+
+  /**
+   * Runs delegate_tasks' sub-agents (ADR 0024). Each is a new agent on the
+   * same server with a fresh conversation, read and web tools only, no
+   * questions, its own change journal and the admin's iteration limit. In
+   * research mode it runs in research mode too, so workspace content never
+   * meets web search.
+   */
+  private delegator(): DelegatePort {
+    const settings = this.options.policy.agent.subagents;
+    const model = settings.model ?? this.currentModel;
+    return createDelegator({
+      maxParallel: settings.maxParallel,
+      maxTasks: settings.maxTasks,
+      model,
+      events: this.options.events,
+      approvals: this.approvalPort,
+      logger: this.logger,
+      addUsage: (u) => {
+        if (!this.turnUsage) return;
+        this.turnUsage.promptTokens += u.promptTokens;
+        this.turnUsage.completionTokens += u.completionTokens;
+      },
+      runOne: async (task, io, signal) => this.runSubagent(task, model, io, signal),
+    });
+  }
+
+  private async runSubagent(
+    task: DelegateTask,
+    model: string,
+    io: { events: EventDispatcher; approvals: ApprovalPort },
+    signal: AbortSignal,
+  ): Promise<SubagentOutcome> {
+    const readOnly = new ToolRegistry(
+      this.options.tools
+        .list()
+        .filter(
+          (t) =>
+            (t.category === 'read' || t.category === 'network') &&
+            !t.capabilities.includes('user.ask') &&
+            !t.capabilities.includes('agent.delegate'),
+        ),
+    );
+    const research = isResearch(this.mode);
+    const web = this.webActive ? this.options.web : null;
+    // Everything the agent was given, minus the person's questions (a sub-agent
+    // stops instead of asking); approvals, commands and web are set below.
+    const base: AgentOptions = { ...this.options };
+    delete base.questions;
+    const child = new Agent(new Conversation(SUBAGENT_SYSTEM), {
+      ...base,
+      provider: this.provider,
+      model,
+      mode: research ? 'research' : 'plan',
+      tools: readOnly,
+      changes: new ChangeJournal(),
+      exec: null,
+      web,
+      webSearch: web !== null,
+      approvals: io.approvals,
+      events: io.events,
+      maxIterations: this.options.policy.agent.subagents.maxIterations,
+      contextTokens: this.contextTokens,
+      reasoningEffort: this.effort,
+      subagent: true,
+    });
+    await child.refreshProject();
+    const result = await child.runTurn(`# 작업: ${task.title}\n\n${task.instructions}`, signal);
+    return {
+      opId: result.opId,
+      status: result.status,
+      text: result.text,
+      iterations: result.iterations,
+      ...(result.usage ? { usage: result.usage } : {}),
+      ...(result.error ? { errorMessage: result.error.message } : {}),
+    };
   }
 
   /**
@@ -1087,6 +1173,8 @@ export class Agent {
       ...(this.execRunner ? { exec: this.execRunner } : {}),
       ...(this.webActive && this.options.web ? { web: this.options.web } : {}),
       ...(this.questions ? { questions: this.questions } : {}),
+      callId: call.id,
+      ...(this.options.subagent ? {} : { delegate: this.delegator() }),
     };
     const askNetwork = this.networkAsker(call.id, opId);
     if (askNetwork) ctx.askNetwork = askNetwork;

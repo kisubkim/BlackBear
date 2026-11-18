@@ -138,6 +138,8 @@ function setup(
     questions?: boolean;
     /** `/config` backend. */
     config?: ConfigPort;
+    /** Allow delegate_tasks (ADR 0024). */
+    delegate?: boolean;
   } = {},
 ) {
   const events = new EventDispatcher();
@@ -162,6 +164,7 @@ function setup(
           ...(options.exec ? ['run_command'] : []),
           ...(options.web ? ['web_search', 'web_fetch'] : []),
           ...(options.questions !== undefined ? ['ask_user'] : []),
+          ...(options.delegate ? ['delegate_tasks'] : []),
         ],
       },
       ...(options.web ? { web: { search: { url: 'http://127.0.0.1:9' } } } : {}),
@@ -1195,6 +1198,34 @@ describe('TUI', () => {
     await waitFor(() => screen().includes('끝났습니다'));
     expect(screen()).toMatch(/\[호출 1\/\d+\]/);
     expect(screen()).toMatch(/\[호출 2\/\d+\]/);
+    app.unmount();
+  });
+
+  it('shows a line per sub-agent of delegate_tasks and how it ended (ADR 0024)', async () => {
+    const { app, keys, screen } = setup({
+      delegate: true,
+      script: [
+        {
+          toolCalls: [
+            {
+              name: 'delegate_tasks',
+              arguments: { tasks: [{ title: '모듈 조사', instructions: 'packages를 살펴보기' }] },
+            },
+          ],
+        },
+        // The sub-agent (one task, so the script order is fixed): a look, then its answer.
+        { toolCalls: [{ name: 'list_dir', arguments: { path: '.' } }] },
+        { text: '하위 결과' },
+        { text: '모두 정리했습니다' },
+      ],
+    });
+    keys.send('조사해');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('모두 정리했습니다'));
+    expect(screen()).toContain('✓ 1/1 모듈 조사 · 호출 2');
+    expect(screen()).toContain('하위 작업 1개 중 1개 완료');
+    // The sub-agent's own text stays out of the conversation on screen.
+    expect(screen()).not.toContain('하위 결과');
     app.unmount();
   });
 

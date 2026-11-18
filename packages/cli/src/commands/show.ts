@@ -214,6 +214,15 @@ export function configShow(runtime: Runtime, json: boolean): number {
   return ExitCode.Ok;
 }
 
+/** Sub-agents (delegate_tasks, ADR 0024) in one line. */
+export function subagentText(policy: EffectivePolicy): string {
+  if (!policy.tools.allowed.includes('delegate_tasks')) {
+    return '하위 에이전트: 쓰지 않음 (관리자 정책 tools.allowed에 delegate_tasks 없음)';
+  }
+  const s = policy.agent.subagents;
+  return `하위 에이전트(읽기 전용): 최대 ${s.maxParallel}개 동시 · 한 번에 작업 ${s.maxTasks}개 · 작업당 모델 호출 ${s.maxIterations}회 · 모델 ${s.model ?? '대화와 같은 모델'}`;
+}
+
 function profileLine(id: string, p: ModelProfile): string {
   const name = id === '*' ? '* (그 밖의 모든 모델)' : id;
   return `  - ${name}: 최대 모드 ${MODE_LABEL[p.maxMode]}, 도구 [${p.tools.join(', ') || '없음'}], 모델 호출 한도 ${p.maxIterations ?? '제한 없음'}`;
@@ -324,6 +333,7 @@ export function policyLines(runtime: Runtime): string[] {
     '[에이전트]',
     `  모델 호출 한도(한 요청): ${policy.agent.maxIterations ?? '제한 없음(같은 동작 반복·연속 실패만 확인)'} (관리자 정책 ${policy.agent.adminMaxIterations ?? '없음'}${policy.agent.userMaxIterations === undefined ? '' : `, 사용자 설정 ${policy.agent.userMaxIterations}`})`,
     `  한도에 닿으면: ${policy.agent.askToContinue ? '대화형 실행에서 계속할지 물음' : '멈춤'}`,
+    `  ${subagentText(policy)}`,
   ];
   if (policy.notes.length > 0) {
     lines.push('', '[참고]', ...policy.notes.map((n) => `  - ${n.kind}: ${n.detail}`));
@@ -373,6 +383,9 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     '',
     '[웹 검색]',
     ...webLines(policy),
+    '',
+    '[하위 에이전트]',
+    `  ${subagentText(policy)}`,
     '',
     '[로그·텔레메트리]',
     ...observabilityLines(policy),

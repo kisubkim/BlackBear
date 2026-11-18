@@ -40,6 +40,8 @@ export const RESEARCH_CAPABILITIES: readonly string[] = [
   'web.access',
   'user.ask',
   'time.read',
+  // Sub-agents of a research turn run in research mode themselves (ADR 0024).
+  'agent.delegate',
 ];
 
 export function isResearch(mode: AgentMode): boolean {

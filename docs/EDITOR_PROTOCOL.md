@@ -31,7 +31,7 @@ VS Code 같은 편집기 확장이 흑곰을 쓰는 방법입니다. 설계 이�
 - `initialize`를 먼저 보내야 합니다. 이때 정책을 검사하고 모델 서버 연결을 준비합니다. 정책이 서버를 허용하지 않는 등 문제가 있으면 오류 응답(`-32000`, `data.code`에 `BB_` 코드)이 옵니다.
 - `prompt`는 한 번에 하나만 처리합니다. 응답 중에 또 보내면 `-32002` 오류입니다. 응답 중에도 `cancel`, 승인 답, 질문 답, `status`는 보낼 수 있습니다. `prompt`의 결과가 오면 그 응답은 끝난 것이라 바로 다음 요청을 보낼 수 있습니다.
 - `initialize`의 `capabilities.questions: true`는 편집기가 모델의 선택지 질문(§3.3)을 보여 줄 수 있다는 뜻입니다. 보내지 않으면 흑곰은 모델에 `ask_user` 도구를 주지 않습니다.
-- `features`: 이 흑곰이 지원하는 추가 기능(0.7.0부터 `["questions", "sessions"]`, 0.8.0부터 `"research"` 추가). 0.6.0은 이 값을 보내지 않으니, 없으면 지원하지 않는 것으로 봅니다.
+- `features`: 이 흑곰이 지원하는 추가 기능(0.7.0부터 `["questions", "sessions"]`, 0.8.0부터 `"research"`, 0.8.7부터 `"subagents"` 추가). 0.6.0은 이 값을 보내지 않으니, 없으면 지원하지 않는 것으로 봅니다.
 - `messages`: 흑곰이 이어서 연 대화(`--resume`, `--continue`)가 있으면 그 사용자·답변 글(`{ role: "user" | "assistant", text }` 배열). 도구 호출과 결과는 들어가지 않습니다.
 
 ### 2.1 저장된 대화
@@ -59,19 +59,24 @@ VS Code 같은 편집기 확장이 흑곰을 쓰는 방법입니다. 설계 이�
 
 응답이 진행되는 동안 에이전트 이벤트를 그대로 보냅니다. `params`가 이벤트이고 `type`으로 구분합니다.
 
-| `type`              | 내용                                                                |
-| ------------------- | ------------------------------------------------------------------- |
-| `turn_start`        | 응답 시작 (`opId`)                                                  |
-| `iteration_start`   | 모델 호출 시작 (`iteration`, `maxIterations`: 한도가 없으면 `null`) |
-| `assistant_delta`   | 응답 글자 조각 (`delta`)                                            |
-| `assistant_message` | 모델 응답 하나가 끝남 (`text`, `toolCallCount`)                     |
-| `tool_call`         | 도구 실행 (`callId`, `toolName`, `summary`)                         |
-| `tool_result`       | 도구 결과 (`ok`, `summary`, `detail`, `masked`)                     |
-| `tool_denied`       | 도구 거부 (`reason`)                                                |
-| `file_changed`      | 파일 변경 (`preview`: 경로, 추가·삭제 줄 수, diff, `by`)            |
-| `context_trimmed`   | 오래된 메시지 제외 (`droppedMessages`)                              |
-| `error`             | 오류 (`code`, `message`)                                            |
-| `turn_end`          | 응답 끝 (`status`, `iterations`, `usage?`)                          |
+| `type`              | 내용                                                                         |
+| ------------------- | ---------------------------------------------------------------------------- |
+| `turn_start`        | 응답 시작 (`opId`)                                                           |
+| `iteration_start`   | 모델 호출 시작 (`iteration`, `maxIterations`: 한도가 없으면 `null`)          |
+| `assistant_delta`   | 응답 글자 조각 (`delta`)                                                     |
+| `assistant_message` | 모델 응답 하나가 끝남 (`text`, `toolCallCount`)                              |
+| `tool_call`         | 도구 실행 (`callId`, `toolName`, `summary`)                                  |
+| `tool_result`       | 도구 결과 (`ok`, `summary`, `detail`, `masked`)                              |
+| `tool_denied`       | 도구 거부 (`reason`)                                                         |
+| `file_changed`      | 파일 변경 (`preview`: 경로, 추가·삭제 줄 수, diff, `by`)                     |
+| `context_trimmed`   | 오래된 메시지 제외 (`droppedMessages`)                                       |
+| `error`             | 오류 (`code`, `message`)                                                     |
+| `turn_end`          | 응답 끝 (`status`, `iterations`, `usage?`)                                   |
+| `subagent_start`    | 하위 에이전트 시작 (`callId`, `index`(0부터), `total`, `title`)              |
+| `subagent_step`     | 하위 에이전트 진행 (`callId`, `index`, `iteration`, `toolName?`, `summary?`) |
+| `subagent_end`      | 하위 에이전트 끝 (`callId`, `index`, `status`, `iterations`, `usage?`)       |
+
+`subagent_*`는 0.8.7부터이고 `features`에 `"subagents"`가 있습니다(ADR 0024). `callId`는 그 하위 에이전트들을 띄운 `delegate_tasks`의 `tool_call`과 같습니다. 모르는 `type`은 무시하면 됩니다.
 
 ### 3.2 `approval` 요청
 

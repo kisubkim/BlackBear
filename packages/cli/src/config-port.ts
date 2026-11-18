@@ -169,6 +169,12 @@ export function adminRows(runtime: Runtime): TableRow[] {
           ? '제한 없음(같은 동작 반복·연속 실패만 확인)'
           : `${policy.agent.adminMaxIterations}회, 한도에서 ${policy.agent.askToContinue ? '계속할지 물음' : '멈춤'}`,
     },
+    {
+      label: '하위 에이전트',
+      value: policy.tools.allowed.includes('delegate_tasks')
+        ? `읽기 전용, 최대 ${policy.agent.subagents.maxParallel}개 동시 · 작업 ${policy.agent.subagents.maxTasks}개 · 작업당 ${policy.agent.subagents.maxIterations}회`
+        : '쓰지 않음',
+    },
   ];
 }
 

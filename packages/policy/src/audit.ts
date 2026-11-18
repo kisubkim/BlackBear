@@ -91,6 +91,16 @@ export type SecurityAuditEvent =
   | { type: 'file.undone'; pathHash: string; deleted: boolean }
   /** A commit made by git_commit; the message and paths are not recorded. */
   | { type: 'git.committed'; tool: string; callId: string; fileCount: number; commit: string }
+  /** One sub-agent of a delegate_tasks call finished (ADR 0024); no task text. */
+  | {
+      type: 'agent.subagent';
+      callId: string;
+      index: number;
+      total: number;
+      status: string;
+      iterations: number;
+      model: string;
+    }
   /** A command run by run_command; never the command text or its output (only a hash). */
   | {
       type: 'exec.finished';
@@ -177,6 +187,7 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'file.write_rejected': 'warn',
   'file.undone': 'info',
   'git.committed': 'info',
+  'agent.subagent': 'info',
   'exec.finished': 'info',
   'exec.network_asked': 'warn',
   'web.searched': 'info',

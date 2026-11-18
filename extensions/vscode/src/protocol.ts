@@ -121,7 +121,18 @@ export type AgentEvent =
   | { type: 'file_changed'; callId: string; toolName: string; preview: ChangePreview }
   | { type: 'context_trimmed'; droppedMessages: number }
   | { type: 'error'; code: string; message: string }
-  | { type: 'turn_end'; status: string; iterations: number };
+  | { type: 'turn_end'; status: string; iterations: number }
+  /** Sub-agents of delegate_tasks (feature "subagents"). */
+  | { type: 'subagent_start'; callId: string; index: number; total: number; title: string }
+  | {
+      type: 'subagent_step';
+      callId: string;
+      index: number;
+      iteration: number;
+      toolName?: string;
+      summary?: string;
+    }
+  | { type: 'subagent_end'; callId: string; index: number; status: string; iterations: number };
 
 /** Same names and descriptions as the terminal (policy MODE_LABEL / MODE_DESCRIPTION). */
 export const MODE_LABELS: Readonly<Record<string, string>> = {

@@ -17,7 +17,9 @@ export type ToolCapability =
   | 'shell.exec'
   | 'web.access'
   /** Asks the person a question (ask_user, ADR 0019); no effect outside the conversation. */
-  | 'user.ask';
+  | 'user.ask'
+  /** Runs read-only sub-agents (delegate_tasks, ADR 0024); they get only read and web tools. */
+  | 'agent.delegate';
 
 export interface ToolPermissionSubject {
   name: string;

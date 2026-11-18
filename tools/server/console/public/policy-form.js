@@ -203,6 +203,33 @@ export function renderPolicyForm(container, target, changed) {
       ),
       f.bool('agent.askToContinue', '한도·막힘에서 계속할지 묻기', true),
     ),
+    section(
+      '하위 에이전트 (agent.subagents)',
+      h(
+        'p',
+        { class: 'muted' },
+        '도구 목록에서 "하위 에이전트에 맡기기"(delegate_tasks)를 켜야 씁니다. 하위 에이전트는 읽기·검색만 합니다.',
+      ),
+      f.number(
+        'agent.subagents.maxParallel',
+        '동시에 도는 수',
+        { min: 1, max: 8, def: 3 },
+        'LLM 서버가 동시 요청을 처리할 수 있는 만큼(Ollama는 OLLAMA_NUM_PARALLEL)',
+      ),
+      f.number('agent.subagents.maxTasks', '한 번에 맡길 작업 수', { min: 1, max: 16, def: 6 }),
+      f.number(
+        'agent.subagents.maxIterations',
+        '작업당 모델 호출 한도',
+        { min: 1, max: 200, def: 20 },
+        '한도에 닿으면 묻지 않고 멈춤',
+      ),
+      f.text(
+        'agent.subagents.model',
+        '하위 에이전트 모델',
+        { placeholder: '비우면 대화와 같은 모델' },
+        '모델 프로필(modelProfiles)에 있어야 합니다',
+      ),
+    ),
     h(
       'p',
       { class: 'muted' },

@@ -25,9 +25,10 @@ export const PROTOCOL_VERSION = 1;
  * `initialize` result (`features`): model questions (when the client says it
  * can show them), the saved-conversation list, and research mode (a mode
  * whose change may empty the conversation: `setMode` then says
- * `conversationReset: true`).
+ * `conversationReset: true`), and sub-agents (`subagent_start`, `_step`,
+ * `_end` events of delegate_tasks, ADR 0024; older clients ignore them).
  */
-export const PROTOCOL_FEATURES = ['questions', 'sessions', 'research'] as const;
+export const PROTOCOL_FEATURES = ['questions', 'sessions', 'research', 'subagents'] as const;
 
 /** Longest typed answer accepted for a model question. */
 const ANSWER_MAX_CHARS = 2000;

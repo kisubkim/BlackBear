@@ -203,6 +203,34 @@ describe('ChatModel', () => {
     expect(m.busy).toBe(false);
   });
 
+  it('shows each sub-agent of delegate_tasks as a row that follows its progress', () => {
+    const m = new ChatModel();
+    m.apply({ type: 'subagent_start', callId: 'c9', index: 0, total: 2, title: '모듈 조사' });
+    m.apply({
+      type: 'subagent_step',
+      callId: 'c9',
+      index: 0,
+      iteration: 2,
+      toolName: 'read_file',
+      summary: 'a.ts',
+    });
+    expect(m.snapshot().rows[0]).toMatchObject({
+      kind: 'tool',
+      name: '하위 작업 1/2',
+      summary: '모듈 조사',
+      status: 'running',
+      result: '호출 2 · read_file a.ts',
+    });
+    m.apply({
+      type: 'subagent_end',
+      callId: 'c9',
+      index: 0,
+      status: 'max_iterations',
+      iterations: 5,
+    });
+    expect(m.snapshot().rows[0]).toMatchObject({ status: 'failed', result: '호출 한도 · 호출 5' });
+  });
+
   it('keeps open approvals until they are closed, and clears them on a new conversation', () => {
     const m = new ChatModel();
     m.openApproval('bb-1', { tool: 'create_file', category: 'write', summary: 'a.txt' });

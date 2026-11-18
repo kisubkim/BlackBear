@@ -123,6 +123,7 @@ export const TOOL_LABEL = {
   run_command: '명령 실행',
   web_search: '웹 검색',
   web_fetch: '웹 페이지 열기',
+  delegate_tasks: '하위 에이전트에 맡기기',
 };
 
 /** Header links: who is signed in. */

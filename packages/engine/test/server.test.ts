@@ -275,6 +275,7 @@ describe('serve --stdio additions: questions and saved conversations', () => {
       'questions',
       'sessions',
       'research',
+      'subagents',
     ]);
     s.input.send(req(2, 'prompt', { text: '골라' }));
     const q = await s.waitFor((m) => m.method === 'question');

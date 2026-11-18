@@ -34,7 +34,8 @@
       "git_commit",
       "run_command",
       "web_search",
-      "web_fetch"
+      "web_fetch",
+      "delegate_tasks"
     ]
   },
   "modes": {
@@ -69,6 +70,7 @@
     "maxRetentionDays": 30
   },
   "agent": {
-    "askToContinue": true
+    "askToContinue": true,
+    "subagents": { "maxParallel": 3, "maxTasks": 6, "maxIterations": 20 }
   }
 }

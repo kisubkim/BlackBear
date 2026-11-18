@@ -45,7 +45,8 @@
       "git_commit",
       "run_command",
       "web_search",
-      "web_fetch"
+      "web_fetch",
+      "delegate_tasks"
     ],
     "askUser": true
   },
@@ -96,6 +97,7 @@
     "maxTextKB": 1024
   },
   "agent": {
-    "askToContinue": true
+    "askToContinue": true,
+    "subagents": { "maxParallel": 4, "maxTasks": 8, "maxIterations": 20 }
   }
 }

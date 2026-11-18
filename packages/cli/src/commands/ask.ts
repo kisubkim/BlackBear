@@ -78,6 +78,17 @@ export async function ask(
   events.on('tool_denied', (e) =>
     io.stderr.write(`[도구] ${e.toolName} 거부: ${deniedText(e.reason)}\n`),
   );
+  // Sub-agents (ADR 0024): one line when each starts and ends, not every step.
+  const titles = new Map<string, string>();
+  events.on('subagent_start', (e) => {
+    titles.set(`${e.callId}:${e.index}`, e.title);
+    io.stderr.write(`[하위 작업 ${e.index + 1}/${e.total}] ${e.title} 시작\n`);
+  });
+  events.on('subagent_end', (e) =>
+    io.stderr.write(
+      `[하위 작업 ${e.index + 1}] ${titles.get(`${e.callId}:${e.index}`) ?? ''} ${e.status === 'completed' ? '완료' : `멈춤(${e.status})`} · 모델 호출 ${e.iterations}회\n`,
+    ),
+  );
 
   const result = await session.agent.runTurn(prompt, signal).finally(() => session.close());
   await telemetry.shutdown();

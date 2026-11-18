@@ -19,5 +19,6 @@ export * from './exec/installer.js';
 export * from './project-files.js';
 export * from './web.js';
 export * from './ask-user.js';
+export * from './delegate-tasks.js';
 export * from './attachments.js';
 export * from './exec/policy-acl.js';

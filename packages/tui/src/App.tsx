@@ -5,7 +5,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Text, useApp, useCursor, useStdout } from 'ink';
 import { APPROVAL_DENY_TEXT, MODE_LABEL, TOOL_REASON_TEXT, isResearch } from '@blackbear/policy';
 import { estimateTextTokens } from '@blackbear/core';
-import type { Agent, ContextUsage, EventDispatcher, ToolDeniedReason } from '@blackbear/core';
+import type {
+  Agent,
+  ContextUsage,
+  EventDispatcher,
+  ToolDeniedReason,
+  TurnStatus,
+} from '@blackbear/core';
 import { attachmentBlock } from '@blackbear/tools';
 import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage, ImageAttachment } from '@blackbear/providers';
@@ -191,6 +197,15 @@ export interface AppProps {
 }
 
 const APP_NAME = 'Blackbear';
+
+/** Why a sub-agent stopped (delegate_tasks, ADR 0024). */
+const SUBAGENT_STATUS_TEXT: Partial<Record<TurnStatus, string>> = {
+  cancelled: '취소',
+  timeout: '시간 초과',
+  max_iterations: '호출 한도',
+  stuck: '진전 없음',
+  error: '오류',
+};
 
 const ESC_CHAR = String.fromCharCode(27);
 /** Background of the user's own input rows (dark gray, readable with white text). */
@@ -975,6 +990,8 @@ export function App(props: AppProps) {
   const [expanded, setExpanded] = useState(false);
   // Transcript line of each running tool call, updated when its result arrives.
   const toolLines = useRef(new Map<string, { id: number; label: string }>());
+  /** One line per sub-agent of a delegate_tasks call (ADR 0024), keyed "callId:index". */
+  const subagentLines = useRef(new Map<string, { id: number; head: string }>());
 
   const push = useCallback((kind: LineKind, text: string, detail?: string) => {
     const id = nextId.current++;
@@ -1164,6 +1181,32 @@ export function App(props: AppProps) {
         if (line) updateLine(line.id, text, e.ok ? e.detail : undefined);
         else push('tool', text);
         toolLines.current.delete(e.callId);
+      }),
+      events.on('subagent_start', (e) => {
+        const head = `${e.index + 1}/${e.total} ${sanitizeForScreen(e.title)}`;
+        subagentLines.current.set(`${e.callId}:${e.index}`, {
+          id: push('tool', `   ◐ ${head} · 시작`),
+          head,
+        });
+      }),
+      events.on('subagent_step', (e) => {
+        const line = subagentLines.current.get(`${e.callId}:${e.index}`);
+        if (!line) return;
+        const doing = e.toolName
+          ? ` · ${e.toolName}${e.summary ? ` ${sanitizeForScreen(e.summary)}` : ''}`
+          : ' · 생각 중';
+        updateLine(line.id, `   ◐ ${line.head} · 호출 ${e.iteration}${doing}`);
+      }),
+      events.on('subagent_end', (e) => {
+        const key = `${e.callId}:${e.index}`;
+        const line = subagentLines.current.get(key);
+        if (!line) return;
+        const text =
+          e.status === 'completed'
+            ? `   ✓ ${line.head} · 호출 ${e.iterations}`
+            : `   ✗ ${line.head} · ${SUBAGENT_STATUS_TEXT[e.status] ?? e.status} · 호출 ${e.iterations}`;
+        updateLine(line.id, text);
+        subagentLines.current.delete(key);
       }),
       events.on('file_changed', (e) => {
         const { preview } = e;

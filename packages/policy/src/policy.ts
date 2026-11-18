@@ -33,7 +33,7 @@ export function iterationLimits(
   admin: number | undefined,
   user: number | undefined,
   notes: PolicyNote[],
-): Omit<EffectivePolicy['agent'], 'askToContinue'> {
+): Omit<EffectivePolicy['agent'], 'askToContinue' | 'subagents'> {
   const ceiling = admin === undefined ? null : Math.min(admin, HARD_MAX_ITERATIONS);
   if (user === undefined) return { maxIterations: ceiling, adminMaxIterations: ceiling };
   if (ceiling !== null && user > ceiling) {
@@ -54,6 +54,35 @@ export function lowerLimit(a: number | null, b: number | null | undefined): numb
 
 /** The question tool that is on by default (ADR 0019). */
 export const ASK_USER_TOOL = 'ask_user';
+
+/** Sub-agent settings (ADR 0024); the user may only lower `maxParallel`. */
+export interface SubagentPolicy {
+  maxParallel: number;
+  maxTasks: number;
+  maxIterations: number;
+  /** null = the agent's own model. */
+  model: string | null;
+}
+
+export function resolveSubagents(
+  admin: AdminPolicy['agent']['subagents'] | undefined,
+  user: number | undefined,
+  notes: PolicyNote[],
+): SubagentPolicy {
+  const a = admin ?? { maxParallel: 3, maxTasks: 6, maxIterations: 20 };
+  if (user !== undefined && user > a.maxParallel) {
+    notes.push({
+      kind: 'user_limit_capped',
+      detail: `agent.subagents.maxParallel ${user} → ${a.maxParallel}`,
+    });
+  }
+  return {
+    maxParallel: user === undefined ? a.maxParallel : Math.min(user, a.maxParallel),
+    maxTasks: a.maxTasks,
+    maxIterations: Math.min(a.maxIterations, HARD_MAX_ITERATIONS),
+    model: a.model ?? null,
+  };
+}
 
 /**
  * Policy precedence (highest first). Resolution is deterministic: inputs are
@@ -149,6 +178,8 @@ export interface EffectivePolicy {
     userMaxIterations?: number;
     /** Ask to go on when an interactive turn reaches the limit (admin `agent.askToContinue`). */
     askToContinue: boolean;
+    /** Read-only helpers run side by side (`delegate_tasks`, ADR 0024). */
+    subagents: SubagentPolicy;
   };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
   /** Files pasted with Alt+V. */
@@ -281,6 +312,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       agent: {
         ...iterationLimits(undefined, user.config.agent.maxIterations, notes),
         askToContinue: false,
+        subagents: resolveSubagents(undefined, user.config.agent.subagents.maxParallel, notes),
       },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
@@ -348,6 +380,11 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   const agent = {
     ...iterationLimits(policy.agent.maxIterations, user.config.agent.maxIterations, notes),
     askToContinue: policy.agent.askToContinue,
+    subagents: resolveSubagents(
+      policy.agent.subagents,
+      user.config.agent.subagents.maxParallel,
+      notes,
+    ),
   };
   const { maxIterations } = agent;
 

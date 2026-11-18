@@ -397,7 +397,7 @@ describe('extension client: questions and saved conversations', () => {
       handlers: r.handlers,
     });
     const info = await client.start();
-    expect(info.features).toEqual(['questions', 'sessions', 'research']);
+    expect(info.features).toEqual(['questions', 'sessions', 'research', 'subagents']);
     const turn = client.prompt('골라');
     await waitUntil(() => r.questions.length === 1);
     expect(r.questions[0]!.question).toEqual({ question: '어느 쪽?', options: ['왼쪽', '오른쪽'] });

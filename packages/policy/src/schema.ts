@@ -27,6 +27,10 @@ export const DEFAULT_LOG_FILE_MB = 20;
 
 export const iterations = z.number().int().min(1).max(HARD_MAX_ITERATIONS);
 
+/** Ceilings of the sub-agent settings (ADR 0024). */
+export const MAX_SUBAGENTS_PARALLEL = 8;
+export const MAX_SUBAGENT_TASKS = 16;
+
 export const filePatterns = z.array(z.string().min(1).max(256)).default([]);
 
 const port = z.number().int().min(1).max(65535);
@@ -316,6 +320,23 @@ export const AdminPolicySchema = z
          * person whether to go on for another maxIterations calls. false = stop.
          */
         askToContinue: z.boolean().default(true),
+        /**
+         * Sub-agents (`delegate_tasks`, ADR 0024): read-only helpers the agent
+         * runs side by side. Offered only when `tools.allowed` lists the tool.
+         */
+        subagents: z
+          .object({
+            /** How many run at the same time on the LLM server. */
+            maxParallel: z.number().int().min(1).max(MAX_SUBAGENTS_PARALLEL).default(3),
+            /** Tasks in one delegation. */
+            maxTasks: z.number().int().min(1).max(MAX_SUBAGENT_TASKS).default(6),
+            /** Model calls of one sub-agent; it stops (never asks) at the limit. */
+            maxIterations: iterations.default(20),
+            /** Model the sub-agents use (needs its own profile); omitted = the agent's model. */
+            model: z.string().min(1).max(200).optional(),
+          })
+          .strict()
+          .default({}),
       })
       .strict()
       .default({}),
@@ -432,6 +453,11 @@ export const UserConfigSchema = z
             .default(DEFAULT_TURN_TIMEOUT_MS),
           maxContextChars: z.number().int().min(1_000).default(120_000),
           systemPrompt: z.string().max(20_000).optional(),
+          /** Fewer sub-agents at a time than the admin allows (never more). */
+          subagents: z
+            .object({ maxParallel: z.number().int().min(1).max(MAX_SUBAGENTS_PARALLEL).optional() })
+            .strict()
+            .default({}),
         })
         .strict()
         .default({}),

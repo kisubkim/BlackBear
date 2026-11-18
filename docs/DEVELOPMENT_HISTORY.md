@@ -6,6 +6,24 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-18 · 하위 에이전트 위임 (멀티 에이전트 1단계, ADR 0024)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 요청: 작업 하나가 끝나야 다음을 하는 방식 대신 멀티 에이전트로 구동하도록 CLI 개선, 조사해서 계획부터.
+- 사람의 결정: 위임형 먼저(작업 큐는 다음 단계), 1단계 하위 에이전트는 읽기 전용. 계획 승인 후 구현.
+- 산출
+  - 도구 `delegate_tasks`(`packages/tools/src/delegate-tasks.ts`)
+  - 실행(`packages/core/src/delegate.ts`, `Agent.runSubagent`): 새 대화, 읽기·웹 도구만, Plan(조사 모드면 조사), 깊이 1, 동시 실행 상한, 승인 줄 세우기, 취소 전파, 사용량 합산
+  - 정책 `agent.subagents`(maxParallel·maxTasks·maxIterations·model, 사용자는 maxParallel 낮추기만)
+  - 감사 `agent.subagent`
+  - 이벤트 `subagent_start/_step/_end`
+  - 화면: TUI 하위 작업 줄, `blackbear ask` 진행 줄, 편집기 기능 `subagents`, VS Code 행
+  - 표시: `policy check`·`policy show`·`/status`, 예시 정책(allow-all, auto-bounded), 운영 콘솔 양식
+- 확인: 단위 테스트(core 10, TUI, VS Code, 정책), 로컬 Ollama gemma4:12b로 하위 에이전트 3개 동시 실행(44초).
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-17 · 0.8.6 릴리스
 
 - 사람의 결정: 화면 캡처를 문서에 넣어 커밋하고, main에 병합해 0.8.6 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).

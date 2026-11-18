@@ -82,6 +82,35 @@ export type AgentEvent =
       estimatedTokens: number;
     }
   | { type: 'error'; opId: string; code: ErrorCode; message: string }
+  /** A sub-agent of a delegate_tasks call started (ADR 0024). `index` counts from 0. */
+  | {
+      type: 'subagent_start';
+      opId: string;
+      callId: string;
+      index: number;
+      total: number;
+      /** The task's short name from the model (display only; never logged). */
+      title: string;
+    }
+  /** What a sub-agent is doing: a new model call, or a tool it called (display only). */
+  | {
+      type: 'subagent_step';
+      opId: string;
+      callId: string;
+      index: number;
+      iteration: number;
+      toolName?: string;
+      summary?: string;
+    }
+  | {
+      type: 'subagent_end';
+      opId: string;
+      callId: string;
+      index: number;
+      status: TurnStatus;
+      iterations: number;
+      usage?: Usage;
+    }
   | {
       type: 'turn_end';
       opId: string;

@@ -101,6 +101,14 @@ L1은 흑곰 자체를 우회하는 프로그램을 막지 못합니다. 정책�
 | `run_command`                                                        | 실행     | 명령 실행. `execution.shell`도 켜야 함                                                                                            |
 | `web_search`, `web_fetch`                                            | 네트워크 | 웹 검색·페이지 열기. `web.search`도 있어야 함                                                                                     |
 | `ask_user`                                                           | 읽기     | 모델이 선택지를 주고 사용자에게 묻기(대화 화면에서만, [ADR 0019](ADR/0019-ask-user.md)). **기본으로 켜짐**, 목록에 적지 않아도 됨 |
+| `delegate_tasks`                                                     | 읽기     | 읽기 전용 하위 에이전트 여러 개에게 동시에 나눠 맡기기([ADR 0024](ADR/0024-subagents.md)). 기본 꺼짐                              |
+
+`delegate_tasks`(읽기 범주)는 큰 요청을 **하위 에이전트 여러 개**에게 동시에 나눠 맡깁니다([ADR 0024](ADR/0024-subagents.md)). 기본으로 꺼져 있어 `allowed`에 적어야 켜집니다.
+
+- 하위 에이전트는 이 목록의 **읽기·웹 도구만** 받습니다. 파일 쓰기·커밋·명령 실행·`ask_user`·다시 맡기기는 받지 않습니다.
+- 모드는 Plan이고, 대화가 자료 조사 모드면 조사 모드입니다. 같은 모델 프로필과 승인 규칙을 따릅니다.
+- 동시 수와 한도는 `agent.subagents`로 정합니다(아래 "그 밖의 항목").
+- 같은 LLM 서버에 요청이 동시에 가므로 서버가 동시 처리를 할 수 있는지 확인하세요. vLLM은 기본으로 되고, Ollama는 `OLLAMA_NUM_PARALLEL`을 설정합니다.
 
 `ask_user`는 파일·명령·네트워크에 접근하지 않아 기본으로 켜져 있습니다. 끄려면 `"tools": { "askUser": false }`로 둡니다. 이때는 `allowed`에 적어도 켜지지 않습니다.
 
@@ -194,17 +202,21 @@ AppContainer의 허용 목록(0.8.2부터, [ADR 0021](ADR/0021-boundaries-instea
 
 ### 그 밖의 항목
 
-| 항목                           | 기본 | 설명                                                                                                                                                                          |
-| ------------------------------ | ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session.persistence`          | true | 대화를 PC에 저장할지                                                                                                                                                          |
-| `session.maxRetentionDays`     | 30   | 대화 보관 상한(일)                                                                                                                                                            |
-| `logging.maxRetentionDays`     | 30   | 로그 보관 상한(일)                                                                                                                                                            |
-| `attachments.outsideWorkspace` | true | Alt+V로 작업 폴더 밖 파일 첨부 허용                                                                                                                                           |
-| `attachments.maxTextKB`        | 1024 | 첨부 텍스트 크기 상한(KB)                                                                                                                                                     |
-| `agent.maxIterations`          | 없음 | 한 요청에서 묻지 않고 모델을 부르는 최대 횟수(상한 200). 적지 않으면 세지 않음. 같은 동작 반복·연속 실패는 항상 따로 막음([ADR 0020](ADR/0020-iteration-limit-and-config.md)) |
-| `agent.askToContinue`          | true | 한도에 닿으면 대화형 실행에서 "계속할까요?"를 물음. false면 멈춤([ADR 0020](ADR/0020-iteration-limit-and-config.md))                                                          |
-| `telemetry.otlp`               | 없음 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측))                                                                                                                    |
-| `updates`                      | 꺼짐 | 새 버전 확인·설치([7.2](#72-흑곰이-스스로-확인설치-updates-adr-0015))                                                                                                         |
+| 항목                            | 기본 | 설명                                                                                                                                                                                               |
+| ------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.persistence`           | true | 대화를 PC에 저장할지                                                                                                                                                                               |
+| `session.maxRetentionDays`      | 30   | 대화 보관 상한(일)                                                                                                                                                                                 |
+| `logging.maxRetentionDays`      | 30   | 로그 보관 상한(일)                                                                                                                                                                                 |
+| `attachments.outsideWorkspace`  | true | Alt+V로 작업 폴더 밖 파일 첨부 허용                                                                                                                                                                |
+| `attachments.maxTextKB`         | 1024 | 첨부 텍스트 크기 상한(KB)                                                                                                                                                                          |
+| `agent.maxIterations`           | 없음 | 한 요청에서 묻지 않고 모델을 부르는 최대 횟수(상한 200). 적지 않으면 세지 않음. 같은 동작 반복·연속 실패는 항상 따로 막음([ADR 0020](ADR/0020-iteration-limit-and-config.md))                      |
+| `agent.askToContinue`           | true | 한도에 닿으면 대화형 실행에서 "계속할까요?"를 물음. false면 멈춤([ADR 0020](ADR/0020-iteration-limit-and-config.md))                                                                               |
+| `agent.subagents.maxParallel`   | 3    | 하위 에이전트(`delegate_tasks`, 읽기 전용)가 동시에 도는 수(1~8). LLM 서버가 동시 요청을 처리할 수 있는 만큼. Ollama는 `OLLAMA_NUM_PARALLEL`. 사용자는 낮추기만([ADR 0024](ADR/0024-subagents.md)) |
+| `agent.subagents.maxTasks`      | 6    | 한 번에 맡길 수 있는 작업 수(1~16)                                                                                                                                                                 |
+| `agent.subagents.maxIterations` | 20   | 하위 에이전트 하나의 모델 호출 한도. 닿으면 묻지 않고 멈춤                                                                                                                                         |
+| `agent.subagents.model`         | 없음 | 하위 에이전트가 쓸 모델(같은 서버, `modelProfiles`에 있어야 함). 없으면 대화와 같은 모델                                                                                                           |
+| `telemetry.otlp`                | 없음 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측))                                                                                                                                         |
+| `updates`                       | 꺼짐 | 새 버전 확인·설치([7.2](#72-흑곰이-스스로-확인설치-updates-adr-0015))                                                                                                                              |
 
 ---
 
