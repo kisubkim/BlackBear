@@ -55,6 +55,10 @@ export function lowerLimit(a: number | null, b: number | null | undefined): numb
 /** The question tool that is on by default (ADR 0019). */
 export const ASK_USER_TOOL = 'ask_user';
 
+/** Brings writing sub-agents' changes in (ADR 0026); never listed by hand. */
+export const APPLY_CHANGES_TOOL = 'apply_changes';
+const WRITE_TOOLS = ['edit_file', 'create_file'];
+
 /** Sub-agent settings (ADR 0024); the user may only lower `maxParallel`. */
 export interface SubagentPolicy {
   maxParallel: number;
@@ -393,7 +397,15 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   const disabled = new Set(user.config.restrictions.disabledTools);
   // ask_user is on unless the admin turns it off (ADR 0019); the user may still disable it.
   const askUser = policy.tools.askUser ? [ASK_USER_TOOL] : [];
-  const adminTools = [...policy.tools.allowed.filter((t) => t !== ASK_USER_TOOL), ...askUser];
+  // apply_changes goes with writing sub-agents (ADR 0026): delegation plus a file-writing tool.
+  const canApply = (list: readonly string[]): boolean =>
+    list.includes('delegate_tasks') && WRITE_TOOLS.some((t) => list.includes(t));
+  const applyChanges = canApply(policy.tools.allowed) ? [APPLY_CHANGES_TOOL] : [];
+  const adminTools = [
+    ...policy.tools.allowed.filter((t) => t !== ASK_USER_TOOL && t !== APPLY_CHANGES_TOOL),
+    ...askUser,
+    ...applyChanges,
+  ];
   const tools = sortedUnique(adminTools.filter((t) => !disabled.has(t)));
 
   const agent = {
@@ -414,7 +426,13 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     const input = policy.modelProfiles[id];
     if (!input) continue;
     // A profile with its own tool list still gets ask_user while it is on.
-    const requested = input.tools ? [...input.tools, ...askUser] : tools;
+    const requested = input.tools
+      ? [
+          ...input.tools.filter((t) => t !== APPLY_CHANGES_TOOL),
+          ...askUser,
+          ...(canApply(input.tools) ? applyChanges : []),
+        ]
+      : tools;
     for (const t of requested) {
       if (!adminTools.includes(t)) {
         notes.push({ kind: 'profile_tool_not_allowed', detail: `${id}: ${t}` });

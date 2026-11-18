@@ -220,12 +220,42 @@ export interface TaskView {
   sessionId?: string;
   answer?: string;
   error?: string;
+  /** Works in a copy of the workspace (ADR 0026). */
+  isolated?: boolean;
+  /** What the copy changed (isolated tasks, once ended). */
+  changes?: {
+    path: string;
+    kind: 'added' | 'modified' | 'deleted';
+    added: number;
+    removed: number;
+  }[];
+  /** The copy's changes went in, or were thrown away. */
+  outcome?: 'applied' | 'discarded';
+}
+
+/** A file an isolated task would write into the workspace (`/task diff`). */
+export interface TaskFileDiff {
+  path: string;
+  created: boolean;
+  added: number;
+  removed: number;
+  lines: readonly string[];
 }
 
 export interface TaskPort {
   /** Tasks at once (admin agent.tasks.maxParallel, lowered by the user); 0 = off. */
   readonly maxParallel: number;
-  add(prompt: string, mode: AgentMode): TaskView;
+  add(prompt: string, mode: AgentMode, options?: { isolated?: boolean }): TaskView;
+  /** An ended isolated task's changes against the workspace as it is now. */
+  diff(id: number): Promise<{
+    files: TaskFileDiff[];
+    conflicts: string[];
+    skipped: { path: string; reason: string }[];
+  }>;
+  /** Writes them into the workspace after one approval; returns lines to show. */
+  apply(id: number, signal: AbortSignal): Promise<string[]>;
+  /** Throws the copy away. */
+  discard(id: number): Promise<void>;
   list(): TaskView[];
   get(id: number): TaskView | undefined;
   cancel(id: number): boolean;
@@ -1416,15 +1446,58 @@ const config: SlashCommand<AppContext> = {
 
 const TASK_ICON: Readonly<Record<string, string>> = { queued: '…', running: '◐', completed: '✓' };
 
-/** `/task` (ADR 0025): whole requests running in conversations of their own. */
+/** "변경 3개(복사본)" for a task that worked in a copy. */
+function copyText(t: TaskView): string {
+  if (!t.isolated) return '';
+  if (t.outcome === 'applied') return '변경 합침';
+  if (t.outcome === 'discarded') return '변경 버림';
+  if (t.changes === undefined) return '복사본에서 작업';
+  return t.changes.length === 0
+    ? '변경 없음'
+    : `복사본 변경 ${t.changes.length}개 (/task diff ${t.id})`;
+}
+
+function addTask(port: TaskPort, ctx: AppContext, io: CommandIo, text: string): void {
+  let request = text;
+  let isolated: boolean | undefined;
+  const flag = /^--(here|copy)\s+/.exec(request);
+  if (flag) {
+    isolated = flag[1] === 'copy';
+    request = request.slice(flag[0].length);
+  }
+  if (request.trim() === '') {
+    io.print(
+      'error',
+      '사용법: /task add [--here|--copy] <요청>  예) /task add packages/tools 의 테스트 실패 원인 찾아 고쳐 줘',
+    );
+    return;
+  }
+  try {
+    const t = port.add(request, ctx.agent.mode, isolated === undefined ? {} : { isolated });
+    const where = t.isolated
+      ? '작업 폴더의 복사본에서 진행하고, 끝나면 /task diff·/task apply 로 확인해 합칩니다'
+      : '이 작업 폴더에서 바로 진행합니다';
+    io.print(
+      'info',
+      `작업 #${t.id}을 줄 세웠습니다(${MODE_LABEL[t.mode]} 모드, ${where}). 승인 질문은 [작업 #${t.id}]를 붙여 이 화면에 옵니다. 진행: /task · 결과: /task show ${t.id}`,
+    );
+  } catch (err) {
+    io.print('error', err instanceof Error ? err.message : String(err));
+  }
+}
+
+/** `/task` (ADR 0025, 0026): whole requests running in conversations of their own. */
 const task: SlashCommand<AppContext> = {
   name: 'task',
   aliases: ['tasks'],
-  args: '[add <요청>|show <번호>|cancel <번호|all>]',
+  args: '[add <요청>|show|diff|apply|discard <번호>|cancel <번호|all>]',
   description: '백그라운드 작업: 요청을 따로 돌리고 이 대화는 계속 (값 없이 = 목록)',
   runsBare: true,
   complete: (prefix, ctx) => {
     const list = ctx.tasks?.list() ?? [];
+    const open = (t: TaskView): boolean => t.status === 'queued' || t.status === 'running';
+    const pending = (t: TaskView): boolean =>
+      !open(t) && !t.outcome && (t.changes?.length ?? 0) > 0;
     const items = [
       { value: 'add ', label: 'add <요청>', description: '새 작업을 줄 세우기', next: true },
       ...list.map((t) => ({
@@ -1432,17 +1505,28 @@ const task: SlashCommand<AppContext> = {
         label: `show ${t.id}`,
         description: `${taskStatusText(t.status)} · ${t.title}`,
       })),
-      ...list
-        .filter((t) => t.status === 'queued' || t.status === 'running')
-        .map((t) => ({
-          value: `cancel ${t.id}`,
-          label: `cancel ${t.id}`,
-          description: `멈추기 · ${t.title}`,
-        })),
+      ...list.filter(pending).flatMap((t) => [
+        { value: `diff ${t.id}`, label: `diff ${t.id}`, description: `변경 보기 · ${t.title}` },
+        {
+          value: `apply ${t.id}`,
+          label: `apply ${t.id}`,
+          description: `작업 폴더에 합치기 · ${t.title}`,
+        },
+        {
+          value: `discard ${t.id}`,
+          label: `discard ${t.id}`,
+          description: `변경 버리기 · ${t.title}`,
+        },
+      ]),
+      ...list.filter(open).map((t) => ({
+        value: `cancel ${t.id}`,
+        label: `cancel ${t.id}`,
+        description: `멈추기 · ${t.title}`,
+      })),
     ];
     return items.filter((i) => i.value.startsWith(prefix));
   },
-  run: (args, ctx, io) => {
+  run: async (args, ctx, io) => {
     const port = ctx.tasks;
     if (!port || port.maxParallel === 0) {
       io.print(
@@ -1456,6 +1540,8 @@ const task: SlashCommand<AppContext> = {
     const [sub = '', ...rest] = args.trim().split(/\s+/);
     const restText = args.trim().slice(sub.length).trim();
     const byId = (text: string): TaskView | undefined => port.get(Number(text.replace(/^#/, '')));
+    const fail = (err: unknown): void =>
+      io.print('error', err instanceof Error ? err.message : String(err));
     if (sub === '' || sub === 'list') {
       const list = port.list();
       if (list.length === 0) {
@@ -1472,7 +1558,8 @@ const task: SlashCommand<AppContext> = {
           value: [
             t.title,
             t.status === 'running' ? `호출 ${t.iteration}${t.step ? ` · ${t.step}` : ''}` : '',
-            t.files > 0 ? `파일 ${t.files}개 변경` : '',
+            !t.isolated && t.files > 0 ? `파일 ${t.files}개 변경` : '',
+            copyText(t),
           ]
             .filter((s) => s !== '')
             .join(' · '),
@@ -1481,65 +1568,85 @@ const task: SlashCommand<AppContext> = {
       return;
     }
     if (sub === 'add') {
-      if (restText === '') {
-        io.print(
-          'error',
-          '사용법: /task add <요청>  예) /task add packages/tools 의 테스트 실패 원인 찾아 정리',
-        );
-        return;
-      }
-      try {
-        const t = port.add(restText, ctx.agent.mode);
-        io.print(
-          'info',
-          `작업 #${t.id}을 줄 세웠습니다(${MODE_LABEL[t.mode]} 모드, 이 대화와 따로 진행). 승인 질문은 [작업 #${t.id}]를 붙여 이 화면에 옵니다. 진행: /task · 결과: /task show ${t.id}`,
-        );
-      } catch (err) {
-        io.print('error', err instanceof Error ? err.message : String(err));
-      }
+      addTask(port, ctx, io, restText);
       return;
     }
-    if (sub === 'show') {
-      const t = byId(rest[0] ?? '');
-      if (!t) {
-        io.print('error', `작업이 없습니다: ${rest[0] ?? ''} (/task 로 목록)`);
-        return;
-      }
+    const t = byId(rest[0] ?? '');
+    if (['show', 'diff', 'apply', 'discard', 'cancel'].includes(sub) && rest[0] !== 'all' && !t) {
+      io.print('error', `작업이 없습니다: ${rest[0] ?? ''} (/task 로 목록)`);
+      return;
+    }
+    if (sub === 'show' && t) {
       io.print(
         'info',
-        `작업 #${t.id} · ${taskStatusText(t.status)} · ${MODE_LABEL[t.mode]} · 호출 ${t.iteration}${t.files > 0 ? ` · 파일 ${t.files}개 변경` : ''}${t.sessionId ? ` · 대화 이어 보기: /resume ${t.sessionId.slice(0, 8)}` : ''}\n요청: ${t.title}${t.error ? `\n멈춘 이유: ${t.error}` : ''}`,
+        `작업 #${t.id} · ${taskStatusText(t.status)} · ${MODE_LABEL[t.mode]} · 호출 ${t.iteration}${copyText(t) ? ` · ${copyText(t)}` : t.files > 0 ? ` · 파일 ${t.files}개 변경` : ''}${t.sessionId ? ` · 대화 이어 보기: /resume ${t.sessionId.slice(0, 8)}` : ''}\n요청: ${t.title}${t.error ? `\n멈춘 이유: ${t.error}` : ''}`,
       );
       if (t.answer && t.answer.trim() !== '') io.print('assistant', t.answer);
       else if (t.status === 'running' || t.status === 'queued')
         io.print('info', '아직 답이 없습니다.');
       return;
     }
+    if (sub === 'diff' && t) {
+      try {
+        const d = await port.diff(t.id);
+        if (d.files.length === 0 && d.conflicts.length === 0 && d.skipped.length === 0) {
+          io.print('info', `작업 #${t.id}에는 합칠 변경이 없습니다.`);
+          return;
+        }
+        for (const f of d.files) {
+          const title = `${f.created ? '새 파일' : '수정'} ${f.path} (+${f.added} -${f.removed})`;
+          if (io.diff) io.diff(title, f.lines);
+          else io.print('info', [title, ...f.lines].join('\n'));
+        }
+        for (const c of d.conflicts) {
+          io.print('error', `충돌: ${c} - 작업 폴더에서 그사이 바뀌어 합치지 않습니다`);
+        }
+        for (const s of d.skipped) io.print('info', `적용 안 함: ${s.path} - ${s.reason}`);
+        io.print(
+          'info',
+          `합치기: /task apply ${t.id} (승인 후 파일마다 /undo 가능) · 버리기: /task discard ${t.id}`,
+        );
+      } catch (err) {
+        fail(err);
+      }
+      return;
+    }
+    if (sub === 'apply' && t) {
+      try {
+        const lines = await io.task(`작업 #${t.id} 변경 합치는 중`, (signal) =>
+          port.apply(t.id, signal),
+        );
+        io.print('info', lines.join('\n'));
+      } catch (err) {
+        fail(err);
+      }
+      return;
+    }
+    if (sub === 'discard' && t) {
+      try {
+        await port.discard(t.id);
+        io.print('info', `작업 #${t.id}의 복사본과 변경을 버렸습니다.`);
+      } catch (err) {
+        fail(err);
+      }
+      return;
+    }
     if (sub === 'cancel') {
       if (rest[0] === 'all') {
-        const open = port.list().filter((t) => t.status === 'queued' || t.status === 'running');
-        for (const t of open) port.cancel(t.id);
+        const open = port.list().filter((x) => x.status === 'queued' || x.status === 'running');
+        for (const x of open) port.cancel(x.id);
         io.print('info', `작업 ${open.length}개를 멈췄습니다.`);
         return;
       }
-      const t = byId(rest[0] ?? '');
+      if (!t) return;
       io.print(
-        t && port.cancel(t.id) ? 'info' : 'error',
-        t
-          ? `작업 #${t.id}: ${port.get(t.id)?.status === 'cancelled' ? '줄에서 뺐습니다' : '멈추는 중'}`
-          : `작업이 없습니다: ${rest[0] ?? ''}`,
+        port.cancel(t.id) ? 'info' : 'error',
+        `작업 #${t.id}: ${port.get(t.id)?.status === 'cancelled' ? '줄에서 뺐습니다' : '멈추는 중'}`,
       );
       return;
     }
     // Anything else is the request itself: "/task 무엇을 해 줘".
-    try {
-      const t = port.add(args.trim(), ctx.agent.mode);
-      io.print(
-        'info',
-        `작업 #${t.id}을 줄 세웠습니다(${MODE_LABEL[t.mode]} 모드). 진행: /task · 결과: /task show ${t.id}`,
-      );
-    } catch (err) {
-      io.print('error', err instanceof Error ? err.message : String(err));
-    }
+    addTask(port, ctx, io, args.trim());
   },
 };
 

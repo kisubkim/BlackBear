@@ -21,6 +21,8 @@ export const DELEGATE_MAX_TASKS = 16;
 export interface DelegateTask {
   title: string;
   instructions: string;
+  /** Works in a copy of the workspace and may change files there (ADR 0026). */
+  write?: boolean;
 }
 
 export interface DelegateResult {
@@ -30,6 +32,9 @@ export interface DelegateResult {
   /** The sub-agent's final answer (or what it had when it stopped). */
   summary: string;
   iterations: number;
+  /** A writing task's changes, to bring in with apply_changes (ADR 0026). */
+  changeSet?: string;
+  changes?: { path: string; kind: string; added: number; removed: number }[];
 }
 
 /** Runs the sub-agents; provided by the agent loop. */
@@ -63,7 +68,7 @@ export function parseDelegateTasks(raw: unknown, maxTasks: number): DelegateTask
     if (instructions.length > INSTRUCTIONS_MAX) {
       throw argsError(`instructions는 ${INSTRUCTIONS_MAX}자 이하여야 합니다.`);
     }
-    return { title, instructions };
+    return item['write'] === true ? { title, instructions, write: true } : { title, instructions };
   });
 }
 
@@ -73,7 +78,7 @@ export const delegateTasksTool: Tool = {
     description: [
       '서로 독립적인 조사·분석 작업을 하위 에이전트들에게 동시에 맡기고 각각의 결과를 받습니다.',
       '여러 모듈·파일·주제를 따로 살펴봐야 할 때 쓰면 빠르고 문맥을 아낄 수 있습니다.',
-      '하위 에이전트는 읽기·검색(켜져 있으면 웹 검색)만 하고 파일을 고치거나 명령을 실행하지 않습니다.',
+      '하위 에이전트는 기본으로 읽기·검색(켜져 있으면 웹 검색)만 합니다. write: true인 작업은 작업 폴더의 복사본에서 파일을 고치고, 그 변경(changeSet)은 apply_changes로 승인을 받아 작업 폴더에 적용합니다. 명령 실행·커밋은 하지 않습니다.',
       '하위 에이전트는 이 대화를 모르므로, 지시(instructions)는 그것만 읽고 일할 수 있게 완결되게 쓰세요(무엇을, 어디서, 무엇을 돌려줄지).',
       '작업끼리 결과를 주고받아야 하거나 작은 일 하나라면 맡기지 말고 직접 하세요.',
     ].join(' '),
@@ -91,6 +96,11 @@ export const delegateTasksTool: Tool = {
               instructions: {
                 type: 'string',
                 description: '하위 에이전트에게 줄 완결된 지시: 할 일, 볼 곳, 돌려줄 결과',
+              },
+              write: {
+                type: 'boolean',
+                description:
+                  '파일을 고치는 작업이면 true: 작업 폴더의 복사본에서 고치고, 결과의 changeSet을 apply_changes로 확인·적용합니다',
               },
             },
             required: ['title', 'instructions'],

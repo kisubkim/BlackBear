@@ -1141,7 +1141,15 @@ export function App(props: AppProps) {
         push('info', `작업 #${t.id} 시작: ${sanitizeForScreen(t.title)}`);
       } else if (change === 'ended') {
         const how = taskStatusText(t.status);
-        const text = `작업 #${t.id} ${how}: ${sanitizeForScreen(t.title)} · 호출 ${t.iteration}${t.files > 0 ? ` · 파일 ${t.files}개 변경` : ''} · /task show ${t.id}`;
+        const changed = t.changes?.length ?? 0;
+        const files = t.isolated
+          ? changed > 0
+            ? ` · 복사본 변경 ${changed}개 · 확인 /task diff ${t.id} · 합치기 /task apply ${t.id}`
+            : ' · 변경 없음'
+          : t.files > 0
+            ? ` · 파일 ${t.files}개 변경`
+            : '';
+        const text = `작업 #${t.id} ${how}: ${sanitizeForScreen(t.title)} · 호출 ${t.iteration}${files} · /task show ${t.id}`;
         push(t.status === 'completed' ? 'info' : 'error', text);
         alerts.push(t.status === 'completed' ? 'info' : 'warn', text);
       }
@@ -1395,6 +1403,9 @@ export function App(props: AppProps) {
   const commandIo: CommandIo = useMemo(
     () => ({
       print: push,
+      diff: (title, lines) => {
+        push('diff', title, lines.join('\n'));
+      },
       exit,
       task: runTask,
       table: (title, rows) => {

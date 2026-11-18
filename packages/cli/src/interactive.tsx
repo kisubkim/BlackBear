@@ -37,7 +37,7 @@ import {
   withFooter,
   renderMarkdown,
 } from '@blackbear/tui';
-import type { ActiveTurn, BannerInfo, ServerPort, TableRow } from '@blackbear/tui';
+import type { ActiveTurn, BannerInfo, ServerPort, TableRow, TaskPort } from '@blackbear/tui';
 
 /**
  * Full-screen mode uses the terminal's alternate screen (like vim or htop):
@@ -234,6 +234,35 @@ export async function runInteractive(
     telemetry,
     webSearch: () => session.agent.webSearch === 'on',
   });
+  // The screen's view of the queue; applying a work copy goes through this
+  // conversation's change journal (/undo) and the shared approval line.
+  const taskPort: TaskPort = {
+    get maxParallel() {
+      return tasks.maxParallel;
+    },
+    add: (prompt, mode, options) => tasks.add(prompt, mode, options),
+    list: () => tasks.list(),
+    get: (id) => tasks.get(id),
+    cancel: (id) => tasks.cancel(id),
+    onChange: (listener) => tasks.onChange(listener),
+    diff: async (id) => {
+      const plan = await tasks.plan(id);
+      return {
+        files: plan.changes.map((c) => ({
+          path: c.relative,
+          created: c.created,
+          added: c.preview.added,
+          removed: c.preview.removed,
+          lines: c.preview.lines,
+        })),
+        conflicts: plan.conflicts,
+        skipped: plan.skipped,
+      };
+    },
+    apply: (id, signal) =>
+      tasks.apply(id, { journal: session.agent.changes, approvals: shared, signal }),
+    discard: (id) => tasks.discard(id),
+  };
   const connections = new ConnectionManager(runtime, session.agent, deps.fetch);
   const active: ActiveTurn = { controller: null };
   const { ui } = runtime.config;
@@ -322,7 +351,7 @@ export async function runInteractive(
         save: (spec) => connections.setEfforts(session.agent.model, spec),
       }}
       sandbox={createSandboxPort(runtime, session.agent)}
-      tasks={tasks}
+      tasks={taskPort}
       config={createConfigPort(runtime, session.agent)}
       saveMode={(mode) => saveStartMode(runtime, mode)}
       clipboard={createClipboardPort(io.cwd, runtime.policy, logger, process.platform, io.env)}
@@ -377,6 +406,11 @@ export async function runInteractive(
     const unfinished = tasks.list().filter((t) => t.status === 'queued' || t.status === 'running');
     tasks.cancelAll();
     await Promise.race([tasks.idle(), new Promise((r) => setTimeout(r, 3_000))]);
+    for (const left of tasks.leftovers()) {
+      exitNotes.push(
+        `작업 #${left.id}의 변경을 합치지 않았습니다. 복사본: ${left.copyRoot ?? ''} (14일 뒤 지워짐)`,
+      );
+    }
     keys.dispose();
     title?.reset();
     process.stdout.write(ALT_SCREEN_OFF);

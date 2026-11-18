@@ -26,6 +26,16 @@ export const SUBAGENT_SYSTEM = [
   '- 마지막 답변이 주 에이전트에게 그대로 전달됩니다. 결론부터 간결하게, 확인하지 못한 것은 그렇다고 쓰세요.',
 ].join('\n');
 
+/** A write task's prompt (ADR 0026): it edits a copy, the agent decides what goes in. */
+export const SUBAGENT_WRITE_SYSTEM = [
+  '당신은 주 에이전트가 맡긴 하위 작업 하나를 처리하는 수정 담당 에이전트입니다.',
+  '- 맡은 작업만 하세요. 사용자와 대화하지 않고, 이전 대화도 모릅니다.',
+  '- 작업 폴더의 복사본에서 일합니다. 읽기·검색 도구와 파일 고치기(edit_file)·만들기(create_file)를 쓸 수 있고, 명령은 실행할 수 없습니다.',
+  '- 고친 파일은 주 에이전트가 diff를 보고 사용자 승인을 거쳐 작업 폴더에 적용합니다. 파일 삭제는 적용되지 않습니다.',
+  '- 고치기 전에 파일을 읽고, 맡은 범위 밖의 파일은 건드리지 마세요.',
+  '- 마지막 답변에 무엇을 왜 바꿨는지, 확인하지 못한 것은 무엇인지 간결하게 적으세요.',
+].join('\n');
+
 /** Longest answer of one sub-agent passed back to the agent. */
 export const SUBAGENT_SUMMARY_MAX_CHARS = 8_000;
 
@@ -87,6 +97,11 @@ export interface SubagentOutcome {
   iterations: number;
   usage?: Usage;
   errorMessage?: string;
+  /** A writing task's changes (ADR 0026). */
+  changeSet?: string;
+  changes?: { path: string; kind: string; added: number; removed: number }[];
+  /** Said to the agent with the answer (e.g. why a writing task only read). */
+  note?: string;
 }
 
 export interface DelegatorOptions {
@@ -216,8 +231,10 @@ export function createDelegator(options: DelegatorOptions): DelegatePort {
           return {
             title: task.title,
             status: outcome.status,
-            summary: clip(summary),
+            summary: clip(outcome.note ? `(${outcome.note})\n${summary}` : summary),
             iterations: outcome.iterations,
+            ...(outcome.changeSet ? { changeSet: outcome.changeSet } : {}),
+            ...(outcome.changes ? { changes: outcome.changes } : {}),
           };
         },
       );

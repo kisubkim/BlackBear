@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -88,6 +88,7 @@ function harness(options: {
   allowed?: string[];
   approvals?: ApprovalPort;
   workspace?: string;
+  workcopyDir?: string;
 }) {
   const provider = new RoutingProvider(options.parent, options.child);
   const dispatcher = new EventDispatcher();
@@ -116,6 +117,7 @@ function harness(options: {
     turnTimeoutMs: 10_000,
     maxContextChars: 100_000,
     workspaceRoot: options.workspace ?? process.cwd(),
+    ...(options.workcopyDir ? { workcopyDir: options.workcopyDir } : {}),
   });
   const offered = (i = 0): string[] =>
     (provider.requests[i]?.tools ?? []).map((t: { name: string }) => t.name);
@@ -279,6 +281,123 @@ describe('delegate_tasks (ADR 0024)', () => {
     expect(fromChildren).toHaveLength(2);
     expect(fromChildren.map((r) => r.summary).sort()[0]).toContain('하위 작업 1/2: 하나');
     expect(maxOpen).toBe(1);
+  });
+
+  it('lets a write task change files in a copy, applied only through apply_changes (ADR 0026)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bb-delegate-w-'));
+    writeFileSync(join(dir, 'a.txt'), '원래 내용\n');
+    const copies = mkdtempSync(join(tmpdir(), 'bb-delegate-wc-'));
+    const asked: ApprovalRequest[] = [];
+    let sawUntouched = false;
+    const h = harness({
+      workspace: dir,
+      workcopyDir: copies,
+      approvals: {
+        interactive: true,
+        request: (r) => {
+          asked.push(r);
+          // When the question comes, the workspace is still as it was.
+          sawUntouched = readFileSync(join(dir, 'a.txt'), 'utf8') === '원래 내용\n';
+          return Promise.resolve({ approved: true, scope: 'once' });
+        },
+      },
+      parent: [
+        {
+          toolCalls: [
+            {
+              name: 'delegate_tasks',
+              arguments: { tasks: [{ title: '고치기', instructions: 'a.txt 고쳐', write: true }] },
+            },
+          ],
+        },
+        { toolCalls: [{ name: 'apply_changes', arguments: { changeSet: 'cs1' } }] },
+        { text: '적용했습니다' },
+      ],
+      child: (_title, step) =>
+        step === 0
+          ? { toolCalls: [{ name: 'read_file', arguments: { path: 'a.txt' } }] }
+          : step === 1
+            ? {
+                toolCalls: [
+                  {
+                    name: 'edit_file',
+                    arguments: { path: 'a.txt', old_string: '원래', new_string: '바뀐' },
+                  },
+                  { name: 'create_file', arguments: { path: 'b.txt', content: '새것\n' } },
+                ],
+              }
+            : { text: '고쳤습니다' },
+      admin: { subagents: { maxParallel: 1 } },
+    });
+    // manual: the workspace write (apply_changes) must ask, the copy's writes not.
+    h.agent.setMode('manual');
+    const result = await h.agent.runTurn('고쳐 줘', new AbortController().signal);
+    expect(result.status).toBe('completed');
+    const toolMessages = h.agent.conversation.messages.filter((m) => m.role === 'tool');
+    const delegated = JSON.parse(toolMessages[0]?.content ?? '{}') as {
+      results: { changeSet?: string; changes?: { path: string; kind: string }[] }[];
+    };
+    expect(delegated.results[0]?.changeSet).toBe('cs1');
+    expect(delegated.results[0]?.changes?.map((c) => [c.path, c.kind])).toEqual([
+      ['a.txt', 'modified'],
+      ['b.txt', 'added'],
+    ]);
+    expect(asked.map((r) => r.tool)).toEqual(['apply_changes']);
+    expect(asked[0]?.details?.lines.join('\n')).toContain('+바뀐 내용');
+    expect(sawUntouched).toBe(true);
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('바뀐 내용\n');
+    expect(readFileSync(join(dir, 'b.txt'), 'utf8')).toBe('새것\n');
+    // The copy is gone; /undo brings the workspace back.
+    expect(readdirSync(copies)).toEqual([]);
+    await h.agent.changes.undoLast();
+    await h.agent.changes.undoLast();
+    expect(readFileSync(join(dir, 'a.txt'), 'utf8')).toBe('원래 내용\n');
+    expect(existsSync(join(dir, 'b.txt'))).toBe(false);
+  });
+
+  it('runs a write task read-only, and says why, where writing cannot happen', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bb-delegate-w-'));
+    writeFileSync(join(dir, 'a.txt'), '원래 내용\n');
+    const h = harness({
+      workspace: dir,
+      workcopyDir: mkdtempSync(join(tmpdir(), 'bb-delegate-wc-')),
+      parent: [
+        {
+          toolCalls: [
+            {
+              name: 'delegate_tasks',
+              arguments: { tasks: [{ title: '고치기', instructions: '고쳐', write: true }] },
+            },
+          ],
+        },
+      ],
+      child: () => ({ text: '살펴봤습니다' }),
+    });
+    h.agent.setMode('plan');
+    await h.agent.runTurn('고쳐 줘', new AbortController().signal);
+    const msg = h.agent.conversation.messages.find((m) => m.role === 'tool');
+    const parsed = JSON.parse(msg?.content ?? '{}') as {
+      results: { summary: string; changeSet?: string }[];
+    };
+    expect(parsed.results[0]?.summary).toContain('읽기만 했습니다');
+    expect(parsed.results[0]?.changeSet).toBeUndefined();
+    const childRequest = h.provider.requests.find((r) =>
+      r.messages[0]?.content.includes('하위 작업 하나를 처리'),
+    );
+    expect((childRequest?.tools ?? []).map((t) => t.name)).not.toContain('edit_file');
+  });
+
+  it('offers apply_changes only with delegation and a writing tool', async () => {
+    const h = harness({ parent: [{ text: '끝' }], child: () => ({ text: '' }) });
+    await h.agent.runTurn('x', new AbortController().signal);
+    expect(h.offered()).toContain('apply_changes');
+    const readOnly = harness({
+      parent: [{ text: '끝' }],
+      child: () => ({ text: '' }),
+      allowed: [...READ_TOOLS, 'delegate_tasks'],
+    });
+    await readOnly.agent.runTurn('x', new AbortController().signal);
+    expect(readOnly.offered()).not.toContain('apply_changes');
   });
 
   it('keeps the task text out of the logs and the audit records', async () => {

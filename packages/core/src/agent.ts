@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, realpath } from 'node:fs/promises';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import {
   BlackbearError,
   ErrorCode,
@@ -44,7 +44,7 @@ import type {
 } from '@blackbear/policy';
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
 import { Conversation, charSize } from './context/conversation.js';
-import { SUBAGENT_SYSTEM, createDelegator } from './delegate.js';
+import { SUBAGENT_SYSTEM, SUBAGENT_WRITE_SYSTEM, createDelegator } from './delegate.js';
 import type { SubagentOutcome } from './delegate.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type {
@@ -59,13 +59,18 @@ import {
   ChangeJournal,
   NO_PROJECT_FILES,
   ToolRegistry,
+  createWorkcopy,
   ensureProjectDirIgnored,
   inProjectDir,
   isProjectFilePath,
+  planApply,
   rememberUrls,
+  removeWorkcopy,
+  workcopyChanges,
 } from '@blackbear/tools';
 import type {
   ChangeRecord,
+  ChangeSetPort,
   DelegatePort,
   DelegateTask,
   ExecRunner,
@@ -75,6 +80,8 @@ import type {
   ToolContext,
   UserQuestionPort,
   WebAccess,
+  Workcopy,
+  WorkcopyChange,
 } from '@blackbear/tools';
 import { MODE_INSTRUCTIONS } from './modes.js';
 import { projectSection } from './project.js';
@@ -135,6 +142,8 @@ export interface AgentOptions {
   reasoningEffort?: ReasoningEffort | undefined;
   /** Set on a sub-agent (ADR 0024): it cannot delegate again. */
   subagent?: boolean;
+  /** Where writing sub-agents get their work copies (ADR 0026); omitted = they only read. */
+  workcopyDir?: string | undefined;
 }
 
 /** Result of `Agent.compact`; on anything but "compacted" the conversation is unchanged. */
@@ -204,6 +213,9 @@ export class Agent {
   private deadline: DeadlineSignal | undefined;
   /** Token use of the running turn; sub-agents add theirs to it. */
   private turnUsage: Usage | undefined;
+  /** Writing sub-agents' changes waiting for apply_changes (ADR 0026). */
+  private readonly changeSets = new Map<string, { copy: Workcopy; changes: WorkcopyChange[] }>();
+  private changeSetSeq = 0;
   private readonly files: SensitivePathMatcher;
 
   constructor(
@@ -1013,55 +1025,153 @@ export class Agent {
     });
   }
 
+  /**
+   * Why a writing sub-agent (ADR 0026) cannot run here, or null when it can:
+   * the turn's mode must change files, the policy must allow writing, and
+   * there must be a place for work copies.
+   */
+  private whyNoWriting(): string | null {
+    if (!this.options.workcopyDir) return '이 실행에서는 작업 복사본을 만들 수 없음';
+    if (isResearch(this.mode) || this.mode === 'plan')
+      return `${this.mode} 모드라 파일을 고칠 수 없음`;
+    if (this.options.policy.approval.write === 'deny') return '관리자 정책이 파일 쓰기를 막음';
+    const tools = this.profile.tools;
+    if (!tools.includes('edit_file') && !tools.includes('create_file')) {
+      return '파일 쓰기 도구가 허용되지 않음';
+    }
+    return null;
+  }
+
+  /** Change sets of writing sub-agents, for apply_changes (ADR 0026). */
+  private changeSetPort(): ChangeSetPort {
+    return {
+      plan: async (id) => {
+        const set = this.changeSets.get(id);
+        if (!set) {
+          throw new BlackbearError(
+            ErrorCode.ToolFailed,
+            `변경 묶음이 없습니다: ${id} (이미 적용했거나 다른 대화의 것)`,
+          );
+        }
+        return planApply(set.copy, set.changes, 'apply_changes');
+      },
+      done: async (id, written) => {
+        const set = this.changeSets.get(id);
+        for (const c of written) {
+          recordAudit(this.logger, {
+            type: 'file.written',
+            tool: 'apply_changes',
+            callId: id,
+            pathHash: auditPathHash(c.relative),
+            added: c.preview.added,
+            removed: c.preview.removed,
+            by: 'user',
+          });
+        }
+        if (set) await removeWorkcopy(set.copy).catch(() => undefined);
+        this.changeSets.delete(id);
+      },
+    };
+  }
+
   private async runSubagent(
     task: DelegateTask,
     model: string,
     io: { events: EventDispatcher; approvals: ApprovalPort },
     signal: AbortSignal,
   ): Promise<SubagentOutcome> {
-    const readOnly = new ToolRegistry(
+    const blocked = task.write ? this.whyNoWriting() : null;
+    const writing = task.write === true && blocked === null;
+    // Read and web tools; a writing task also edits and creates files, in its copy only.
+    const tools = new ToolRegistry(
       this.options.tools
         .list()
         .filter(
           (t) =>
-            (t.category === 'read' || t.category === 'network') &&
-            !t.capabilities.includes('user.ask') &&
-            !t.capabilities.includes('agent.delegate'),
+            ((t.category === 'read' || t.category === 'network') &&
+              !t.capabilities.includes('user.ask') &&
+              !t.capabilities.includes('agent.delegate')) ||
+            (writing && (t.spec.name === 'edit_file' || t.spec.name === 'create_file')),
         ),
     );
     const research = isResearch(this.mode);
     const web = this.webActive ? this.options.web : null;
+    let copy: Workcopy | undefined;
+    if (writing && this.options.workcopyDir) {
+      const name = `${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+      copy = await createWorkcopy(
+        this.options.workspaceRoot,
+        join(this.options.workcopyDir, name),
+        this.files,
+        signal,
+      );
+    }
+    // Writes into the copy go ahead: the workspace is only changed by
+    // apply_changes, which asks like any other write. Other questions
+    // (reads, when the rules ask for them) still go to the person.
+    const approvals: ApprovalPort = copy
+      ? {
+          interactive: io.approvals.interactive,
+          request: (request, s) =>
+            request.category === 'write'
+              ? Promise.resolve({ approved: true, scope: 'once' })
+              : io.approvals.request(request, s),
+        }
+      : io.approvals;
     // Everything the agent was given, minus the person's questions (a sub-agent
     // stops instead of asking); approvals, commands and web are set below.
     const base: AgentOptions = { ...this.options };
     delete base.questions;
-    const child = new Agent(new Conversation(SUBAGENT_SYSTEM), {
+    const child = new Agent(new Conversation(copy ? SUBAGENT_WRITE_SYSTEM : SUBAGENT_SYSTEM), {
       ...base,
       provider: this.provider,
       model,
-      mode: research ? 'research' : 'plan',
-      tools: readOnly,
+      // manual, so no mode above the admin's limit; the wrapper above answers
+      // the copy's write questions.
+      mode: copy ? 'manual' : research ? 'research' : 'plan',
+      tools,
       changes: new ChangeJournal(),
       exec: null,
       web,
       webSearch: web !== null,
-      approvals: io.approvals,
+      approvals,
       events: io.events,
       maxIterations: this.options.policy.agent.subagents.maxIterations,
       contextTokens: this.contextTokens,
       reasoningEffort: this.effort,
       subagent: true,
+      ...(copy ? { workspaceRoot: copy.root } : {}),
     });
     await child.refreshProject();
     const result = await child.runTurn(`# 작업: ${task.title}\n\n${task.instructions}`, signal);
-    return {
+    const outcome: SubagentOutcome = {
       opId: result.opId,
       status: result.status,
       text: result.text,
       iterations: result.iterations,
       ...(result.usage ? { usage: result.usage } : {}),
       ...(result.error ? { errorMessage: result.error.message } : {}),
+      ...(blocked ? { note: `쓰기 작업으로 맡겼지만 읽기만 했습니다: ${blocked}` } : {}),
     };
+    if (copy) {
+      const changes = await workcopyChanges(copy, this.files, new AbortController().signal).catch(
+        () => [],
+      );
+      if (changes.length === 0) {
+        await removeWorkcopy(copy).catch(() => undefined);
+      } else {
+        const id = `cs${++this.changeSetSeq}`;
+        this.changeSets.set(id, { copy, changes });
+        outcome.changeSet = id;
+        outcome.changes = changes.map((c) => ({
+          path: c.path,
+          kind: c.kind,
+          added: c.added,
+          removed: c.removed,
+        }));
+      }
+    }
+    return outcome;
   }
 
   /**
@@ -1174,7 +1284,9 @@ export class Agent {
       ...(this.webActive && this.options.web ? { web: this.options.web } : {}),
       ...(this.questions ? { questions: this.questions } : {}),
       callId: call.id,
-      ...(this.options.subagent ? {} : { delegate: this.delegator() }),
+      ...(this.options.subagent
+        ? {}
+        : { delegate: this.delegator(), changeSets: this.changeSetPort() }),
     };
     const askNetwork = this.networkAsker(call.id, opId);
     if (askNetwork) ctx.askNetwork = askNetwork;

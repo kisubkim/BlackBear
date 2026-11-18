@@ -1,13 +1,21 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { sleep } from '@blackbear/shared';
 import type { ApprovalPort, ApprovalRequest } from '@blackbear/policy';
 import type { ChatRequest, LlmProvider, ProviderChunk } from '@blackbear/providers';
+import { ChangeJournal } from '@blackbear/tools';
 import { TaskQueue, loadRuntime } from '@blackbear/engine';
 import type { Io, TaskInfo } from '@blackbear/engine';
 
@@ -34,7 +42,16 @@ class SlowProvider implements LlmProvider {
     }
     const user = request.messages.find((m) => m.role === 'user')?.content ?? '';
     const looked = request.messages.some((m) => m.role === 'tool');
-    if (user.includes('살펴') && !looked) {
+    if (user.includes('고쳐') && !looked) {
+      yield {
+        type: 'tool_call',
+        call: {
+          id: `c${Math.random()}`,
+          name: 'create_file',
+          arguments: '{"path":"new.txt","content":"hi\\n"}',
+        },
+      };
+    } else if (user.includes('살펴') && !looked) {
       yield {
         type: 'tool_call',
         call: { id: `c${Math.random()}`, name: 'list_dir', arguments: '{"path":"."}' },
@@ -46,15 +63,20 @@ class SlowProvider implements LlmProvider {
   }
 }
 
-function setup(options: { agent?: object; approval?: object; user?: object } = {}) {
+function setup(
+  options: { agent?: object; approval?: object; user?: object; tools?: string[] } = {},
+) {
   const home = mkdtempSync(join(tmpdir(), 'bb-tasks-'));
+  // The workspace is its own folder, apart from the Blackbear home.
+  const cwd = mkdtempSync(join(tmpdir(), 'bb-tasks-ws-'));
+  writeFileSync(join(cwd, 'README.md'), '# 시험\n');
   const systemPath = join(home, 'policy.json');
   writeFileSync(
     systemPath,
     JSON.stringify({
       schemaVersion: 3,
       modelProfiles: { '*': { maxMode: 'auto' } },
-      tools: { allowed: ['list_dir', 'read_file'] },
+      tools: { allowed: options.tools ?? ['list_dir', 'read_file', 'create_file', 'edit_file'] },
       ...(options.agent ? { agent: options.agent } : {}),
       ...(options.approval ? { modes: { approval: options.approval } } : {}),
     }),
@@ -68,7 +90,7 @@ function setup(options: { agent?: object; approval?: object; user?: object } = {
       BLACKBEAR_HOME: home,
       ...(options.user ? { BLACKBEAR_CONFIG: join(home, 'config.json') } : {}),
     },
-    cwd: home,
+    cwd,
   };
   const runtime = loadRuntime({ mock: true }, io, {
     systemPolicyPath: systemPath,
@@ -90,7 +112,7 @@ function setup(options: { agent?: object; approval?: object; user?: object } = {
     approvals,
   });
   queue.onChange((t, change) => changes.push([t.id, change, t.status]));
-  return { home, runtime, provider, queue, asked, changes };
+  return { home, cwd, runtime, provider, queue, asked, changes };
 }
 
 const ended = (list: TaskInfo[]): TaskInfo[] =>
@@ -160,5 +182,81 @@ describe('background tasks (ADR 0025)', () => {
       .join('\n');
     expect(logs).toContain('task.ended');
     expect(logs).not.toContain(SECRET);
+  });
+  it('runs a writing task in a copy and writes into the workspace only on apply (ADR 0026)', async () => {
+    const h = setup({ approval: { write: 'allow' } });
+    const t = h.queue.add('고쳐 줘', 'auto-edit');
+    expect(t.isolated).toBe(true);
+    await h.queue.idle();
+    const done = h.queue.get(t.id);
+    expect(done?.error).toBeUndefined();
+    expect(done?.status).toBe('completed');
+    expect(done?.changes?.map((c) => [c.path, c.kind])).toEqual([['new.txt', 'added']]);
+    expect(existsSync(join(h.cwd, 'new.txt'))).toBe(false);
+    expect(done?.copyRoot && existsSync(join(done.copyRoot, 'new.txt'))).toBe(true);
+    expect(h.queue.leftovers().map((x) => x.id)).toEqual([t.id]);
+
+    const plan = await h.queue.plan(t.id);
+    expect(plan.changes.map((c) => c.relative)).toEqual(['new.txt']);
+    const journal = new ChangeJournal();
+    const lines = await h.queue.apply(t.id, {
+      journal,
+      approvals: {
+        interactive: true,
+        request: (r) => (h.asked.push(r), Promise.resolve({ approved: true, scope: 'once' })),
+      },
+      signal: new AbortController().signal,
+    });
+    expect(lines[0]).toContain('파일 1개');
+    expect(readFileSync(join(h.cwd, 'new.txt'), 'utf8')).toBe('hi\n');
+    expect(h.asked.at(-1)?.details?.lines.join('\n')).toContain('+hi');
+    expect(h.queue.get(t.id)?.outcome).toBe('applied');
+    expect(existsSync(done?.copyRoot ?? '')).toBe(false);
+    expect(h.queue.leftovers()).toEqual([]);
+    await expect(
+      h.queue.apply(t.id, {
+        journal,
+        approvals: h.queue as never,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('이미');
+    // /undo goes through the same journal.
+    await journal.undoLast();
+    expect(existsSync(join(h.cwd, 'new.txt'))).toBe(false);
+  });
+
+  it('writes in place with isolated false, keeps plan-mode tasks in place, and discards copies', async () => {
+    const h = setup({ approval: { write: 'allow' } });
+    const here = h.queue.add('고쳐 줘', 'auto-edit', { isolated: false });
+    expect(h.queue.add('살펴봐', 'plan').isolated).toBe(false);
+    await h.queue.idle();
+    expect(h.queue.get(here.id)?.isolated).toBe(false);
+    expect(readFileSync(join(h.cwd, 'new.txt'), 'utf8')).toBe('hi\n');
+
+    const copy = h.queue.add('고쳐 줘 다시', 'auto-edit');
+    await h.queue.idle();
+    // The workspace already has new.txt, so the copy's new.txt is unchanged: nothing to apply.
+    expect(h.queue.get(copy.id)?.changes).toEqual([]);
+    expect(h.queue.get(copy.id)?.copyRoot).toBeUndefined();
+  });
+
+  it('refuses to apply where the admin does not allow writing files', async () => {
+    const h = setup({ approval: { write: 'allow' } });
+    const t = h.queue.add('고쳐 줘', 'auto-edit');
+    await h.queue.idle();
+    const strict = {
+      ...h.runtime.policy,
+      tools: { ...h.runtime.policy.tools, allowed: ['read_file'] },
+    };
+    h.runtime.policy = strict;
+    await expect(
+      h.queue.apply(t.id, {
+        journal: new ChangeJournal(),
+        approvals: h.queue as never,
+        signal: new AbortController().signal,
+      }),
+    ).rejects.toThrow('파일 쓰기를 허용하지 않아');
+    await h.queue.discard(t.id);
+    expect(h.queue.get(t.id)?.outcome).toBe('discarded');
   });
 });

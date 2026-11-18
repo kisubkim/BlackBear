@@ -43,6 +43,11 @@ export function backupRoot(runtime: Runtime): string {
   return join(sessionDir(runtime), 'backups');
 }
 
+/** Where background tasks keep their work copies (ADR 0026). */
+export function workcopyRoot(runtime: Runtime): string {
+  return join(sessionDir(runtime), 'workcopies');
+}
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Deletes backup folders older than the retention period; returns how many were removed. */
@@ -188,6 +193,12 @@ export interface SessionOptions {
   questions?: UserQuestionPort;
   /** Spans and metrics of the turns (ADR 0011); omitted = local numbers only. */
   telemetry?: Telemetry;
+  /**
+   * Folder the tools work in, when not the current directory: a work copy of
+   * a background task (ADR 0026). Sessions are still listed under the
+   * current directory.
+   */
+  workspaceRoot?: string;
 }
 
 export interface Session {
@@ -213,6 +224,7 @@ export async function createSession(
     logger.error('events.handler_failed', { data: { eventType: event.type } });
   });
   const model = setup.model ?? 'unknown';
+  const workspace = options.workspaceRoot ?? runtime.io.cwd;
   const agent = new Agent(new Conversation(config.agent.systemPrompt ?? DEFAULT_SYSTEM_PROMPT), {
     provider: setup.provider,
     model,
@@ -232,8 +244,7 @@ export async function createSession(
     // Web search (ADR 0009): offered only when the admin names a search server; off until /search on.
     web: createWebAccess(policy.web, runtime.io.env),
     // BLACKBEAR.md and the work state from the workspace, read before every turn (ADR 0008).
-    projectFiles: () =>
-      readProjectFiles(runtime.io.cwd, new SensitivePathMatcher(policy.files.deny)),
+    projectFiles: () => readProjectFiles(workspace, new SensitivePathMatcher(policy.files.deny)),
     policy,
     ...(options.approvals ? { approvals: options.approvals } : {}),
     ...(options.questions ? { questions: options.questions } : {}),
@@ -242,9 +253,11 @@ export async function createSession(
     turnTimeoutMs: config.agent.turnTimeoutMs,
     maxContextChars: config.agent.maxContextChars,
     contextTokens: config.provider.contextTokens,
-    workspaceRoot: runtime.io.cwd,
+    workspaceRoot: workspace,
+    // Writing sub-agents' copies (ADR 0026), outside the workspace.
+    workcopyDir: workcopyRoot(runtime),
     // Research mode's only folder (ADR 0021 §8); created on first use.
-    researchDir: join(runtime.io.cwd, config.research.outputDir),
+    researchDir: join(workspace, config.research.outputDir),
     temperature: config.provider.temperature,
     maxTokens: config.provider.maxTokens,
     reasoningEffort: config.provider.reasoningEffort,

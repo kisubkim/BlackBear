@@ -26,6 +26,8 @@ import { askUserTool } from './ask-user.js';
 import type { UserQuestionPort } from './ask-user.js';
 import { delegateTasksTool } from './delegate-tasks.js';
 import type { DelegatePort } from './delegate-tasks.js';
+import { applyChangesTool } from './apply-changes.js';
+import type { ChangeSetPort } from './apply-changes.js';
 
 export interface ToolContext {
   signal: AbortSignal;
@@ -51,6 +53,8 @@ export interface ToolContext {
   callId?: string;
   /** Runs read-only sub-agents (delegate_tasks, ADR 0024); absent inside a sub-agent. */
   delegate?: DelegatePort;
+  /** Change sets of writing sub-agents (apply_changes, ADR 0026). */
+  changeSets?: ChangeSetPort;
 }
 
 /**
@@ -191,5 +195,6 @@ export function builtinTools(): Tool[] {
     webFetchTool,
     askUserTool,
     delegateTasksTool,
+    applyChangesTool,
   ];
 }

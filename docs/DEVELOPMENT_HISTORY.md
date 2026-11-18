@@ -6,6 +6,21 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-18 · 작업 폴더 복사본과 승인 후 합치기 (멀티 에이전트 3단계, ADR 0026)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 2단계에 이어 3단계로 바로 진행.
+- 산출
+  - `packages/tools/src/workcopy.ts`: 복사(목록 규칙, 민감·무시·의존성 파일 제외, 한도), 변경 찾기, 충돌을 가리는 합치기 계획
+  - 백그라운드 작업: 수정 모드는 복사본에서, `/task diff`·`apply`·`discard`, `add --here`/`--copy`, 끝낼 때 남은 복사본 안내
+  - 쓰는 하위 에이전트: `delegate_tasks`의 `write: true`, 결과의 `changeSet`, 새 도구 `apply_changes`(delegate_tasks와 쓰기 도구가 허용될 때만 따라옴)
+  - 합치기는 변경 기록(`ChangeJournal`)으로: 쓰기 직전 해시 확인, 백업, `/undo`
+  - 작업 상태는 복사본 변경을 계산한 뒤에 끝남으로 바뀜(알림이 변경 수를 정확히 보도록)
+- 확인: 단위 테스트(tools 4, engine 3, core 3, TUI 1), 전체 878개 통과.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-18 · 백그라운드 작업 큐 (멀티 에이전트 2단계, ADR 0025)
 
 - 수행: Claude Code (Claude Opus 5.5)

@@ -1227,6 +1227,9 @@ describe('TUI', () => {
       list: () => tasks,
       get: (id) => tasks.find((t) => t.id === id),
       cancel: () => false,
+      diff: () => Promise.resolve({ files: [], conflicts: [], skipped: [] }),
+      apply: () => Promise.resolve([]),
+      discard: () => Promise.resolve(),
       onChange: (l) => {
         listeners.push(l);
         return () => undefined;
@@ -1260,6 +1263,63 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it("shows an isolated task's diff and applies it on request (ADR 0026)", async () => {
+    const applied: number[] = [];
+    const t: TaskView = {
+      id: 1,
+      title: '버그 고치기',
+      mode: 'auto-edit',
+      status: 'completed',
+      iteration: 4,
+      step: '',
+      files: 1,
+      isolated: true,
+      changes: [{ path: 'src/a.ts', kind: 'modified', added: 1, removed: 1 }],
+    };
+    const port: TaskPort = {
+      maxParallel: 2,
+      add: () => t,
+      list: () => [t],
+      get: (id) => (id === 1 ? t : undefined),
+      cancel: () => false,
+      diff: () =>
+        Promise.resolve({
+          files: [
+            {
+              path: 'src/a.ts',
+              created: false,
+              added: 1,
+              removed: 1,
+              lines: ['@@ -1 +1 @@', '-const a = 1;', '+const a = 2;'],
+            },
+          ],
+          conflicts: ['src/b.ts'],
+          skipped: [],
+        }),
+      apply: (id) => {
+        applied.push(id);
+        t.outcome = 'applied';
+        return Promise.resolve(['작업 #1: 파일 1개를 작업 폴더에 합쳤습니다']);
+      },
+      discard: () => Promise.resolve(),
+      onChange: () => () => undefined,
+    };
+    const { app, keys, screen } = setup({ tasks: port });
+    keys.send('/task');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('복사본 변경 1개 (/task diff 1)'));
+    keys.send('/task diff 1');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('+const a = 2;'));
+    expect(screen()).toContain('수정 src/a.ts (+1 -1)');
+    expect(screen()).toContain('충돌: src/b.ts');
+    keys.send('/task apply 1');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('파일 1개를 작업 폴더에 합쳤습니다'));
+    expect(applied).toEqual([1]);
+    app.unmount();
+  });
+
   it('says so when the admin turned background tasks off', async () => {
     const off: TaskPort = {
       maxParallel: 0,
@@ -1269,6 +1329,9 @@ describe('TUI', () => {
       list: () => [],
       get: () => undefined,
       cancel: () => false,
+      diff: () => Promise.resolve({ files: [], conflicts: [], skipped: [] }),
+      apply: () => Promise.resolve([]),
+      discard: () => Promise.resolve(),
       onChange: () => () => undefined,
     };
     const { app, keys, screen } = setup({ tasks: off });
