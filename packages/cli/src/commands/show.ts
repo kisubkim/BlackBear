@@ -214,6 +214,14 @@ export function configShow(runtime: Runtime, json: boolean): number {
   return ExitCode.Ok;
 }
 
+/** Background tasks (/task, ADR 0025) in one line. */
+export function taskText(policy: EffectivePolicy): string {
+  const n = policy.agent.tasks.maxParallel;
+  return n === 0
+    ? '백그라운드 작업(/task): 쓰지 않음 (agent.tasks.maxParallel 0)'
+    : `백그라운드 작업(/task): 최대 ${n}개 동시`;
+}
+
 /** Sub-agents (delegate_tasks, ADR 0024) in one line. */
 export function subagentText(policy: EffectivePolicy): string {
   if (!policy.tools.allowed.includes('delegate_tasks')) {
@@ -334,6 +342,7 @@ export function policyLines(runtime: Runtime): string[] {
     `  모델 호출 한도(한 요청): ${policy.agent.maxIterations ?? '제한 없음(같은 동작 반복·연속 실패만 확인)'} (관리자 정책 ${policy.agent.adminMaxIterations ?? '없음'}${policy.agent.userMaxIterations === undefined ? '' : `, 사용자 설정 ${policy.agent.userMaxIterations}`})`,
     `  한도에 닿으면: ${policy.agent.askToContinue ? '대화형 실행에서 계속할지 물음' : '멈춤'}`,
     `  ${subagentText(policy)}`,
+    `  ${taskText(policy)}`,
   ];
   if (policy.notes.length > 0) {
     lines.push('', '[참고]', ...policy.notes.map((n) => `  - ${n.kind}: ${n.detail}`));
@@ -384,8 +393,9 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     '[웹 검색]',
     ...webLines(policy),
     '',
-    '[하위 에이전트]',
+    '[하위 에이전트·백그라운드 작업]',
     `  ${subagentText(policy)}`,
+    `  ${taskText(policy)}`,
     '',
     '[로그·텔레메트리]',
     ...observabilityLines(policy),

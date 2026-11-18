@@ -32,6 +32,8 @@ import type {
   SandboxPort,
   ServerPort,
   SessionPort,
+  TaskPort,
+  TaskView,
 } from '@blackbear/tui';
 import type { ExecRunner } from '@blackbear/tools';
 import type { AgentMode } from '@blackbear/policy';
@@ -140,6 +142,8 @@ function setup(
     config?: ConfigPort;
     /** Allow delegate_tasks (ADR 0024). */
     delegate?: boolean;
+    /** Background tasks (ADR 0025). */
+    tasks?: TaskPort;
   } = {},
 ) {
   const events = new EventDispatcher();
@@ -267,6 +271,7 @@ function setup(
       {...(options.efforts ? { efforts: options.efforts } : {})}
       {...(options.diagram ? { diagram: options.diagram } : {})}
       {...(options.config ? { config: options.config } : {})}
+      {...(options.tasks ? { tasks: options.tasks } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -1198,6 +1203,78 @@ describe('TUI', () => {
     await waitFor(() => screen().includes('끝났습니다'));
     expect(screen()).toMatch(/\[호출 1\/\d+\]/);
     expect(screen()).toMatch(/\[호출 2\/\d+\]/);
+    app.unmount();
+  });
+
+  it('adds, lists and shows background tasks, and says when one ends (ADR 0025)', async () => {
+    const listeners: ((t: TaskView, c: 'added' | 'started' | 'progress' | 'ended') => void)[] = [];
+    const tasks: TaskView[] = [];
+    const port: TaskPort = {
+      maxParallel: 2,
+      add: (prompt, mode) => {
+        const t: TaskView = {
+          id: tasks.length + 1,
+          title: prompt,
+          mode,
+          status: 'running',
+          iteration: 0,
+          step: '',
+          files: 0,
+        };
+        tasks.push(t);
+        return t;
+      },
+      list: () => tasks,
+      get: (id) => tasks.find((t) => t.id === id),
+      cancel: () => false,
+      onChange: (l) => {
+        listeners.push(l);
+        return () => undefined;
+      },
+    };
+    const { app, keys, screen, alerts } = setup({ tasks: port });
+    keys.send('/task add 테스트 실패 원인 정리');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('작업 #1을 줄 세웠습니다'));
+    expect(tasks[0]).toMatchObject({ title: '테스트 실패 원인 정리', mode: 'plan' });
+    keys.send('/task');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('백그라운드 작업 (동시 2개)'));
+    expect(screen()).toContain('#1 진행 중');
+    // It ends: a line and an alert, then its answer with /task show.
+    Object.assign(tasks[0] ?? {}, {
+      status: 'completed',
+      iteration: 3,
+      files: 1,
+      answer: '원인은 시간대입니다',
+      sessionId: 'abcdef123456',
+    });
+    for (const l of listeners) l(tasks[0] as TaskView, 'ended');
+    await waitFor(() => screen().includes('작업 #1 완료'));
+    expect(screen()).toContain('파일 1개 변경 · /task show 1');
+    expect(alerts.list().some((a) => a.text.includes('작업 #1 완료'))).toBe(true);
+    keys.send('/task show 1');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('원인은 시간대입니다'));
+    expect(screen()).toContain('/resume abcdef12');
+    app.unmount();
+  });
+
+  it('says so when the admin turned background tasks off', async () => {
+    const off: TaskPort = {
+      maxParallel: 0,
+      add: () => {
+        throw new Error('never');
+      },
+      list: () => [],
+      get: () => undefined,
+      cancel: () => false,
+      onChange: () => () => undefined,
+    };
+    const { app, keys, screen } = setup({ tasks: off });
+    keys.send('/task add 무엇');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('agent.tasks.maxParallel'));
     app.unmount();
   });
 

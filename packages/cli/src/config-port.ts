@@ -175,6 +175,13 @@ export function adminRows(runtime: Runtime): TableRow[] {
         ? `읽기 전용, 최대 ${policy.agent.subagents.maxParallel}개 동시 · 작업 ${policy.agent.subagents.maxTasks}개 · 작업당 ${policy.agent.subagents.maxIterations}회`
         : '쓰지 않음',
     },
+    {
+      label: '백그라운드 작업',
+      value:
+        policy.agent.tasks.maxParallel === 0
+          ? '쓰지 않음'
+          : `/task, 최대 ${policy.agent.tasks.maxParallel}개 동시`,
+    },
   ];
 }
 

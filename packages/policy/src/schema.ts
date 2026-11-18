@@ -30,6 +30,8 @@ export const iterations = z.number().int().min(1).max(HARD_MAX_ITERATIONS);
 /** Ceilings of the sub-agent settings (ADR 0024). */
 export const MAX_SUBAGENTS_PARALLEL = 8;
 export const MAX_SUBAGENT_TASKS = 16;
+/** Ceiling of background tasks running at once (ADR 0025). */
+export const MAX_TASKS_PARALLEL = 8;
 
 export const filePatterns = z.array(z.string().min(1).max(256)).default([]);
 
@@ -337,6 +339,14 @@ export const AdminPolicySchema = z
           })
           .strict()
           .default({}),
+        /**
+         * Background tasks (`/task add`, ADR 0025): whole requests running in
+         * their own conversations next to the one on screen. 0 = off.
+         */
+        tasks: z
+          .object({ maxParallel: z.number().int().min(0).max(MAX_TASKS_PARALLEL).default(2) })
+          .strict()
+          .default({}),
       })
       .strict()
       .default({}),
@@ -456,6 +466,11 @@ export const UserConfigSchema = z
           /** Fewer sub-agents at a time than the admin allows (never more). */
           subagents: z
             .object({ maxParallel: z.number().int().min(1).max(MAX_SUBAGENTS_PARALLEL).optional() })
+            .strict()
+            .default({}),
+          /** Fewer background tasks at a time than the admin allows (0 = none). */
+          tasks: z
+            .object({ maxParallel: z.number().int().min(0).max(MAX_TASKS_PARALLEL).optional() })
             .strict()
             .default({}),
         })

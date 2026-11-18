@@ -6,6 +6,22 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-18 · 백그라운드 작업 큐 (멀티 에이전트 2단계, ADR 0025)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 0.8.7 릴리스 후 2단계 진행.
+- 산출
+  - `packages/engine/src/tasks.ts`의 `TaskQueue`: 작업마다 보통 세션, 동시 실행 상한과 줄 서기, 취소, 결과·세션 ID, 변화 알림
+  - TUI `/task`(`add`·목록·`show`·`cancel`), 시작·끝 줄과 알림
+  - 화면 대화·하위 에이전트·작업의 승인을 하나의 줄로(`serialApprovals`). 이전에는 승인 창이 새 질문을 받으면 앞 질문을 거부했음
+  - 정책 `agent.tasks.maxParallel`(기본 2, 0이면 끔, 사용자는 낮추기만)
+  - 표시: `policy check/show`·`/status`, 운영 콘솔 양식, allow-all 예시
+  - 흑곰을 끝낼 때 진행 중인 작업을 멈추고 알림
+- 확인: 단위 테스트(engine 4, TUI 2), 로컬 Ollama gemma4:12b로 작업 2개 동시 실행과 세션 저장.
+- 의존성 변경: 없음.
+
+---
+
 ## 2026-11-18 · 0.8.7 릴리스
 
 - 사람의 결정: subagents를 main에 병합하고 0.8.7 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS). 이어서 2단계(작업 큐) 진행.

@@ -158,6 +158,7 @@ describe('model security profiles', () => {
       adminMaxIterations: 20,
       askToContinue: true,
       subagents: { maxParallel: 3, maxTasks: 6, maxIterations: 20, model: null },
+      tasks: { maxParallel: 2 },
     });
     expect(policyFrom(admin20).models.profiles['*']?.maxIterations).toBe(20);
     expect(policyFrom(admin20, { agent: { maxIterations: 5 } }).agent).toEqual({
@@ -166,6 +167,7 @@ describe('model security profiles', () => {
       userMaxIterations: 5,
       askToContinue: true,
       subagents: { maxParallel: 3, maxTasks: 6, maxIterations: 20, model: null },
+      tasks: { maxParallel: 2 },
     });
     // The admin can make the limit a hard stop; without an admin policy nothing asks.
     expect(

@@ -33,7 +33,7 @@ export function iterationLimits(
   admin: number | undefined,
   user: number | undefined,
   notes: PolicyNote[],
-): Omit<EffectivePolicy['agent'], 'askToContinue' | 'subagents'> {
+): Omit<EffectivePolicy['agent'], 'askToContinue' | 'subagents' | 'tasks'> {
   const ceiling = admin === undefined ? null : Math.min(admin, HARD_MAX_ITERATIONS);
   if (user === undefined) return { maxIterations: ceiling, adminMaxIterations: ceiling };
   if (ceiling !== null && user > ceiling) {
@@ -82,6 +82,22 @@ export function resolveSubagents(
     maxIterations: Math.min(a.maxIterations, HARD_MAX_ITERATIONS),
     model: a.model ?? null,
   };
+}
+
+/** Background tasks at once (ADR 0025): the admin's value, lowered by the user's; 0 = off. */
+export function resolveTasks(
+  admin: number | undefined,
+  user: number | undefined,
+  notes: PolicyNote[],
+): { maxParallel: number } {
+  const ceiling = admin ?? 0;
+  if (user !== undefined && user > ceiling) {
+    notes.push({
+      kind: 'user_limit_capped',
+      detail: `agent.tasks.maxParallel ${user} → ${ceiling}`,
+    });
+  }
+  return { maxParallel: user === undefined ? ceiling : Math.min(user, ceiling) };
 }
 
 /**
@@ -180,6 +196,8 @@ export interface EffectivePolicy {
     askToContinue: boolean;
     /** Read-only helpers run side by side (`delegate_tasks`, ADR 0024). */
     subagents: SubagentPolicy;
+    /** Background tasks (`/task`, ADR 0025); 0 = off. */
+    tasks: { maxParallel: number };
   };
   session: { persistence: boolean; retentionDays: number; maxRetentionDays: number };
   /** Files pasted with Alt+V. */
@@ -313,6 +331,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
         ...iterationLimits(undefined, user.config.agent.maxIterations, notes),
         askToContinue: false,
         subagents: resolveSubagents(undefined, user.config.agent.subagents.maxParallel, notes),
+        tasks: { maxParallel: 0 },
       },
       session: sessionPolicy(user.config, true, DEFAULT_RETENTION_DAYS),
       logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
@@ -385,6 +404,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       user.config.agent.subagents.maxParallel,
       notes,
     ),
+    tasks: resolveTasks(policy.agent.tasks.maxParallel, user.config.agent.tasks.maxParallel, notes),
   };
   const { maxIterations } = agent;
 

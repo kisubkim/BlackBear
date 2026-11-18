@@ -207,9 +207,53 @@ export interface ConfigPort {
   paths(): { user: string; admin: string };
 }
 
+/** A background task as the screen sees it (ADR 0025; engine TaskQueue). */
+export interface TaskView {
+  id: number;
+  title: string;
+  mode: AgentMode;
+  /** queued, running, or how the turn ended (completed, cancelled, …). */
+  status: string;
+  iteration: number;
+  step: string;
+  files: number;
+  sessionId?: string;
+  answer?: string;
+  error?: string;
+}
+
+export interface TaskPort {
+  /** Tasks at once (admin agent.tasks.maxParallel, lowered by the user); 0 = off. */
+  readonly maxParallel: number;
+  add(prompt: string, mode: AgentMode): TaskView;
+  list(): TaskView[];
+  get(id: number): TaskView | undefined;
+  cancel(id: number): boolean;
+  onChange(
+    listener: (task: TaskView, change: 'added' | 'started' | 'progress' | 'ended') => void,
+  ): () => void;
+}
+
+const TASK_STATUS_TEXT: Readonly<Record<string, string>> = {
+  queued: '대기',
+  running: '진행 중',
+  completed: '완료',
+  cancelled: '취소됨',
+  timeout: '시간 초과',
+  max_iterations: '호출 한도에서 멈춤',
+  stuck: '진전 없어 멈춤',
+  error: '실패',
+};
+
+export function taskStatusText(status: string): string {
+  return TASK_STATUS_TEXT[status] ?? status;
+}
+
 export interface AppContext {
   agent: Agent;
   sandbox: SandboxPort | null;
+  /** Background tasks (`/task`); null where they are not offered. */
+  tasks: TaskPort | null;
   /** User settings and the admin policy (`/config`); null where nothing is saved. */
   config: ConfigPort | null;
   /** Saves the mode a session starts in (user settings); null where nothing is saved. */
@@ -1370,6 +1414,135 @@ const config: SlashCommand<AppContext> = {
   },
 };
 
+const TASK_ICON: Readonly<Record<string, string>> = { queued: '…', running: '◐', completed: '✓' };
+
+/** `/task` (ADR 0025): whole requests running in conversations of their own. */
+const task: SlashCommand<AppContext> = {
+  name: 'task',
+  aliases: ['tasks'],
+  args: '[add <요청>|show <번호>|cancel <번호|all>]',
+  description: '백그라운드 작업: 요청을 따로 돌리고 이 대화는 계속 (값 없이 = 목록)',
+  runsBare: true,
+  complete: (prefix, ctx) => {
+    const list = ctx.tasks?.list() ?? [];
+    const items = [
+      { value: 'add ', label: 'add <요청>', description: '새 작업을 줄 세우기', next: true },
+      ...list.map((t) => ({
+        value: `show ${t.id}`,
+        label: `show ${t.id}`,
+        description: `${taskStatusText(t.status)} · ${t.title}`,
+      })),
+      ...list
+        .filter((t) => t.status === 'queued' || t.status === 'running')
+        .map((t) => ({
+          value: `cancel ${t.id}`,
+          label: `cancel ${t.id}`,
+          description: `멈추기 · ${t.title}`,
+        })),
+    ];
+    return items.filter((i) => i.value.startsWith(prefix));
+  },
+  run: (args, ctx, io) => {
+    const port = ctx.tasks;
+    if (!port || port.maxParallel === 0) {
+      io.print(
+        'info',
+        port
+          ? '관리자 정책이 백그라운드 작업을 허용하지 않습니다(agent.tasks.maxParallel).'
+          : '이 실행에서는 백그라운드 작업을 쓸 수 없습니다.',
+      );
+      return;
+    }
+    const [sub = '', ...rest] = args.trim().split(/\s+/);
+    const restText = args.trim().slice(sub.length).trim();
+    const byId = (text: string): TaskView | undefined => port.get(Number(text.replace(/^#/, '')));
+    if (sub === '' || sub === 'list') {
+      const list = port.list();
+      if (list.length === 0) {
+        io.print(
+          'info',
+          `백그라운드 작업이 없습니다. /task add <요청> 으로 더하면 이 대화와 따로 진행됩니다(동시 ${port.maxParallel}개).`,
+        );
+        return;
+      }
+      io.table(
+        `백그라운드 작업 (동시 ${port.maxParallel}개)`,
+        list.map((t) => ({
+          label: `${TASK_ICON[t.status] ?? '✗'} #${t.id} ${taskStatusText(t.status)}`,
+          value: [
+            t.title,
+            t.status === 'running' ? `호출 ${t.iteration}${t.step ? ` · ${t.step}` : ''}` : '',
+            t.files > 0 ? `파일 ${t.files}개 변경` : '',
+          ]
+            .filter((s) => s !== '')
+            .join(' · '),
+        })),
+      );
+      return;
+    }
+    if (sub === 'add') {
+      if (restText === '') {
+        io.print(
+          'error',
+          '사용법: /task add <요청>  예) /task add packages/tools 의 테스트 실패 원인 찾아 정리',
+        );
+        return;
+      }
+      try {
+        const t = port.add(restText, ctx.agent.mode);
+        io.print(
+          'info',
+          `작업 #${t.id}을 줄 세웠습니다(${MODE_LABEL[t.mode]} 모드, 이 대화와 따로 진행). 승인 질문은 [작업 #${t.id}]를 붙여 이 화면에 옵니다. 진행: /task · 결과: /task show ${t.id}`,
+        );
+      } catch (err) {
+        io.print('error', err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+    if (sub === 'show') {
+      const t = byId(rest[0] ?? '');
+      if (!t) {
+        io.print('error', `작업이 없습니다: ${rest[0] ?? ''} (/task 로 목록)`);
+        return;
+      }
+      io.print(
+        'info',
+        `작업 #${t.id} · ${taskStatusText(t.status)} · ${MODE_LABEL[t.mode]} · 호출 ${t.iteration}${t.files > 0 ? ` · 파일 ${t.files}개 변경` : ''}${t.sessionId ? ` · 대화 이어 보기: /resume ${t.sessionId.slice(0, 8)}` : ''}\n요청: ${t.title}${t.error ? `\n멈춘 이유: ${t.error}` : ''}`,
+      );
+      if (t.answer && t.answer.trim() !== '') io.print('assistant', t.answer);
+      else if (t.status === 'running' || t.status === 'queued')
+        io.print('info', '아직 답이 없습니다.');
+      return;
+    }
+    if (sub === 'cancel') {
+      if (rest[0] === 'all') {
+        const open = port.list().filter((t) => t.status === 'queued' || t.status === 'running');
+        for (const t of open) port.cancel(t.id);
+        io.print('info', `작업 ${open.length}개를 멈췄습니다.`);
+        return;
+      }
+      const t = byId(rest[0] ?? '');
+      io.print(
+        t && port.cancel(t.id) ? 'info' : 'error',
+        t
+          ? `작업 #${t.id}: ${port.get(t.id)?.status === 'cancelled' ? '줄에서 뺐습니다' : '멈추는 중'}`
+          : `작업이 없습니다: ${rest[0] ?? ''}`,
+      );
+      return;
+    }
+    // Anything else is the request itself: "/task 무엇을 해 줘".
+    try {
+      const t = port.add(args.trim(), ctx.agent.mode);
+      io.print(
+        'info',
+        `작업 #${t.id}을 줄 세웠습니다(${MODE_LABEL[t.mode]} 모드). 진행: /task · 결과: /task show ${t.id}`,
+      );
+    } catch (err) {
+      io.print('error', err instanceof Error ? err.message : String(err));
+    }
+  },
+};
+
 const status: SlashCommand<AppContext> = {
   name: 'status',
   description: '모델·서버·정책·세션 상태',
@@ -1393,6 +1566,7 @@ const registry = new CommandRegistry<AppContext>([
   init,
   save,
   compact,
+  task,
   sandbox,
   config,
   search,

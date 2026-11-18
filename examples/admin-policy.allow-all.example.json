@@ -98,6 +98,7 @@
   },
   "agent": {
     "askToContinue": true,
-    "subagents": { "maxParallel": 4, "maxTasks": 8, "maxIterations": 20 }
+    "subagents": { "maxParallel": 4, "maxTasks": 8, "maxIterations": 20 },
+    "tasks": { "maxParallel": 4 }
   }
 }

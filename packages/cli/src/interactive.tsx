@@ -16,7 +16,8 @@ import { createProvider, createTelemetry } from '@blackbear/engine';
 import { performanceText, telemetryText } from './telemetry-text.js';
 import { signatureText, trustText } from './policy-text.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from '@blackbear/engine';
-import { createSession } from '@blackbear/engine';
+import { TaskQueue, createSession } from '@blackbear/engine';
+import { serialApprovals } from '@blackbear/core';
 import { installOnExit, updateContext } from './commands/update.js';
 import { checkDue, checkForUpdate, knownUpdate, readUpdateState } from './update.js';
 import type { UpdateCheck } from './update.js';
@@ -212,11 +213,26 @@ export async function runInteractive(
   const approvals = new PromptApprovals();
   const questions = new PromptQuestions();
   const telemetry = createTelemetry(runtime, deps);
+  // One approval question on screen at a time, whoever asks: this conversation,
+  // its sub-agents or a background task (ADR 0025).
+  const shared = serialApprovals(approvals);
   const session = await createSession(runtime, setup, {
     ...sessionOptions,
-    approvals,
+    approvals: shared,
     questions,
     telemetry,
+  });
+  // Background tasks use the server and model this conversation uses at that moment.
+  const tasks = new TaskQueue({
+    runtime,
+    setup: () => ({
+      provider: session.agent.llm,
+      model: session.agent.model,
+      apiKeyMissing: false,
+    }),
+    approvals: shared,
+    telemetry,
+    webSearch: () => session.agent.webSearch === 'on',
   });
   const connections = new ConnectionManager(runtime, session.agent, deps.fetch);
   const active: ActiveTurn = { controller: null };
@@ -237,6 +253,7 @@ export async function runInteractive(
   // This is the only reader of the terminal; Ink gets a dummy stdin so keys are never parsed twice.
   const keys = createTerminalKeySource(process.stdin, process.stdout, { mouse: ui.mouse });
   const notices: string[] = [];
+  const exitNotes: string[] = [];
   const alerts = new AlertCenter();
   const footer = new FooterLine();
   const screen = withFooter(process.stdout, footer);
@@ -305,6 +322,7 @@ export async function runInteractive(
         save: (spec) => connections.setEfforts(session.agent.model, spec),
       }}
       sandbox={createSandboxPort(runtime, session.agent)}
+      tasks={tasks}
       config={createConfigPort(runtime, session.agent)}
       saveMode={(mode) => saveStartMode(runtime, mode)}
       clipboard={createClipboardPort(io.cwd, runtime.policy, logger, process.platform, io.env)}
@@ -355,10 +373,19 @@ export async function runInteractive(
     process.off('SIGTERM', shutdown);
     process.off('SIGHUP', shutdown);
     active.controller?.abort();
+    // Background tasks end with the program; what they did so far is saved.
+    const unfinished = tasks.list().filter((t) => t.status === 'queued' || t.status === 'running');
+    tasks.cancelAll();
+    await Promise.race([tasks.idle(), new Promise((r) => setTimeout(r, 3_000))]);
     keys.dispose();
     title?.reset();
     process.stdout.write(ALT_SCREEN_OFF);
     session.close();
+    if (unfinished.length > 0) {
+      exitNotes.push(
+        `끝나지 않은 백그라운드 작업 ${unfinished.length}개를 멈췄습니다(지금까지의 대화는 /resume 으로 볼 수 있음)`,
+      );
+    }
     logger.info('tui.exit', { data: { ...telemetry.summary() } });
     // Whatever is left goes to the collector (if any), waiting a few seconds at most.
     await telemetry.shutdown();
@@ -373,6 +400,7 @@ export async function runInteractive(
   }
   // Session save failures are reported after the UI is gone so they stay visible.
   for (const n of notices) io.stderr.write(`세션 저장 실패: ${n}\n`);
+  for (const n of exitNotes) io.stderr.write(`[작업] ${n}\n`);
   const savedId = session.recorder?.currentId;
   if (savedId) io.stderr.write(`세션 ${savedId} (이어가기: blackbear --resume ${savedId})\n`);
   await installOnExit(runtime, updates, updateFound, deps);

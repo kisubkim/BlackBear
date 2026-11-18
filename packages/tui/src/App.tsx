@@ -33,8 +33,9 @@ import { bannerRows } from './banner.js';
 import { diffRows, sanitizeForScreen } from './diff-view.js';
 import type { DiffTone } from './diff-view.js';
 import type { BannerInfo } from './banner.js';
-import { builtinCommands } from './builtin-commands.js';
+import { builtinCommands, taskStatusText } from './builtin-commands.js';
 import type {
+  TaskPort,
   AppContext,
   ModelChoice,
   ModelPort,
@@ -160,6 +161,8 @@ export interface AppProps {
   diagram?: DiagramPort | null;
   /** Command execution settings (`/sandbox`). */
   sandbox?: SandboxPort | null;
+  /** Background tasks (`/task`, ADR 0025); null where they are not offered. */
+  tasks?: TaskPort | null;
   /** User settings and the admin policy (`/config`). */
   config?: ConfigPort | null;
   /** Clipboard images for Alt+V; null where it is not supported. */
@@ -1129,6 +1132,22 @@ export function App(props: AppProps) {
     };
   }, [models, modelsVersion]);
 
+  // Background tasks (ADR 0025): a line when one starts and when it ends, with an alert.
+  const tasks = props.tasks ?? null;
+  useEffect(() => {
+    if (!tasks) return;
+    return tasks.onChange((t, change) => {
+      if (change === 'started') {
+        push('info', `작업 #${t.id} 시작: ${sanitizeForScreen(t.title)}`);
+      } else if (change === 'ended') {
+        const how = taskStatusText(t.status);
+        const text = `작업 #${t.id} ${how}: ${sanitizeForScreen(t.title)} · 호출 ${t.iteration}${t.files > 0 ? ` · 파일 ${t.files}개 변경` : ''} · /task show ${t.id}`;
+        push(t.status === 'completed' ? 'info' : 'error', text);
+        alerts.push(t.status === 'completed' ? 'info' : 'warn', text);
+      }
+    });
+  }, [tasks, push, alerts]);
+
   // Model calls of the running turn against its limit ("호출 3/50").
   const [iteration, setIteration] = useState<{ n: number; max: number | null } | null>(null);
 
@@ -1404,6 +1423,7 @@ export function App(props: AppProps) {
         showEffortEdit(openEffortEditor(view));
       },
       sandbox: props.sandbox ?? null,
+      tasks: props.tasks ?? null,
       config: props.config ?? null,
       saveMode: props.saveMode ?? null,
       modelChoices,
@@ -1436,6 +1456,7 @@ export function App(props: AppProps) {
       push,
       showEffortEdit,
       props.sandbox,
+      props.tasks,
       props.saveMode,
       modelChoices,
       reloadModels,

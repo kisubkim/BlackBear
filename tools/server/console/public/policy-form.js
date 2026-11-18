@@ -204,6 +204,15 @@ export function renderPolicyForm(container, target, changed) {
       f.bool('agent.askToContinue', '한도·막힘에서 계속할지 묻기', true),
     ),
     section(
+      '백그라운드 작업 (agent.tasks)',
+      f.number(
+        'agent.tasks.maxParallel',
+        '동시에 도는 작업 수',
+        { min: 0, max: 8, def: 2 },
+        '/task add 로 맡긴 요청이 화면의 대화와 따로 진행됩니다. 0이면 끔',
+      ),
+    ),
+    section(
       '하위 에이전트 (agent.subagents)',
       h(
         'p',

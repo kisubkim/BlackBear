@@ -4,5 +4,6 @@
 export * from './io.js';
 export * from './runtime.js';
 export * from './session.js';
+export * from './tasks.js';
 export * from './remote-policy.js';
 export * from './server.js';
