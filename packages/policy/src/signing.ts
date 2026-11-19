@@ -48,6 +48,20 @@ export const signingConfigSchema = z
       })
       .strict()
       .optional(),
+    /**
+     * The mirror PCs look for new versions in (ADR 0028), written by
+     * prepare-policy; checks then default to notify unless the policy says otherwise.
+     */
+    updates: z
+      .object({
+        source: z
+          .string()
+          .url()
+          .max(500)
+          .refine((u) => /^https?:\/\//i.test(u), 'http(s) 주소여야 합니다'),
+      })
+      .strict()
+      .optional(),
   })
   .strict();
 export type SigningConfig = z.infer<typeof signingConfigSchema>;

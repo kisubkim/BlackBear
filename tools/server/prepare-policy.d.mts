@@ -28,6 +28,14 @@ export function prepare(options: {
   kid?: string;
   bb: BlackbearProgram;
   publishTo?: string;
+  /** The users' starting config.json; default: one next to the policy (ADR 0027). */
+  config?: string;
+  /** Update mirror URL for policy-signing.json; "none" = no update checks; default: <base>/mirror (ADR 0028). */
+  mirror?: string;
+  /** Local mirror folder whose release list is signed with the same key (auto updates, ADR 0028). */
+  mirrorFolder?: string;
   now?: Date;
   lookup?: (url: string) => Promise<{ version: number | null; note: string | null }>;
 }): Promise<string[]>;
+
+export function mirrorUrl(policyUrl: string, explicit?: string): string | null;

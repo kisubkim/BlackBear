@@ -5,11 +5,14 @@
 #   - Removes inherited rules: Administrators and SYSTEM full control, Users read only.
 #     (The default %ProgramData% rules would let any user create or change files.)
 #   - Copies the policy (and the public key file for signed policies).
+#   - Copies config.json next to <policy.json> (or -Config), if any: the users' starting
+#     config, copied to a user's own config on first run (ADR 0027). Plain, unsigned.
 # Blackbear then reports the policy as "managed" (blackbear doctor).
 
 param(
   [Parameter(Mandatory = $true, Position = 0)][string]$Policy,
   [Parameter(Position = 1)][string]$Signing,
+  [string]$Config,
   [string]$Dir = (Join-Path $env:ProgramData 'Blackbear')
 )
 
@@ -27,6 +30,15 @@ if ($Signing -and -not (Test-Path -LiteralPath $Signing -PathType Leaf)) {
   Write-Host "오류: 공개 키 파일이 없습니다: $Signing" -ForegroundColor Red
   exit 1
 }
+if ($Config) {
+  if (-not (Test-Path -LiteralPath $Config -PathType Leaf)) {
+    Write-Host "오류: 기본 설정 파일이 없습니다: $Config" -ForegroundColor Red
+    exit 1
+  }
+} else {
+  $nextTo = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Policy)) 'config.json'
+  if (Test-Path -LiteralPath $nextTo -PathType Leaf) { $Config = $nextTo }
+}
 
 New-Item -ItemType Directory -Force $Dir | Out-Null
 # SIDs, not names: names differ by Windows language.
@@ -39,6 +51,10 @@ if ($LASTEXITCODE -ne 0) { Write-Host '오류: 폴더 권한을 설정하지 못
 
 Copy-Item -Force -LiteralPath $Policy (Join-Path $Dir 'policy.json')
 if ($Signing) { Copy-Item -Force -LiteralPath $Signing (Join-Path $Dir 'policy-signing.json') }
+if ($Config) {
+  Copy-Item -Force -LiteralPath $Config (Join-Path $Dir 'config.json')
+  Write-Host '사용자 기본 설정(config.json)도 두었습니다. 처음 실행하는 사용자의 설정으로 복사됩니다.'
+}
 # Files copied in get the folder's rules; make sure nothing else is left on them.
 Get-ChildItem -LiteralPath $Dir -File | ForEach-Object {
   & icacls $_.FullName /setowner $admins /C | Out-Null

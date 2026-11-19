@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { join, resolve } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import {
   Logger,
@@ -21,7 +22,9 @@ import {
   loadUserConfig,
   recordAudit,
   resolvePolicy,
+  systemPolicyPath,
   userHomeDir,
+  UserConfigSchema,
 } from '@blackbear/policy';
 import type {
   AdminPolicyLoad,
@@ -35,7 +38,7 @@ import type { AgentMode } from '@blackbear/policy';
 import type { LogLevel } from '@blackbear/telemetry';
 import type { Io } from './io.js';
 import { MockProvider, OpenAICompatibleProvider } from '@blackbear/providers';
-import type { LlmProvider } from '@blackbear/providers';
+import type { LlmProvider, ModelInfo, ProviderChunk } from '@blackbear/providers';
 
 /** Start-up choices that override the user config (CLI flags or editor settings). */
 export interface RuntimeOptions {
@@ -63,6 +66,8 @@ export interface Runtime {
   io: Io;
   /** Product version, reported to the collector and to editor clients. */
   version: string;
+  /** What was set up for the person at start (ADR 0027), for the screen. */
+  notices: string[];
 }
 
 export interface RuntimeDeps {
@@ -91,6 +96,62 @@ function applyOverrides(config: UserConfig, options: RuntimeOptions): UserConfig
   return { ...config, provider, logging, agent };
 }
 
+/**
+ * First run (ADR 0027): with no user config yet, the admin's `config.json`
+ * in the policy folder is copied to it. The file is plain (unsigned): a user
+ * config can only narrow the policy, so it needs no protection.
+ */
+function seedUserConfig(userPath: string, policyDir: string, notices: string[]): void {
+  const seed = join(policyDir, 'config.json');
+  if (existsSync(userPath) || !existsSync(seed) || resolve(seed) === resolve(userPath)) return;
+  try {
+    const text = readFileSync(seed, 'utf8').replace(/^\uFEFF/, '');
+    if (!UserConfigSchema.safeParse(JSON.parse(text)).success) {
+      notices.push(`관리자 기본 설정이 올바르지 않아 쓰지 않았습니다: ${seed}`);
+      return;
+    }
+    mkdirSync(dirname(userPath), { recursive: true });
+    // wx: never over a config that appeared meanwhile; owner-only where the OS has modes.
+    writeFileSync(userPath, text, { flag: 'wx', mode: 0o600 });
+    notices.push(`관리자 기본 설정으로 시작합니다: ${userPath}`);
+  } catch {
+    notices.push(`관리자 기본 설정을 복사하지 못했습니다: ${seed}`);
+  }
+}
+
+/**
+ * The admin's starting LLM server (`defaults.provider`, ADR 0027) when the
+ * user's config names none, or one the policy does not allow. An explicit
+ * `--base-url` or `--mock` is left as it is.
+ */
+function withDefaultProvider(
+  config: UserConfig,
+  policy: EffectivePolicy,
+  options: RuntimeOptions,
+  notices: string[],
+): UserConfig {
+  const d = policy.defaultProvider;
+  const p = config.provider;
+  if (!d || p.type === 'mock' || options.baseUrl !== undefined) return config;
+  if (p.baseUrl && evaluateEndpoint(p.baseUrl, policy.network).allowed) return config;
+  if (p.baseUrl) {
+    notices.push(
+      `설정의 LLM 서버(${p.baseUrl})를 정책이 허용하지 않아 관리자 기본 서버(${d.baseUrl})를 씁니다.`,
+    );
+  }
+  const provider = { ...p };
+  delete provider.connection;
+  provider.server = d.server;
+  provider.baseUrl = d.baseUrl;
+  // A model the person picked stays unless it belonged to the refused server.
+  const model = options.model ?? (p.baseUrl ? (d.model ?? p.model) : (p.model ?? d.model));
+  if (model) provider.model = model;
+  if (d.toolCalling !== undefined) provider.toolCalling = d.toolCalling;
+  if (d.contextTokens !== undefined) provider.contextTokens = d.contextTokens;
+  if (d.apiKeyEnv !== undefined) provider.apiKeyEnv = d.apiKeyEnv;
+  return { ...config, provider };
+}
+
 function logDirPath(config: UserConfig, io: Io): string {
   return config.logging.dir ? resolve(config.logging.dir) : join(userHomeDir(io.env), 'logs');
 }
@@ -114,11 +175,20 @@ export function loadRuntime(options: RuntimeOptions, io: Io, deps: RuntimeDeps =
     env: io.env,
     ...(deps.systemPolicyPath === undefined ? {} : { systemPath: deps.systemPolicyPath }),
   });
-  const user = loadUserConfig(
-    options.config ? resolve(io.cwd, options.config) : defaultUserConfigPath(io.env),
-  );
-  const config = applyOverrides(user.config, options);
-  const policy = resolvePolicy({ admin, user: { source: user.source, config } });
+  const notices: string[] = [];
+  const userPath = options.config ? resolve(io.cwd, options.config) : defaultUserConfigPath(io.env);
+  // First run: the admin's plain config.json next to the policy is the starting point.
+  if (admin.source.override !== true) {
+    seedUserConfig(
+      userPath,
+      dirname(deps.systemPolicyPath ?? systemPolicyPath(process.platform, io.env)),
+      notices,
+    );
+  }
+  const user = loadUserConfig(userPath);
+  const overridden = applyOverrides(user.config, options);
+  const policy = resolvePolicy({ admin, user: { source: user.source, config: overridden } });
+  const config = withDefaultProvider(overridden, policy, options, notices);
   const logDir = logDirPath(config, io);
   // One file per day, a new part when it is full; files past the retention are deleted (ADR 0011).
   const sink = new RotatingFileSink({ dir: logDir, maxBytes: policy.logging.maxFileBytes });
@@ -182,6 +252,7 @@ export function loadRuntime(options: RuntimeOptions, io: Io, deps: RuntimeDeps =
     logFile,
     io,
     version: deps.version ?? '0.0.0',
+    notices,
   };
 }
 
@@ -190,6 +261,29 @@ export interface ProviderSetup {
   /** Undefined only when `requireModel` was false and none is configured. */
   model: string | undefined;
   apiKeyMissing: boolean;
+  /** No LLM server configured yet (interactive start only): `provider` refuses every call. */
+  noServer?: boolean;
+}
+
+/** What to do first when no LLM server is set (shown at the start of the screen). */
+export const NO_SERVER_GUIDE =
+  'LLM 서버가 아직 없습니다. 먼저 /server add 를 입력해 OpenAI 호환 서버(vLLM·Ollama·llama.cpp)를 추가하세요. 입력 창에서 주소·이름·모델을 넣거나, 한 줄로: /server add http://<서버>:8000/v1 사내 model=<모델>. 관리자가 정책에 기본 서버(defaults.provider)를 넣어 두면 이 단계가 필요 없습니다.';
+
+/**
+ * Stands in until a server is added (`/server add` swaps it out): the screen
+ * starts, and anything that needs the model says what to do first.
+ */
+export class NoServerProvider implements LlmProvider {
+  readonly id = 'none';
+  readonly label = 'LLM 서버 없음';
+  readonly supportsTools = false;
+  listModels(): Promise<ModelInfo[]> {
+    return Promise.reject(new BlackbearError(ErrorCode.ConfigMissingValue, NO_SERVER_GUIDE));
+  }
+  // eslint-disable-next-line require-yield -- refuses before producing anything
+  async *streamChat(): AsyncGenerator<ProviderChunk> {
+    throw new BlackbearError(ErrorCode.ConfigMissingValue, NO_SERVER_GUIDE);
+  }
 }
 
 /** Throws BB_POLICY_ENDPOINT_* unless `url` is allowed by the effective policy. */
@@ -217,6 +311,8 @@ export function createProvider(
   runtime: Runtime,
   deps: RuntimeDeps = {},
   requireModel = true,
+  /** Interactive start: without a server, start with NoServerProvider instead of failing. */
+  allowNoServer = false,
 ): ProviderSetup {
   const { config, policy, logger, io } = runtime;
   const p = config.provider;
@@ -226,6 +322,14 @@ export function createProvider(
       provider: new MockProvider({ chunkDelayMs: 12 }),
       model: p.model ?? 'mock-echo',
       apiKeyMissing: false,
+    };
+  }
+  if (!p.baseUrl && allowNoServer) {
+    return {
+      provider: new NoServerProvider(),
+      model: '(서버 없음)',
+      apiKeyMissing: false,
+      noServer: true,
     };
   }
   if (!p.baseUrl) {

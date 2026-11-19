@@ -9,6 +9,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -318,6 +319,10 @@ describe('prepare-policy.mjs', () => {
       expect(signed.kid).toBe('corp-2026');
       const deploySigning = JSON.parse(readFileSync(join(out, 'policy-signing.json'), 'utf8'));
       expect(deploySigning.remote).toEqual({ url, refreshMinutes: 60 });
+      // PCs check the kit's mirror next to policy/ for new versions (ADR 0028).
+      expect(deploySigning.updates).toEqual({
+        source: 'https://files.corp.local/blackbear/mirror',
+      });
       // The key folder is left as it was, and no private key reaches the deploy folder.
       expect(JSON.parse(readFileSync(join(keys, 'policy-signing.json'), 'utf8')).remote).toBe(
         undefined,
@@ -345,13 +350,60 @@ describe('prepare-policy.mjs', () => {
       expect(lines.join('\n')).toContain('정책 서버에 올림');
       expect(readSigned(readFileSync(join(server, 'policy.json'), 'utf8')).version).toBe(6);
       expect(existsSync(join(server, 'policy-signing.json'))).toBe(true);
+      expect(existsSync(join(server, 'config.json'))).toBe(false);
+
+      // The users' starting config next to the policy goes along, plain (ADR 0027).
+      const userConfig = '{ "agent": { "mode": "plan" } }\n';
+      writeFileSync(join(dir, 'config.json'), userConfig);
+      const withConfig = await prepare({
+        policy,
+        keys,
+        url,
+        out,
+        bb,
+        lookup: served(6),
+        publishTo: server,
+      });
+      expect(withConfig.join('\n')).toContain('사용자 기본 설정 확인');
+      // A mirror folder next to it: its release list is signed with the same key (ADR 0028).
+      const mirrorDir = join(dir, 'www', 'mirror');
+      mkdirSync(mirrorDir, { recursive: true });
+      writeFileSync(join(mirrorDir, 'latest.txt'), '9.9.9\n');
+      writeFileSync(
+        join(mirrorDir, 'SHA256SUMS.txt'),
+        `${'a'.repeat(64)}  Blackbear-9.9.9-win-x64.zip\n`,
+      );
+      const signedRelease = await prepare({
+        policy,
+        keys,
+        url,
+        out,
+        bb,
+        lookup: served(7),
+        mirrorFolder: mirrorDir,
+      });
+      expect(signedRelease.join('\n')).toContain('자동 업데이트');
+      const release = JSON.parse(readFileSync(join(mirrorDir, 'release.json'), 'utf8'));
+      expect(typeof release.signature).toBe('string');
+      expect(readdirSync(out).sort()).toEqual([
+        'config.json',
+        'policy-signing.json',
+        'policy.json',
+      ]);
+      expect(readFileSync(join(server, 'config.json'), 'utf8')).toBe(userConfig);
+      // An invalid one stops before anything is signed.
+      writeFileSync(join(dir, 'config.json'), '{ "agent": { "mode": "flying" } }');
+      await expect(prepare({ policy, keys, url, out, bb, lookup: served(7) })).rejects.toThrow(
+        '기본 설정(config.json)이 유효하지 않습니다',
+      );
+      rmSync(join(dir, 'config.json'));
 
       // An invalid policy is not signed.
       writeFileSync(policy, '{"schemaVersion":3,"bogus":true}');
-      await expect(prepare({ policy, keys, url, out, bb, lookup: served(6) })).rejects.toThrow(
+      await expect(prepare({ policy, keys, url, out, bb, lookup: served(7) })).rejects.toThrow(
         '유효하지 않습니다',
       );
-      expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(6);
+      expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(8);
       // A URL that is not the policy file.
       await expect(
         prepare({ policy, keys, url: 'https://files.corp.local/blackbear/policy/', out, bb }),

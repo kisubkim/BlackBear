@@ -172,7 +172,12 @@ export function configCheck(runtime: Runtime, file: string): number {
   io.stdout.write(
     [
       `${path}: 유효함`,
-      `  사용할 서버: ${c.provider.baseUrl ?? '(없음 - 처음 실행할 때 /server add)'}${c.provider.model ? ` · 모델 ${c.provider.model}` : ''}`,
+      `  사용할 서버: ${
+        c.provider.baseUrl ??
+        (runtime.policy.defaultProvider
+          ? `(없음 - 관리자 정책의 기본 서버 ${runtime.policy.defaultProvider.baseUrl})`
+          : '(없음 - 관리자 정책의 defaults.provider, 또는 처음 실행할 때 /server add)')
+      }${c.provider.model ? ` · 모델 ${c.provider.model}` : ''}`,
       `  저장된 연결: ${names.length > 0 ? names.join(', ') : '(없음)'}`,
       `  시작 모드: ${MODE_LABEL[c.agent.mode]}`,
       '  관리자 정책보다 넓은 값은 PC에서 적용되지 않습니다(blackbear doctor, /status 로 확인).',
@@ -300,6 +305,12 @@ export function policyLines(runtime: Runtime): string[] {
     ...policy.network.allowedEndpoints.map((e) => `    - ${formatEndpoint(e)}`),
     `  차단 호스트: ${policy.network.deniedHosts.join(', ') || '(없음)'}`,
     `  https 강제: ${policy.network.requireTls ? '예' : '아니오'}`,
+    // The admin's starting server (ADR 0027): used when the user config names none.
+    `  기본 LLM 서버: ${
+      policy.defaultProvider
+        ? `${policy.defaultProvider.baseUrl} (${policy.defaultProvider.server}${policy.defaultProvider.model ? `, ${policy.defaultProvider.model}` : ''})`
+        : '(없음 - 사용자 설정에서 지정)'
+    }`,
     '  ※ 애플리케이션 수준 검사입니다. OS·네트워크 수준 차단을 대신하지 않습니다.',
     '',
     '[모델 보안 프로필]',

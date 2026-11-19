@@ -36,8 +36,12 @@ const keySchema = z
 
 export const updatesAdminSchema = z
   .object({
-    mode: z.enum(UPDATE_MODES).default('off'),
-    /** Mirror folder URL; nothing outside it is fetched. */
+    /**
+     * Unset: notify when policy-signing.json names a mirror (`updates.source`,
+     * ADR 0028), otherwise off. "off" turns checks off even then.
+     */
+    mode: z.enum(UPDATE_MODES).optional(),
+    /** Mirror folder URL; nothing outside it is fetched. Default: policy-signing.json's. */
     source: z.string().url().max(500).optional(),
     /** Public keys for the signed release list; without them only checksums are used. */
     keys: z.array(keySchema).max(8).default([]),
@@ -47,13 +51,6 @@ export const updatesAdminSchema = z
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.mode !== 'off' && value.source === undefined) {
-      ctx.addIssue({
-        code: 'custom',
-        path: ['source'],
-        message: '업데이트를 켜려면 source(미러 주소)가 필요합니다',
-      });
-    }
     if (value.mode === 'auto' && value.keys.length === 0) {
       ctx.addIssue({
         code: 'custom',
@@ -94,9 +91,24 @@ export function resolveUpdates(
   user: { notify: boolean },
   network: { requireTls: boolean; deniedHosts: readonly string[] },
   notes: PolicyNote[],
+  /**
+   * The mirror and keys of policy-signing.json (ADR 0028): automatic installs
+   * of signed release lists by default; the policy's own settings win.
+   */
+  signing?: { source: string; keys: readonly { kid: string; publicKey: string }[] },
 ): UpdatePolicy {
-  if (admin.mode === 'off' || admin.source === undefined) return UPDATES_OFF;
-  const url = new URL(admin.source);
+  const mode = admin.mode ?? (signing ? 'auto' : 'off');
+  if (mode === 'off') return UPDATES_OFF;
+  const source = admin.source ?? signing?.source;
+  if (source === undefined) {
+    notes.push({
+      kind: 'admin_entry_invalid',
+      detail:
+        'updates: 미러 주소가 없습니다(updates.source 또는 policy-signing.json의 updates.source)',
+    });
+    return UPDATES_OFF;
+  }
+  const url = new URL(source);
   if (network.requireTls && url.protocol !== 'https:') {
     notes.push({
       kind: 'admin_entry_invalid',
@@ -109,9 +121,10 @@ export function resolveUpdates(
     return UPDATES_OFF;
   }
   return {
-    mode: admin.mode,
-    source: admin.source.replace(/\/+$/, ''),
-    keys: admin.keys,
+    mode,
+    source: source.replace(/\/+$/, ''),
+    // Without keys of its own, the policy's keys check the release list.
+    keys: admin.keys.length > 0 ? admin.keys : mode === 'auto' && signing ? signing.keys : [],
     version: admin.version ?? null,
     checkIntervalHours: admin.checkIntervalHours,
     notify: user.notify,

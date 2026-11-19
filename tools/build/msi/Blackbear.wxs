@@ -11,7 +11,8 @@
                 Added last, so an existing "bb" (e.g. babashka) keeps working.
     - Policy:   C:\ProgramData\Blackbear created with Administrators/SYSTEM full
                 control and Users read only (ADR 0012 "managed"). With POLICYDIR,
-                policy*.json from that folder are copied in. The folder and the
+                policy*.json and config*.json (users' starting config, ADR 0027)
+                from that folder are copied in. The folder and the
                 policy stay on uninstall.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
@@ -58,6 +59,8 @@
           <PermissionEx Sddl="O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)" />
         </CreateFolder>
         <CopyFile Id="CopyPolicy" SourceProperty="POLICYDIR" SourceName="policy*.json" DestinationDirectory="POLICYFOLDER" />
+        <!-- The users' starting config.json (ADR 0027), plain; a pattern, so a folder without one is fine. -->
+        <CopyFile Id="CopyDefaultConfig" SourceProperty="POLICYDIR" SourceName="config*.json" DestinationDirectory="POLICYFOLDER" />
       </Component>
     </Feature>
   </Package>

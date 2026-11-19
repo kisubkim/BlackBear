@@ -17,6 +17,13 @@
       "hostPorts": []
     }
   },
+  "defaults": {
+    "provider": {
+      "server": "vllm",
+      "baseUrl": "http://10.0.0.5:8000/v1",
+      "model": "Qwen/Qwen2.5-Coder-32B-Instruct"
+    }
+  },
   "modelProfiles": {
     "Qwen/Qwen2.5-Coder-32B-Instruct": {
       "maxMode": "auto-edit",

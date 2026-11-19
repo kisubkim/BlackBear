@@ -1,0 +1,17 @@
+{
+  "agent": {
+    "mode": "manual"
+  },
+  "logging": {
+    "level": "info"
+  },
+  "restrictions": {
+    "approval": {
+      "read": "ask"
+    }
+  },
+  "session": {
+    "enabled": true,
+    "retentionDays": 30
+  }
+}

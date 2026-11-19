@@ -10,7 +10,8 @@
  *   node prepare-policy.mjs <policy.json> --keys <key folder> --url <policy.json URL>
  *        [--out <folder>] [--version N] [--expires YYYY-MM-DD | --days N]
  *        [--refresh-minutes N] [--kid ID] [--blackbear <blackbear.mjs>]
- *        [--publish <policy server folder>]
+ *        [--publish <policy server folder>] [--config <config.json>]
+ *        [--mirror <mirror URL>|none] [--mirror-folder <local mirror folder>]
  *
  * <key folder> is what `blackbear policy keygen` made: <kid>.private.pem and
  * policy-signing.json. The result in <out> (default: "deploy" next to the
@@ -18,6 +19,8 @@
  * can be given to the MSI as POLICYDIR as is:
  *   policy.json           the policy, checked and signed (`blackbear policy sign`)
  *   policy-signing.json   the public keys, with remote.url set to --url
+ *   config.json           (with --config, or a config.json next to the policy) the
+ *                         users' starting config, plain (ADR 0027)
  * The version is one more than the highest one known (the last deploy folder,
  * the policy server, minPolicyVersion) unless --version is given. The private
  * key is only read, never copied.
@@ -151,6 +154,21 @@ function checkUrl(text) {
 }
 
 /**
+ * The mirror folder URL for update checks (ADR 0028): --mirror, "none" for no
+ * checks, or by default the server kit's layout (<base>/policy/policy.json and
+ * <base>/mirror/).
+ */
+export function mirrorUrl(policyUrl, explicit) {
+  if (explicit === 'none') return null;
+  const value = explicit ?? new URL('../mirror/', policyUrl).href;
+  const parsed = new URL(value);
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error(`미러 주소는 http(s)여야 합니다: ${value}`);
+  }
+  return parsed.href.replace(/\/+$/, '');
+}
+
+/**
  * Checks, signs and writes the deploy folder; returns lines to print.
  * `bb` is { node, mjs } (findBlackbear) or a test double with the same shape.
  */
@@ -166,6 +184,9 @@ export async function prepare({
   kid: kidArg,
   bb,
   publishTo,
+  config: configArg,
+  mirror: mirrorArg,
+  mirrorFolder,
   now = new Date(),
   lookup = serverVersion,
 }) {
@@ -195,6 +216,20 @@ export async function prepare({
     throw new Error(`정책이 유효하지 않습니다:\n${check.output.trim()}`);
   }
   lines.push(`1. 정책 확인: ${policy} (유효함)`);
+  // The update mirror PCs check (ADR 0028): the kit's layout puts it next to policy/.
+  const mirror = mirrorUrl(url, mirrorArg);
+
+  // 1b. The users' starting config (ADR 0027): plain, checked like a user config.
+  const nextTo = join(dirname(policy), 'config.json');
+  const config = configArg ?? (existsSync(nextTo) ? nextTo : undefined);
+  if (config) {
+    if (!existsSync(config)) throw new Error(`기본 설정 파일이 없습니다: ${config}`);
+    const checked = blackbear(bb, ['config', 'check', config]);
+    if (checked.status !== 0) {
+      throw new Error(`기본 설정(config.json)이 유효하지 않습니다:\n${checked.output.trim()}`);
+    }
+    lines.push(`   사용자 기본 설정 확인: ${config} (유효함, 평문으로 함께 배포)`);
+  }
 
   // 2. Version: above everything already out there.
   const previous = fileVersion(join(out, 'policy.json'));
@@ -256,12 +291,18 @@ export async function prepare({
     const deploySigning = {
       ...signing,
       remote: { url, refreshMinutes: refreshMinutes ?? signing.remote?.refreshMinutes ?? 60 },
+      ...(mirror ? { updates: { source: mirror } } : {}),
     };
+    if (!mirror) delete deploySigning.updates;
     writeFileSync(join(out, `${SIGNING}.new`), `${JSON.stringify(deploySigning, null, 2)}\n`);
     renameSync(join(out, `${SIGNING}.new`), join(out, SIGNING));
     const signedText = readFileSync(join(work, 'policy.signed.json'), 'utf8');
     writeFileSync(join(out, 'policy.json.new'), signedText);
     renameSync(join(out, 'policy.json.new'), join(out, 'policy.json'));
+    if (config) {
+      copyFileSync(config, join(out, 'config.json.new'));
+      renameSync(join(out, 'config.json.new'), join(out, 'config.json'));
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -276,6 +317,12 @@ export async function prepare({
     `4. 배포 폴더: ${out}`,
     `   policy.json          서명된 정책 (버전 ${version})`,
     `   ${SIGNING}  공개 키 + 정책 서버 주소 ${url}`,
+    mirror
+      ? `                         업데이트 확인 미러 ${mirror} (PC가 새 버전을 알림, 끄려면 --mirror none)`
+      : '                         업데이트 확인 없음(--mirror none)',
+    ...(config
+      ? ['   config.json          사용자 기본 설정 (처음 실행할 때 사용자 설정으로 복사)']
+      : []),
     '   개인 키는 이 폴더에 없습니다. 이 폴더는 그대로 배포해도 됩니다.',
   );
 
@@ -284,10 +331,35 @@ export async function prepare({
       source: join(out, 'policy.json'),
       folder: publishTo,
       signing: join(out, SIGNING),
+      ...(config ? { config: join(out, 'config.json') } : {}),
       now,
     });
     lines.push('5. 정책 서버에 올림:', ...published.map((l) => `   ${l}`));
   } else {
+    lines.push('');
+  }
+
+  // 6. Automatic updates (ADR 0028): the mirror's release list, signed with the
+  // same key, so PCs install only versions this key vouches for.
+  if (mirrorFolder && mirror) {
+    if (
+      existsSync(join(mirrorFolder, 'latest.txt')) &&
+      existsSync(join(mirrorFolder, 'SHA256SUMS.txt'))
+    ) {
+      const release = blackbear(bb, ['release', 'sign', mirrorFolder, pem, kid, expiresAt]);
+      if (release.status !== 0) {
+        throw new Error(`미러의 릴리스 목록을 서명하지 못했습니다:\n${release.output.trim()}`);
+      }
+      lines.push(
+        `6. 자동 업데이트: ${join(mirrorFolder, 'release.json')} 서명 (만료 ${expiresAt}). 미러에 새 버전을 넣으면 다시 실행하세요.`,
+      );
+    } else {
+      lines.push(
+        `6. 자동 업데이트: ${mirrorFolder} 에 미러가 아직 없어 릴리스 목록을 서명하지 않았습니다(make-mirror 후 다시 실행).`,
+      );
+    }
+  }
+  if (!publishTo) {
     lines.push(
       '',
       '다음 단계 (docs/POLICY_DEPLOYMENT.md):',
@@ -312,6 +384,9 @@ function parse(argv) {
     'kid',
     'blackbear',
     'publish',
+    'config',
+    'mirror',
+    'mirror-folder',
   ];
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
@@ -358,6 +433,9 @@ async function main(argv) {
     kid: a.kid,
     bb: findBlackbear(a.blackbear),
     publishTo: a.publish ? resolve(a.publish) : undefined,
+    config: a.config ? resolve(a.config) : undefined,
+    mirror: a.mirror,
+    mirrorFolder: a['mirror-folder'] ? resolve(a['mirror-folder']) : undefined,
   });
   process.stdout.write(`${lines.join('\n')}\n`);
 }

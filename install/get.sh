@@ -56,6 +56,14 @@ install_policy() {
     echo "정책 서버의 policy-signing.json에 공개 키가 없습니다. 설치하지 않았습니다." >&2
     return 1
   fi
+  # Optional (ADR 0027): the users' starting config.json, plain. Next to policy.json,
+  # install-policy.sh places it too.
+  code=$(curl -sS -o "$WORK/config.json" -w '%{http_code}' "$pbase/config.json" 2> /dev/null) || code=000
+  if [ "$code" = 200 ] && grep -q '{' "$WORK/config.json"; then
+    echo "정책 서버의 사용자 기본 설정(config.json)도 함께 설치합니다."
+  else
+    rm -f "$WORK/config.json"
+  fi
   if [ "$(id -u)" -eq 0 ]; then
     BLACKBEAR_POLICY_DIR=$PDIR sh "$pkg/install-policy.sh" "$WORK/policy.json" "$WORK/policy-signing.json"
   elif command -v sudo > /dev/null 2>&1 && (: < /dev/tty) 2> /dev/null; then

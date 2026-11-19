@@ -90,6 +90,35 @@ const hosts = (l: AdminPolicyLoad): string[] =>
     user: { source: { status: 'absent', path: 'u' }, config: UserConfigSchema.parse({}) },
   }).network.allowedEndpoints.map((e) => e.host);
 
+describe('update mirror in policy-signing.json (ADR 0028)', () => {
+  it('turns automatic updates on from the signing file of a signed policy', () => {
+    const s = setup();
+    writeFileSync(
+      join(s.dir, SIGNING_FILE),
+      JSON.stringify({
+        keys: [{ kid: 'corp', publicKey: key.publicKey }],
+        remote: { url, refreshMinutes: 60 },
+        updates: { source: 'https://files.corp.local/blackbear/mirror' },
+      }),
+    );
+    const l = load(s);
+    expect(l.signingUpdates).toEqual({
+      source: 'https://files.corp.local/blackbear/mirror',
+      keys: [{ kid: 'corp', publicKey: key.publicKey }],
+    });
+    const policy = resolvePolicy({
+      admin: l,
+      user: { source: { status: 'absent', path: 'u' }, config: UserConfigSchema.parse({}) },
+    });
+    expect(policy.updates).toMatchObject({
+      mode: 'auto',
+      source: 'https://files.corp.local/blackbear/mirror',
+    });
+    // Without it, as before: off.
+    expect(load(setup()).signingUpdates).toBeUndefined();
+  });
+});
+
 describe('policy server (ADR 0016)', () => {
   it('keeps a verified newer policy and uses it instead of the file', async () => {
     const s = setup();

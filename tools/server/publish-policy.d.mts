@@ -14,6 +14,8 @@ export function publish(options: {
   source: string;
   folder: string;
   signing?: string;
+  /** The users' starting config.json, published next to the policy (ADR 0027). */
+  config?: string;
   force?: boolean;
   now?: Date;
 }): string[];

@@ -6,6 +6,32 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-19 · 자동 업데이트를 기본으로 (ADR 0028)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 자동 업데이트를 기본으로, 미러 주소는 policy-signing.json에서(없으면 안 함), 알림은 입력창 위 오른쪽, 키는 따로 만들지 않고 prepare-policy에서 한 번에.
+- 산출
+  - `policy-signing.json`의 `updates.source`(prepare-policy가 `<base>/mirror`를 씀, `-Mirror`·`none`)
+  - 정책 `updates.mode`가 없으면 그 미러로 auto(릴리스 목록은 정책 공개 키로 확인), `off`·`notify`·정책의 source가 우선
+  - prepare-policy `-Publish`가 서버 미러의 `release.json`을 같은 키로 서명
+  - 입력창 위 구분선 오른쪽 끝의 "새 버전 x.y.z 준비됨 · 다시 시작하면 적용"(MSI·notify는 "있음", `NoticePort`)
+- 확인: 단위 테스트(policy 2, 서버 키트, TUI 2).
+- 의존성 변경: 없음.
+
+## 2026-11-19 · 정책의 기본 LLM 서버와 사용자 기본 설정 배포 (ADR 0027)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 기본 정보는 정책 배포 때 함께, 서버 주소는 정책에, config.json은 평문 배포, 처음에는 그 config.json으로 시작.
+- 산출
+  - 정책 `defaults.provider`(허용 목록 안이어야 함, 밖이면 참고와 함께 무시)
+  - 시작할 때: 사용자 설정에 서버가 없거나 허용되지 않으면 기본 서버(알림)
+  - 정책 폴더의 `config.json`을 첫 실행 때 사용자 설정으로 복사(덮어쓰지 않음, 형식 검사)
+  - 배포: prepare-policy(`-Config`, 검사)·publish-policy·한 줄 설치·install-policy·MSI POLICYDIR
+  - 서버가 없어도 대화형 실행은 시작하고, 첫 화면에 `/server add` 안내와 정책이 허용한 주소를 보여 줌(사람의 결정: MSI만 설치해도 실행되게)
+  - 표시: `policy show`의 기본 LLM 서버, `config check` 안내, 예시 정책·`examples/config.company-default.example.json`
+- 확인: 단위 테스트(engine 5, 서버 키트 확장), 실제 PC 설치는 수동 점검 목록에.
+- 의존성 변경: 없음.
+
 ## 2026-11-19 · TUI 다듬기: 붙여넣기 축약, 도구 진행 표시, 명령 출력 미리보기, 질문 창 위치
 
 - 수행: Claude Code (Claude Opus 5.5)

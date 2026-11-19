@@ -162,11 +162,11 @@ L1은 흑곰 자체를 우회하는 프로그램을 막지 못합니다. 정책�
 
 ### `network.tools`: 명령의 네트워크(격리 안)
 
-| 항목        | 기본       | 설명                                                                             |
-| ----------- | ---------- | -------------------------------------------------------------------------------- |
-| `mode`      | `deny-all` | `allowlist`면 `allow`의 호스트만 통과(WSL·Linux는 중계기, AppContainer는 프록시) |
-| `allow`     | `[]`       | `{ "host": "registry.npmjs.org", "ports": [443] }`                               |
-| `hostPorts` | `[]`       | 격리 안 127.0.0.1로 전달할 이 PC의 포트(예: DB)                                  |
+| 항목        | 기본 | 설명                                                                                                                                                                                        |
+| ----------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `mode`      | 없음 | 없으면: `policy-signing.json`에 미러가 있을 때 `auto`(정책 키로 서명 확인), 없으면 꺼짐 · `off` 접속 안 함 · `notify` 시작할 때 확인해서 입력창 위에 알림 · `auto` 흑곰을 끝낼 때 자동 설치 |
+| `allow`     | `[]` | `{ "host": "registry.npmjs.org", "ports": [443] }`                                                                                                                                          |
+| `hostPorts` | `[]` | 격리 안 127.0.0.1로 전달할 이 PC의 포트(예: DB)                                                                                                                                             |
 
 격리 없음(`none`)에서는 걸러낼 수 없습니다.
 
@@ -204,22 +204,23 @@ AppContainer의 허용 목록(0.8.2부터, [ADR 0021](ADR/0021-boundaries-instea
 
 ### 그 밖의 항목
 
-| 항목                            | 기본 | 설명                                                                                                                                                                                                 |
-| ------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `session.persistence`           | true | 대화를 PC에 저장할지                                                                                                                                                                                 |
-| `session.maxRetentionDays`      | 30   | 대화 보관 상한(일)                                                                                                                                                                                   |
-| `logging.maxRetentionDays`      | 30   | 로그 보관 상한(일)                                                                                                                                                                                   |
-| `attachments.outsideWorkspace`  | true | Alt+V로 작업 폴더 밖 파일 첨부 허용                                                                                                                                                                  |
-| `attachments.maxTextKB`         | 1024 | 첨부 텍스트 크기 상한(KB)                                                                                                                                                                            |
-| `agent.maxIterations`           | 없음 | 한 요청에서 묻지 않고 모델을 부르는 최대 횟수(상한 200). 적지 않으면 세지 않음. 같은 동작 반복·연속 실패는 항상 따로 막음([ADR 0020](ADR/0020-iteration-limit-and-config.md))                        |
-| `agent.askToContinue`           | true | 한도에 닿으면 대화형 실행에서 "계속할까요?"를 물음. false면 멈춤([ADR 0020](ADR/0020-iteration-limit-and-config.md))                                                                                 |
-| `agent.subagents.maxParallel`   | 3    | 하위 에이전트(`delegate_tasks`, 읽기 전용)가 동시에 도는 수(1~8). LLM 서버가 동시 요청을 처리할 수 있는 만큼. Ollama는 `OLLAMA_NUM_PARALLEL`. 사용자는 낮추기만([ADR 0024](ADR/0024-subagents.md))   |
-| `agent.subagents.maxTasks`      | 6    | 한 번에 맡길 수 있는 작업 수(1~16)                                                                                                                                                                   |
-| `agent.subagents.maxIterations` | 20   | 하위 에이전트 하나의 모델 호출 한도. 닿으면 묻지 않고 멈춤                                                                                                                                           |
-| `agent.subagents.model`         | 없음 | 하위 에이전트가 쓸 모델(같은 서버, `modelProfiles`에 있어야 함). 없으면 대화와 같은 모델                                                                                                             |
-| `agent.tasks.maxParallel`       | 2    | 백그라운드 작업(`/task`)이 동시에 도는 수(0~8, 0이면 끔). 작업마다 따로 대화가 같은 정책·승인 규칙으로 진행되고 같은 LLM 서버에 요청이 갑니다. 사용자는 낮추기만([ADR 0025](ADR/0025-task-queue.md)) |
-| `telemetry.otlp`                | 없음 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측))                                                                                                                                           |
-| `updates`                       | 꺼짐 | 새 버전 확인·설치([7.2](#72-흑곰이-스스로-확인설치-updates-adr-0015))                                                                                                                                |
+| 항목                            | 기본                 | 설명                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `session.persistence`           | true                 | 대화를 PC에 저장할지                                                                                                                                                                                                                                                                                                                               |
+| `session.maxRetentionDays`      | 30                   | 대화 보관 상한(일)                                                                                                                                                                                                                                                                                                                                 |
+| `logging.maxRetentionDays`      | 30                   | 로그 보관 상한(일)                                                                                                                                                                                                                                                                                                                                 |
+| `attachments.outsideWorkspace`  | true                 | Alt+V로 작업 폴더 밖 파일 첨부 허용                                                                                                                                                                                                                                                                                                                |
+| `attachments.maxTextKB`         | 1024                 | 첨부 텍스트 크기 상한(KB)                                                                                                                                                                                                                                                                                                                          |
+| `agent.maxIterations`           | 없음                 | 한 요청에서 묻지 않고 모델을 부르는 최대 횟수(상한 200). 적지 않으면 세지 않음. 같은 동작 반복·연속 실패는 항상 따로 막음([ADR 0020](ADR/0020-iteration-limit-and-config.md))                                                                                                                                                                      |
+| `agent.askToContinue`           | true                 | 한도에 닿으면 대화형 실행에서 "계속할까요?"를 물음. false면 멈춤([ADR 0020](ADR/0020-iteration-limit-and-config.md))                                                                                                                                                                                                                               |
+| `agent.subagents.maxParallel`   | 3                    | 하위 에이전트(`delegate_tasks`, 읽기 전용)가 동시에 도는 수(1~8). LLM 서버가 동시 요청을 처리할 수 있는 만큼. Ollama는 `OLLAMA_NUM_PARALLEL`. 사용자는 낮추기만([ADR 0024](ADR/0024-subagents.md))                                                                                                                                                 |
+| `agent.subagents.maxTasks`      | 6                    | 한 번에 맡길 수 있는 작업 수(1~16)                                                                                                                                                                                                                                                                                                                 |
+| `agent.subagents.maxIterations` | 20                   | 하위 에이전트 하나의 모델 호출 한도. 닿으면 묻지 않고 멈춤                                                                                                                                                                                                                                                                                         |
+| `agent.subagents.model`         | 없음                 | 하위 에이전트가 쓸 모델(같은 서버, `modelProfiles`에 있어야 함). 없으면 대화와 같은 모델                                                                                                                                                                                                                                                           |
+| `agent.tasks.maxParallel`       | 2                    | 백그라운드 작업(`/task`)이 동시에 도는 수(0~8, 0이면 끔). 작업마다 따로 대화가 같은 정책·승인 규칙으로 진행되고 같은 LLM 서버에 요청이 갑니다. 사용자는 낮추기만([ADR 0025](ADR/0025-task-queue.md))                                                                                                                                               |
+| `telemetry.otlp`                | 없음                 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측))                                                                                                                                                                                                                                                                                         |
+| `updates`                       | 자동(미러가 있을 때) | 새 버전 확인·설치. 정책에 적지 않아도 `policy-signing.json`에 미러(`updates.source`, prepare-policy가 넣음)가 있으면 정책 키로 서명된 릴리스 목록의 새 버전을 흑곰을 끝낼 때 설치(사용자 단위 설치만). 없으면 하지 않음. 끄려면 `"mode": "off"`([7.2](#72-흑곰이-스스로-확인설치-updates-adr-0015), [ADR 0028](ADR/0028-update-notice-default.md)) |
+| `defaults.provider`             | 없음                 | 사용자 설정에 LLM 서버가 없거나 정책이 허용하지 않는 주소일 때 쓰는 기본 서버(`server`, `baseUrl`, `model`, `toolCalling`, `contextTokens`, `apiKeyEnv`). `network.model` 안이어야 함. 사용자 기본 설정 `config.json`은 정책 옆에 평문으로([ADR 0027](ADR/0027-admin-defaults.md), [정책 배포 가이드](POLICY_DEPLOYMENT.md#2-정책-원본-쓰기))      |
 
 ---
 
@@ -544,13 +545,13 @@ npm run mirror -- https://files.corp.local/blackbear          # dist/mirror 에 
 }
 ```
 
-| 항목                 | 기본  | 설명                                                                                                                      |
-| -------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------- |
-| `mode`               | `off` | `off` 접속 안 함 · `notify` 시작할 때 확인해서 알림, 사용자가 `blackbear update`로 설치 · `auto` 흑곰을 끝낼 때 자동 설치 |
-| `source`             | 없음  | `npm run mirror`로 만든 미러 폴더 주소. 이 주소 밖으로는 접속하지 않고, 리디렉션도 따르지 않음                            |
-| `keys`               | 없음  | 릴리스 목록 서명 공개 키. 있으면 서명된 `release.json`만 믿음. **`auto`는 키가 있어야 함**                                |
-| `version`            | 없음  | 이 버전까지만(버전 고정). 시험이 끝난 버전만 퍼뜨릴 때                                                                    |
-| `checkIntervalHours` | 24    | 확인 간격(1~168시간)                                                                                                      |
+| 항목                 | 기본                                     | 설명                                                                                                                                                                     |
+| -------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `mode`               | 없음                                     | 없으면: `policy-signing.json`에 미러가 있을 때 `notify`, 없으면 꺼짐 · `off` 접속 안 함 · `notify` 시작할 때 확인해서 입력창 위에 알림 · `auto` 흑곰을 끝낼 때 자동 설치 |
+| `source`             | `policy-signing.json`의 `updates.source` | `npm run mirror`로 만든 미러 폴더 주소. 이 주소 밖으로는 접속하지 않고, 리디렉션도 따르지 않음                                                                           |
+| `keys`               | 없음                                     | 릴리스 목록 서명 공개 키. 있으면 서명된 `release.json`만 믿음. **`auto`는 키가 있어야 함**                                                                               |
+| `version`            | 없음                                     | 이 버전까지만(버전 고정). 시험이 끝난 버전만 퍼뜨릴 때                                                                                                                   |
+| `checkIntervalHours` | 24                                       | 확인 간격(1~168시간)                                                                                                                                                     |
 
 **서명된 릴리스 목록 만들기** (권장, 미러 서버가 뚫려도 바뀐 파일은 설치하지 않음):
 

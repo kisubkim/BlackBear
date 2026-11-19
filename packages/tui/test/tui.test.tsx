@@ -20,6 +20,7 @@ import {
   PromptQuestions,
   compactCount,
   contextStatus,
+  noticeStore,
   textWidth,
 } from '@blackbear/tui';
 import type {
@@ -28,6 +29,7 @@ import type {
   DiagramPort,
   EffortPort,
   ModelPort,
+  NoticePort,
   ConfigPort,
   SandboxPort,
   ServerPort,
@@ -144,6 +146,8 @@ function setup(
     delegate?: boolean;
     /** Background tasks (ADR 0025). */
     tasks?: TaskPort;
+    notice?: NoticePort;
+    startNotes?: string[];
   } = {},
 ) {
   const events = new EventDispatcher();
@@ -272,6 +276,8 @@ function setup(
       {...(options.diagram ? { diagram: options.diagram } : {})}
       {...(options.config ? { config: options.config } : {})}
       {...(options.tasks ? { tasks: options.tasks } : {})}
+      {...(options.notice ? { notice: options.notice } : {})}
+      {...(options.startNotes ? { startNotes: options.startNotes } : {})}
     />,
   );
   const screen = (): string => plainFrames(app.frames).join('\n');
@@ -337,6 +343,25 @@ describe('TUI', () => {
     keys.send(ENTER);
     await waitFor(() => agent.conversation.length >= 2);
     expect(agent.conversation.messages[0]?.content).toBe('line one\nline two');
+    app.unmount();
+  });
+
+  it('shows a new version at the right end of the line above the input (ADR 0028)', async () => {
+    const store = noticeStore();
+    const { app } = setup({ notice: store });
+    expect(frame(app)).not.toContain('새 버전');
+    store.set('새 버전 0.9.0 있음');
+    await waitFor(() => frame(app).includes('새 버전 0.9.0 있음'));
+    const rows = frame(app).split('\n');
+    const row = rows.find((r) => r.includes('새 버전 0.9.0 있음')) ?? '';
+    expect(row).toMatch(/^─+ 새 버전 0\.9\.0 있음 ─$/);
+    expect(rows[rows.indexOf(row) + 1]?.trim()).toBe('❯');
+    app.unmount();
+  });
+
+  it('shows start notes under the banner (no LLM server yet)', () => {
+    const { app } = setup({ startNotes: ['LLM 서버가 아직 없습니다. 먼저 /server add'] });
+    expect(frame(app)).toContain('먼저 /server add');
     app.unmount();
   });
 

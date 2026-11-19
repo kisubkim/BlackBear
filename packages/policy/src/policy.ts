@@ -6,7 +6,13 @@ import type { UpdatePolicy } from './updates.js';
 import { APPROVAL_CATEGORIES, stricterRule } from './approval.js';
 import type { ApprovalRule, ApprovalRules } from './approval.js';
 import { BUILTIN_SENSITIVE_PATTERNS, filePatternIssue } from './files.js';
-import { endpointMatches, formatEndpoint, hostIsDenied, parseEndpoint } from './endpoint.js';
+import {
+  endpointMatches,
+  evaluateEndpoint,
+  formatEndpoint,
+  hostIsDenied,
+  parseEndpoint,
+} from './endpoint.js';
 import type { EndpointPolicy, NormalizedEndpoint } from './endpoint.js';
 import { EXECUTION_DISABLED, resolveExecution } from './execution.js';
 import { WEB_DISABLED, resolveWeb } from './web.js';
@@ -148,6 +154,7 @@ export type PolicyNoteKind =
   | 'admin_converted'
   | 'admin_entry_invalid'
   | 'admin_entry_denied_host'
+  | 'admin_default_not_allowed'
   | 'profile_tool_not_allowed'
   | 'user_entry_invalid'
   | 'user_entry_outside_admin'
@@ -212,11 +219,21 @@ export interface EffectivePolicy {
   telemetry: TelemetryPolicy;
   /** Update checks and installs; off unless the admin names a mirror (ADR 0015). */
   updates: UpdatePolicy;
+  /** The admin's starting LLM server (ADR 0027); null without one. */
+  defaultProvider: DefaultProvider | null;
   notes: readonly PolicyNote[];
 }
 
+/** `defaults.provider` of the admin policy. */
+export type DefaultProvider = NonNullable<AdminPolicy['defaults']['provider']>;
+
 export interface ResolveInput {
-  admin: { source: PolicySource; policy: AdminPolicy | null };
+  admin: {
+    source: PolicySource;
+    policy: AdminPolicy | null;
+    /** policy-signing.json's update mirror (ADR 0028). */
+    signingUpdates?: { source: string; keys: readonly { kid: string; publicKey: string }[] };
+  };
   user: { source: PolicySource; config: UserConfig };
   /** Which isolations can run here; defaults to the current platform (tests set it). */
   platform?: NodeJS.Platform;
@@ -341,6 +358,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
       telemetry: TELEMETRY_OFF,
       updates: UPDATES_OFF,
+      defaultProvider: null,
       // Without an admin policy, only files inside the workspace.
       attachments: {
         outsideWorkspace: false,
@@ -453,13 +471,24 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     });
   }
 
+  const network: EndpointPolicy = {
+    allowedEndpoints: sortEndpoints(allowedEndpoints),
+    deniedHosts,
+    requireTls: policy.network.model.requireTls,
+  };
+  // The starting server must itself be allowed; otherwise it is dropped and reported.
+  let defaultProvider = policy.defaults.provider ?? null;
+  if (defaultProvider && !evaluateEndpoint(defaultProvider.baseUrl, network).allowed) {
+    notes.push({
+      kind: 'admin_default_not_allowed',
+      detail: `defaults.provider.baseUrl ${defaultProvider.baseUrl}: network.model 허용 목록 밖이라 쓰지 않음`,
+    });
+    defaultProvider = null;
+  }
+
   return {
     sources,
-    network: {
-      allowedEndpoints: sortEndpoints(allowedEndpoints),
-      deniedHosts,
-      requireTls: policy.network.model.requireTls,
-    },
+    network,
     models: { allowed: '*' in profiles ? null : explicit, profiles },
     tools: { allowed: tools },
     web: resolveWeb(policy.web, notes),
@@ -508,7 +537,9 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       user.config.updates,
       { requireTls: policy.network.model.requireTls, deniedHosts },
       notes,
+      admin.signingUpdates,
     ),
+    defaultProvider,
     notes,
   };
 }

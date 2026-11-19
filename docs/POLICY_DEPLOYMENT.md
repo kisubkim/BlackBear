@@ -67,6 +67,20 @@ C:\BlackbearAdmin\
 
 꼭 고칠 곳은 LLM 서버 주소(`network.model`)와 쓸 모델(`modelProfiles`)입니다. 항목의 뜻은 [관리자 매뉴얼 2장](ADMIN_GUIDE.md#2-정책-항목-전체)에 있습니다.
 
+**기본 LLM 서버도 정책에 넣으세요**(`defaults.provider`, [ADR 0027](ADR/0027-admin-defaults.md)). 사용자 설정에 서버가 없거나 정책이 허용하지 않는 주소이면, 흑곰은 이 서버로 시작합니다. 주소는 `network.model` 허용 목록 안에 있어야 합니다. 목록 밖이면 `policy check`의 참고 항목으로 나오고, 그 기본 서버는 쓰지 않습니다.
+
+```json
+"defaults": {
+  "provider": { "server": "vllm", "baseUrl": "http://10.0.0.5:8000/v1", "model": "Qwen/Qwen2.5-Coder-32B-Instruct" }
+}
+```
+
+**사용자 기본 설정(선택)**: 정책 원본 옆에 `config.json`(예: `examples/config.company-default.example.json`)을 두면, 정책과 함께 **평문으로** 배포됩니다. 흑곰을 처음 실행하는 사용자에게 자기 설정 파일이 없으면, 이 파일을 복사해 시작합니다. 사용자 설정은 정책을 좁히기만 하므로 서명하지 않습니다. 서버 주소는 이 파일보다 정책의 `defaults.provider`에 두는 것이 좋습니다. 그래야 나중에 정책만 바꿔 서버를 옮길 수 있습니다.
+
+```bat
+blackbear config check C:\BlackbearAdmin\config.json
+```
+
 검사합니다. 모드별로 무엇이 자동·승인·금지인지 표로 나옵니다.
 
 ```bat
@@ -109,23 +123,27 @@ prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys
 1. `blackbear policy check`로 정책을 검사합니다. 유효하지 않으면 서명하지 않습니다.
 2. **정책 버전을 정합니다**: 이전 배포 폴더, 정책 서버에 올라가 있는 버전, `minPolicyVersion` 중 가장 큰 값 + 1. 같은 버전을 두 번 내보내는 실수가 없어집니다.
 3. 키 폴더에서 개인 키가 있는 키를 골라 서명합니다(만료: 기본 180일 뒤).
-4. `deploy` 폴더(정책 원본 옆)에 **딱 두 파일**을 만듭니다.
+4. `deploy` 폴더(정책 원본 옆)에 **배포할 파일만** 만듭니다.
    - `policy.json`: 서명된 정책
    - `policy-signing.json`: 공개 키 + 정책 서버 주소(`remote.url`, settings의 `BB_PUBLIC_URL/policy/policy.json`)
+   - `policy-signing.json`에는 업데이트 확인 미러(`updates.source`, 기본 `BB_PUBLIC_URL/mirror`)도 들어갑니다. PC는 이 미러에서 정책 키로 서명된 새 버전을 흑곰을 끝낼 때 자동으로 설치합니다(`-Mirror none`이면 넣지 않음, [ADR 0028](ADR/0028-update-notice-default.md)). 따로 만들 키는 없습니다. `-Publish`면 그 서버 미러의 릴리스 목록(`release.json`)도 같은 키로 서명하므로, 미러에 새 버전을 넣은 뒤(`make-mirror`) 한 번 다시 실행하세요
+   - `config.json`(정책 원본 옆에 있거나 `-Config`로 줬을 때): `blackbear config check`로 검사한 사용자 기본 설정. `-Publish`를 쓰면 정책 서버에도 올라가고, 한 줄 설치가 함께 설치합니다
 5. 만든 정책의 서명을 공개 키로 다시 확인합니다.
 
 키 폴더의 파일은 바꾸지 않고, 개인 키는 `deploy`에 복사하지 않습니다. `deploy` 폴더는 그대로 MSI의 `POLICYDIR`로 써도 됩니다.
 
-| 옵션 (Windows / Linux)                        | 뜻                                                                  |
-| --------------------------------------------- | ------------------------------------------------------------------- |
-| `-Publish` / `--publish`                      | 이 PC가 정책 서버이면 바로 `<BB_ROOT>\policy`에 올림(5장)           |
-| `-Version 7` / `--version 7`                  | 버전을 직접 정함(이미 있는 버전보다 커야 함)                        |
-| `-Days 365` / `--days 365`                    | 만료까지 날짜 수(기본 180)                                          |
-| `-Expires 2027-06-30` / `--expires …`         | 만료일을 직접 정함                                                  |
-| `-Kid corp-2026` / `--kid …`                  | 키 폴더에 개인 키가 여러 개일 때 고름                               |
-| `-Out D:\deploy` / `--out …`                  | 배포 폴더 위치                                                      |
-| `-Url https://…/policy.json` / `--url`        | 정책 서버 주소(기본: settings의 `BB_PUBLIC_URL/policy/policy.json`) |
-| `-RefreshMinutes 30` / `--refresh-minutes 30` | PC가 정책 서버를 확인하는 간격(5~1440분, 기본 60)                   |
+| 옵션 (Windows / Linux)                        | 뜻                                                                         |
+| --------------------------------------------- | -------------------------------------------------------------------------- |
+| `-Publish` / `--publish`                      | 이 PC가 정책 서버이면 바로 `<BB_ROOT>\policy`에 올림(5장)                  |
+| `-Version 7` / `--version 7`                  | 버전을 직접 정함(이미 있는 버전보다 커야 함)                               |
+| `-Days 365` / `--days 365`                    | 만료까지 날짜 수(기본 180)                                                 |
+| `-Expires 2027-06-30` / `--expires …`         | 만료일을 직접 정함                                                         |
+| `-Kid corp-2026` / `--kid …`                  | 키 폴더에 개인 키가 여러 개일 때 고름                                      |
+| `-Out D:\deploy` / `--out …`                  | 배포 폴더 위치                                                             |
+| `-Mirror https://…/mirror` / `--mirror …`     | 자동 업데이트 미러(기본: 정책 서버 옆 `mirror`, `none`이면 업데이트 안 함) |
+| `-Config D:\config.json` / `--config …`       | 사용자 기본 설정(기본: 정책 원본 옆의 `config.json`)                       |
+| `-Url https://…/policy.json` / `--url`        | 정책 서버 주소(기본: settings의 `BB_PUBLIC_URL/policy/policy.json`)        |
+| `-RefreshMinutes 30` / `--refresh-minutes 30` | PC가 정책 서버를 확인하는 간격(5~1440분, 기본 60)                          |
 
 ---
 
@@ -164,7 +182,8 @@ PC가 정책 서버를 알고 서명을 확인하려면 `policy.json`과 `policy
 | D. Linux                      | `curl -fsSL https://…/mirror/get.sh \| sh`(sudo 암호) 또는 `sudo ./install-policy.sh …`             | Linux PC                           |
 
 - A는 정책 서버의 두 파일을 받아 설치합니다([운영 서버 가이드 6.3](SERVER_OPERATIONS.md#63-한-줄-설치로-정책까지-설치)). 사용자가 관리자가 아니어서 승인하지 못하면 프로그램만 설치되고, 관리자가 실행할 명령(`$env:BLACKBEAR_POLICY_ONLY='1'; irm …/get.ps1 | iex`)이 화면에 나옵니다.
-- B의 `POLICYDIR` 폴더에는 `deploy`의 두 파일만 두세요. MSI는 그 폴더의 `policy*.json`을 모두 복사합니다.
+- B의 `POLICYDIR` 폴더에는 `deploy`의 파일만 두세요. MSI는 그 폴더의 `policy*.json`과 `config*.json`을 모두 복사합니다.
+- 어느 방법이든 `config.json`(사용자 기본 설정)이 있으면 함께 들어갑니다. A는 정책 서버에 `config.json`이 있을 때만 받고, C·D는 `policy.json` 옆의 `config.json`을 함께 옮깁니다.
 - 이미 정책이 있는 PC에는 다시 넣지 않아도 됩니다. 정책 서버에서 받아 갑니다.
 
 ---

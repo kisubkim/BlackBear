@@ -144,6 +144,29 @@ export const pasteMarker = (n: number, lines: number): string => `[${lines}줄 �
 /** Marker put into the input for a pasted text file; its content goes with the message. */
 export const fileMarker = (path: string): string => `[파일: ${path}]`;
 
+/** Text for the right end of the line above the input; it may arrive later. */
+export interface NoticePort {
+  current(): string | null;
+  subscribe(listener: () => void): () => void;
+}
+
+/** A NoticePort holding one value. */
+export function noticeStore(): NoticePort & { set(text: string | null): void } {
+  let text: string | null = null;
+  const listeners = new Set<() => void>();
+  return {
+    current: () => text,
+    set: (next) => {
+      text = next;
+      for (const l of listeners) l();
+    },
+    subscribe: (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+  };
+}
+
 export interface ActiveTurn {
   controller: AbortController | null;
 }
@@ -179,6 +202,10 @@ export interface AppProps {
   saveMode?: ((mode: AgentMode) => void) | null;
   /** Conversation restored with --resume/--continue, shown at start. */
   initialMessages?: readonly ChatMessage[];
+  /** Guidance shown under the banner at start (e.g. no LLM server yet). */
+  startNotes?: readonly string[];
+  /** A short notice at the right end of the line above the input (e.g. a new version). */
+  notice?: NoticePort | null;
   commands?: CommandRegistry<AppContext>;
   /** Interval for flushing streamed text to the screen. */
   flushMs?: number;
@@ -255,6 +282,20 @@ type Activity =
   | { phase: 'idle' }
   | { phase: 'thinking' | 'writing'; verb: string }
   | { phase: 'tool' | 'approval' | 'question'; verb: string; tool: string };
+
+/** The line above the input: a rule, with the notice (if any) at its right end. */
+function noticeLine(notice: string | null, columns: number): React.JSX.Element {
+  const text = notice ? truncateToWidth(notice, Math.max(0, columns - 6)) : '';
+  if (text === '') return <Text dimColor>{'─'.repeat(columns)}</Text>;
+  const rule = Math.max(0, columns - textWidth(text) - 3);
+  return (
+    <Text wrap="truncate">
+      <Text dimColor>{'─'.repeat(rule)} </Text>
+      <Text color="cyan">{text}</Text>
+      <Text dimColor> ─</Text>
+    </Text>
+  );
+}
 
 /** "12초", "3분 05초", "1시간 02분". */
 export function formatDuration(ms: number): string {
@@ -871,6 +912,9 @@ export function App(props: AppProps) {
     for (const l of transcriptLines(props.initialMessages ?? [])) {
       initial.push({ id: nextId.current++, ...l });
     }
+    for (const text of props.startNotes ?? []) {
+      initial.push({ id: nextId.current++, kind: 'info', text });
+    }
     return initial;
   });
   const [streaming, setStreaming] = useState('');
@@ -1078,6 +1122,17 @@ export function App(props: AppProps) {
       }
     });
   }, [props.questions]);
+
+  // The notice above the input (a new version) may arrive after the start.
+  const [inputNotice, setInputNotice] = useState<string | null>(
+    () => props.notice?.current() ?? null,
+  );
+  useEffect(() => {
+    const port = props.notice;
+    if (!port) return undefined;
+    setInputNotice(port.current());
+    return port.subscribe(() => setInputNotice(port.current()));
+  }, [props.notice]);
 
   // Re-render when alerts arrive (the status line shows the unread count).
   useEffect(() => alerts.subscribe(() => setRevision((r) => r + 1)), [alerts]);
@@ -2754,7 +2809,7 @@ export function App(props: AppProps) {
           </Text>
         </Text>
       )}
-      <Text dimColor>{'─'.repeat(columns)}</Text>
+      {noticeLine(inputNotice, columns)}
       <EditorView
         state={editor}
         placeholder={question && answering ? '질문에 대한 답을 입력하세요' : ''}

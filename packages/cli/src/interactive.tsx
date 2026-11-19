@@ -13,14 +13,14 @@ import { createDiagramPort } from './diagram.js';
 import { searchServiceLabel } from '@blackbear/tools';
 import { ExitCode, cliVersion } from './io.js';
 import type { Io } from '@blackbear/engine';
-import { createProvider, createTelemetry } from '@blackbear/engine';
+import { NO_SERVER_GUIDE, createProvider, createTelemetry } from '@blackbear/engine';
 import { performanceText, telemetryText } from './telemetry-text.js';
 import { signatureText, trustText } from './policy-text.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from '@blackbear/engine';
 import { TaskQueue, createSession } from '@blackbear/engine';
 import { serialApprovals } from '@blackbear/core';
 import { installOnExit, updateContext } from './commands/update.js';
-import { checkDue, checkForUpdate, knownUpdate, readUpdateState } from './update.js';
+import { checkDue, checkForUpdate, installKind, knownUpdate, readUpdateState } from './update.js';
 import type { UpdateCheck } from './update.js';
 import type { Session, SessionOptions } from '@blackbear/engine';
 import { createModelPort } from './model-port.js';
@@ -36,6 +36,7 @@ import {
   FooterLine,
   TerminalTitle,
   createTerminalKeySource,
+  noticeStore,
   withFooter,
   renderMarkdown,
 } from '@blackbear/tui';
@@ -198,6 +199,17 @@ function printTranscript(
   if (parts.length > 0) io.stdout.write(`${parts.join('\n\n')}\n\n`);
 }
 
+/** First-screen guidance without an LLM server, with the addresses the policy allows. */
+function noServerNotes(runtime: Runtime): string[] {
+  const allowed = runtime.policy.network.allowedEndpoints.map(formatEndpoint);
+  return [
+    NO_SERVER_GUIDE,
+    allowed.length > 0
+      ? `관리자 정책이 허용한 서버 주소: ${allowed.join(', ')}`
+      : '관리자 정책이 허용한 서버 주소가 없습니다. 관리자에게 정책(network.model)을 받으세요(blackbear doctor 로 확인).',
+  ];
+}
+
 export async function runInteractive(
   runtime: Runtime,
   deps: RuntimeDeps = {},
@@ -211,7 +223,8 @@ export async function runInteractive(
     );
   }
   // Provider/policy failures surface here, before the TUI takes over the terminal.
-  const setup = createProvider(runtime, deps);
+  // Without a server yet (e.g. a fresh MSI install), start anyway and say what to do first.
+  const setup = createProvider(runtime, deps, true, true);
   const approvals = new PromptApprovals();
   const questions = new PromptQuestions();
   const telemetry = createTelemetry(runtime, deps);
@@ -300,6 +313,8 @@ export async function runInteractive(
   }
   // Things worth knowing at start: they are also in `policy show`, but nobody looks there first.
   for (const note of runtime.policy.notes) alerts.push('warn', `정책: ${note.detail}`);
+  // First-run config and the admin's default server (ADR 0027).
+  for (const n of runtime.notices) alerts.push('info', n);
   // A policy a user could change gives no security guarantee (ADR 0012).
   if (runtime.admin.trust?.level === 'unmanaged') {
     alerts.push('warn', `정책: ${trustText(runtime.admin).replaceAll('\n', ' ')}`);
@@ -311,13 +326,16 @@ export async function runInteractive(
   // a due check in the background so the start is never slowed down.
   const updates = updateContext(runtime, deps);
   let updateFound: UpdateCheck | null = null;
+  // A new version shows at the right end of the line above the input (ADR 0028).
+  const updateNotice = noticeStore();
   const announce = (version: string): void => {
     if (!updates.policy.notify) return;
-    alerts.push(
-      'info',
-      updates.policy.mode === 'auto'
-        ? `새 버전 ${version}이 있습니다 · 흑곰을 끝내면 설치됩니다`
-        : `새 버전 ${version}이 있습니다 · 터미널에서 blackbear update`,
+    // Installed at exit only for a per-user install (an MSI install is the admin's to update).
+    const selfUpdates =
+      updates.policy.mode === 'auto' &&
+      installKind(process.argv[1] ?? '', process.platform).kind === 'user';
+    updateNotice.set(
+      selfUpdates ? `새 버전 ${version} 준비됨 · 다시 시작하면 적용` : `새 버전 ${version} 있음`,
     );
   };
   const known = knownUpdate(updates);
@@ -363,6 +381,8 @@ export async function runInteractive(
       saveMode={(mode) => saveStartMode(runtime, mode)}
       clipboard={createClipboardPort(io.cwd, runtime.policy, logger, process.platform, io.env)}
       initialMessages={session.resumed?.messages ?? []}
+      startNotes={setup.noServer ? noServerNotes(runtime) : []}
+      notice={updateNotice}
       approvals={approvals}
       questions={questions}
       alerts={alerts}

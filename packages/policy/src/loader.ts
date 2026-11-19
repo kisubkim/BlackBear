@@ -84,6 +84,8 @@ export interface AdminPolicyLoad {
   trust?: PolicyTrust;
   /** Why a signed policy was refused (the policy is then invalid: default deny). */
   signatureFailure?: SignatureFailure;
+  /** The update mirror named in policy-signing.json (ADR 0028), for a signed policy. */
+  signingUpdates?: { source: string; keys: readonly { kid: string; publicKey: string }[] };
 }
 
 export interface AdminPolicyLoadOptions {
@@ -214,6 +216,8 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
     return invalid(err instanceof BlackbearError ? err.message : '읽기 실패', '(file)');
   }
   let signed: PolicySource['signed'];
+  let signingUpdates:
+    { source: string; keys: readonly { kid: string; publicKey: string }[] } | undefined;
   if (signing) {
     // With pinned keys, only a policy signed by one of them is accepted (ADR 0012).
     let config: SigningConfig;
@@ -250,6 +254,8 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
     if ((seen[v.kid] ?? 0) < v.policyVersion)
       writeSeen(options.statePath, { ...seen, [v.kid]: v.policyVersion });
     raw = v.policy;
+    // Release lists are checked with the policy's own public keys (ADR 0028).
+    if (config.updates) signingUpdates = { source: config.updates.source, keys: config.keys };
     signed = {
       kid: v.kid,
       policyVersion: v.policyVersion,
@@ -281,6 +287,7 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
     issues: [],
     overrideIgnored,
     trust,
+    ...(signingUpdates ? { signingUpdates } : {}),
   };
 }
 

@@ -310,6 +310,27 @@ export const AdminPolicySchema = z
     attachments: attachmentsAdminSchema.default({}),
     /** Update checks and installs (ADR 0015); off by default. */
     updates: updatesAdminSchema.default({}),
+    /**
+     * Starting values for users (ADR 0027). `provider` is the LLM server used
+     * when the user's config names none, or one this policy does not allow.
+     * It never widens anything: the server must be inside `network.model`.
+     */
+    defaults: z
+      .object({
+        provider: z
+          .object({
+            server: z.enum(LLM_SERVERS).default('openai-compatible'),
+            baseUrl: z.string().min(1),
+            model: z.string().min(1).optional(),
+            toolCalling: z.boolean().optional(),
+            contextTokens: z.number().int().min(512).optional(),
+            apiKeyEnv: z.string().regex(ENV_NAME, '환경 변수 이름 형식이어야 합니다').optional(),
+          })
+          .strict()
+          .optional(),
+      })
+      .strict()
+      .default({}),
     agent: z
       .object({
         /**

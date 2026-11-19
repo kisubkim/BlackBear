@@ -4,6 +4,8 @@
 #   sudo ./install-policy.sh <policy.json> [policy-signing.json]
 #   - /etc/blackbear (or $BLACKBEAR_POLICY_DIR): root owned, 0755.
 #   - policy.json and policy-signing.json: root owned, 0644 (nobody else can change them).
+#   - config.json next to <policy.json> (or $BLACKBEAR_DEFAULT_CONFIG), if any: the users'
+#     starting config, copied on first run (ADR 0027). Plain, unsigned; 0644.
 # Blackbear then reports the policy as "managed" (blackbear doctor).
 set -eu
 
@@ -24,10 +26,21 @@ if [ -n "$SIGNING" ] && [ ! -f "$SIGNING" ]; then
   exit 1
 fi
 
+CONFIG=${BLACKBEAR_DEFAULT_CONFIG:-$(dirname "$POLICY")/config.json}
+if [ -n "${BLACKBEAR_DEFAULT_CONFIG:-}" ] && [ ! -f "$CONFIG" ]; then
+  echo "오류: 기본 설정 파일이 없습니다: $CONFIG" >&2
+  exit 1
+fi
+
 install -d -o root -g root -m 0755 "$DIR"
 install -o root -g root -m 0644 "$POLICY" "$DIR/policy.json"
 if [ -n "$SIGNING" ]; then
   install -o root -g root -m 0644 "$SIGNING" "$DIR/policy-signing.json"
+fi
+
+if [ -f "$CONFIG" ]; then
+  install -o root -g root -m 0644 "$CONFIG" "$DIR/config.json"
+  echo "사용자 기본 설정(config.json)도 두었습니다. 처음 실행하는 사용자의 설정으로 복사됩니다."
 fi
 
 echo "정책을 배포했습니다: $DIR (root 소유, 0644)"

@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest';
 import {
   compareVersions,
   generateSigningKey,
+  UserConfigSchema,
   parseAdminPolicy,
+  resolvePolicy,
   signPolicy,
   signReleaseList,
   targetVersion,
@@ -27,6 +29,11 @@ const LIST: ReleaseList = {
 const NOW = new Date('2026-11-01T00:00:00Z');
 
 const admin = (updates: unknown) => ({ schemaVersion: 3, updates });
+const adminPolicy = (raw: unknown) => {
+  const parsed = parseAdminPolicy(raw);
+  if (!parsed.success) throw new Error('invalid test policy');
+  return parsed.data;
+};
 
 describe('update policy (ADR 0015)', () => {
   it('is off without an admin policy or by default', () => {
@@ -34,8 +41,43 @@ describe('update policy (ADR 0015)', () => {
     expect(policyFrom({ schemaVersion: 3 }).updates).toMatchObject({ mode: 'off', source: null });
   });
 
-  it('needs a mirror to be on, and keys for automatic installs', () => {
-    expect(parseAdminPolicy(admin({ mode: 'notify' })).success).toBe(false);
+  it('installs signed releases by default from the mirror in policy-signing.json, unless the policy says off (ADR 0028)', () => {
+    const resolve = (updates: unknown, signing?: string) =>
+      resolvePolicy({
+        admin: {
+          source: { status: 'loaded', path: 'admin.json' },
+          policy: adminPolicy(updates === undefined ? { schemaVersion: 3 } : admin(updates)),
+          ...(signing ? { signingUpdates: { source: signing, keys } } : {}),
+        },
+        user: {
+          source: { status: 'absent', path: 'user.json' },
+          config: UserConfigSchema.parse({}),
+        },
+      });
+    expect(resolve(undefined, `${SOURCE}/mirror/`).updates).toMatchObject({
+      mode: 'auto',
+      source: `${SOURCE}/mirror`,
+      keys,
+    });
+    // An explicit notify checks checksums only, as before.
+    expect(resolve({ mode: 'notify' }, `${SOURCE}/mirror`).updates).toMatchObject({
+      mode: 'notify',
+      keys: [],
+    });
+    expect(resolve({ mode: 'off' }, `${SOURCE}/mirror`).updates.mode).toBe('off');
+    // The policy's own mirror and mode win.
+    expect(resolve({ mode: 'notify', source: SOURCE }, `${SOURCE}/mirror`).updates.source).toBe(
+      SOURCE,
+    );
+    // Without any mirror: off, and an explicit mode says why.
+    expect(resolve(undefined).updates.mode).toBe('off');
+    const noMirror = resolve({ mode: 'notify' });
+    expect(noMirror.updates.mode).toBe('off');
+    expect(noMirror.notes.map((n) => n.detail).join('\n')).toContain('미러 주소가 없습니다');
+  });
+
+  it('needs keys for automatic installs, and an http(s) mirror', () => {
+    expect(parseAdminPolicy(admin({ mode: 'notify' })).success).toBe(true);
     expect(parseAdminPolicy(admin({ mode: 'auto', source: SOURCE })).success).toBe(false);
     expect(parseAdminPolicy(admin({ mode: 'notify', source: 'ftp://x/bb' })).success).toBe(false);
     expect(parseAdminPolicy(admin({ mode: 'auto', source: SOURCE, keys })).success).toBe(true);

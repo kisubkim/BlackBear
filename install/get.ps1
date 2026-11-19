@@ -136,6 +136,17 @@ function Install-CompanyPolicy([string]$Pkg, [string]$Work) {
     Write-Host '정책 서버의 policy-signing.json에 공개 키가 없습니다. 설치하지 않았습니다.' -ForegroundColor Yellow
     return $false
   }
+  # Optional (ADR 0027): the users' starting config.json, plain. Next to policy.json,
+  # install-policy.ps1 places it too.
+  $config = Join-Path $Work 'config.json'
+  try {
+    $r = Invoke-WebRequest "$pbase/config.json" -OutFile $config -PassThru -UseBasicParsing -MaximumRedirection 0
+    if ($r.StatusCode -ne 200) { throw "HTTP $($r.StatusCode)" }
+    Get-Content -Raw -Encoding UTF8 $config | ConvertFrom-Json | Out-Null
+    Write-Host '정책 서버의 사용자 기본 설정(config.json)도 함께 설치합니다.'
+  } catch {
+    Remove-Item -Force -ErrorAction SilentlyContinue $config
+  }
 
   $script = Join-Path $Pkg 'install-policy.ps1'
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())

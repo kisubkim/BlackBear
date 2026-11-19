@@ -30,7 +30,7 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const WARN_DAYS = 14;
@@ -95,7 +95,7 @@ function replaceFile(target, text) {
 }
 
 /** Checks and publishes; returns lines to print. */
-export function publish({ source, folder, signing, force = false, now = new Date() }) {
+export function publish({ source, folder, signing, config, force = false, now = new Date() }) {
   const signed = readSigned(readFileSync(source, 'utf8'));
   const notes = [];
   let signingText = null;
@@ -151,6 +151,18 @@ export function publish({ source, folder, signing, force = false, now = new Date
     );
   }
   replaceFile(target, `${JSON.stringify(signed.raw)}\n`);
+  // The users' starting config (ADR 0027): plain JSON, picked up by the one-line install.
+  if (config) {
+    const text = readFileSync(config, 'utf8').replace(/^\uFEFF/, '');
+    const value = JSON.parse(text);
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error(`기본 설정이 JSON 객체가 아닙니다: ${config}`);
+    }
+    replaceFile(join(folder, 'config.json'), text);
+    notes.push(
+      `사용자 기본 설정도 올렸습니다: ${join(folder, 'config.json')} (한 줄 설치가 함께 설치)`,
+    );
+  }
   return [
     `올렸습니다: ${target} (버전 ${signed.version}, 만료 ${signed.expiresAt.toISOString().slice(0, 10)})`,
     ...notes,
@@ -165,16 +177,20 @@ function main(argv) {
     return i >= 0 ? argv[i + 1] : undefined;
   };
   const signing = at('--signing');
-  const [source, folder] = positional.filter((a) => a !== signing);
+  // A config.json next to the signed policy goes along unless --config names another.
+  const config = at('--config');
+  const [source, folder] = positional.filter((a) => a !== signing && a !== config);
   if (!source || !folder) {
     throw new Error(
-      '사용법: node publish-policy.mjs <서명된 정책> <정책 폴더> [--signing policy-signing.json] [--force]',
+      '사용법: node publish-policy.mjs <서명된 정책> <정책 폴더> [--signing policy-signing.json] [--config config.json] [--force]',
     );
   }
+  const nextTo = join(dirname(resolve(source)), 'config.json');
   const lines = publish({
     source: resolve(source),
     folder: resolve(folder),
     ...(signing ? { signing: resolve(signing) } : {}),
+    ...(config ? { config: resolve(config) } : existsSync(nextTo) ? { config: nextTo } : {}),
     force: argv.includes('--force'),
   });
   process.stdout.write(`${lines.join('\n')}\n`);
