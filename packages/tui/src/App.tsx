@@ -274,8 +274,11 @@ export const THINKING_VERBS = [
 /** Animation frames of the indicator: the diamond pulses between filled and hollow. */
 /** run_command rows shown while details are collapsed: the exit line and 3 output rows. */
 export const COMMAND_PEEK_ROWS = 4;
-/** Spinner in front of a tool that is still running. */
-export const TOOL_SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
+/**
+ * The mark of a tool line: a green check that blinks (shown, hidden) while the
+ * tool runs and stays when it is done; a failure turns it into a red ✗.
+ */
+export const TOOL_ICON = '✓';
 const ACTIVITY_FRAMES = ['✦', '✧'] as const;
 
 type Activity =
@@ -465,6 +468,20 @@ function RowView({ row, columns }: { row: DisplayRow; columns: number }) {
         </Text>
       );
     case 'tool':
+      // The mark in its own color: a green check (blinking while the tool runs), a red ✗.
+      if (row.text.startsWith(TOOL_ICON) || row.text.startsWith('✗')) {
+        const failed = row.text.startsWith('✗');
+        const hidden = row.pulse === 'dim';
+        return (
+          <Text wrap="truncate" color="yellow">
+            {row.gutter}
+            <Text color={failed ? 'red' : 'green'} bold>
+              {hidden ? ' ' : row.text.slice(0, 1)}
+            </Text>
+            {row.text.slice(1)}
+          </Text>
+        );
+      }
       return (
         <Text wrap="truncate" color="yellow">
           {row.gutter + row.text}
@@ -791,7 +808,7 @@ export function transcriptLines(
     if (m.role === 'user') out.push({ kind: 'user', text: m.content });
     else if (m.role === 'assistant') {
       if (m.content.trim() !== '') out.push({ kind: 'assistant', text: m.content.trimEnd() });
-      for (const c of m.toolCalls ?? []) out.push({ kind: 'tool', text: `⚙ ${c.name}` });
+      for (const c of m.toolCalls ?? []) out.push({ kind: 'tool', text: `${TOOL_ICON} ${c.name}` });
     }
   }
   return out;
@@ -1274,7 +1291,7 @@ export function App(props: AppProps) {
         );
         const label = e.summary ? `${e.toolName} ${e.summary}` : e.toolName;
         // The activity line says whether it is waiting for approval or running.
-        toolLines.current.set(e.callId, { id: push('tool', `⚙ ${label}`), label });
+        toolLines.current.set(e.callId, { id: push('tool', `${TOOL_ICON} ${label}`), label });
       }),
       events.on('tool_result', (e) => {
         setActivity((a) => (a.phase === 'idle' ? a : { phase: 'thinking', verb: a.verb }));
@@ -2472,12 +2489,11 @@ export function App(props: AppProps) {
     activity.phase !== 'idle' && activity.phase !== 'approval' && activity.phase !== 'question'
       ? new Set([...toolLines.current.values()].map((l) => `${l.id}:0`))
       : null;
-  const spin = TOOL_SPINNER[frame % TOOL_SPINNER.length] ?? '⚙';
   const all =
     spinning && spinning.size > 0
       ? built.map((r) =>
-          spinning.has(r.key) && r.text.startsWith('⚙')
-            ? { ...r, text: spin + r.text.slice(1) }
+          spinning.has(r.key) && r.text.startsWith(TOOL_ICON)
+            ? { ...r, pulse: frame % 2 === 0 ? ('bright' as const) : ('dim' as const) }
             : r,
         )
       : built;

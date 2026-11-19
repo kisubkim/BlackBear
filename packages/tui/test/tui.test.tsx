@@ -421,7 +421,7 @@ describe('TUI', () => {
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('✓ current_time'));
     // The running line is updated in place with the result, not followed by a second line.
-    expect(frame(app).match(/[⚙✓✗] current_time/g)).toHaveLength(1);
+    expect(frame(app).match(/[✓✗] current_time/g)).toHaveLength(1);
     expect(screen()).not.toContain('거부');
     app.unmount();
   });
@@ -1142,7 +1142,7 @@ describe('TUI', () => {
     await waitFor(() => frame(app).includes('? 도구 실행 승인: list_dir · packages'));
     const rows = frame(app).split('\n');
     const heading = rows.findIndex((r) => r.includes('? 도구 실행 승인'));
-    const toolRow = rows.findIndex((r) => r.includes('⚙ list_dir packages'));
+    const toolRow = rows.findIndex((r) => r.includes('✓ list_dir packages'));
     // The newest row (the tool call) is still on screen, right above the question.
     expect(toolRow).toBeGreaterThan(-1);
     expect(toolRow).toBeLessThan(heading);
@@ -1173,7 +1173,7 @@ describe('TUI', () => {
     keys.send('x');
     expect(frame(app)).not.toContain('› x');
     keys.send('1');
-    await waitFor(() => screen().includes('✓ list_dir packages'));
+    await waitFor(() => screen().includes('✓ list_dir packages ('));
     expect(frame(app)).not.toContain('? 도구 실행 승인');
     app.unmount();
   });
@@ -2265,11 +2265,11 @@ describe('TUI: commands (ADR 0006)', () => {
     expect(frame(app)).toContain('1. 이번 명령 실행');
     expect(frame(app)).not.toContain('이 세션 동안');
     keys.send('1');
-    await waitFor(() => screen().includes('✓ run_command npm test'));
+    await waitFor(() => screen().includes('✓ run_command npm test ('));
     app.unmount();
   });
 
-  it('turns a spinner while the command runs and shows its first output rows', async () => {
+  it('blinks the check while the command runs and shows its first output rows', async () => {
     let finish: () => void = () => undefined;
     const slow: ExecRunner = {
       ...runner('L2'),
@@ -2291,12 +2291,15 @@ describe('TUI: commands (ADR 0006)', () => {
     keys.send('테스트');
     keys.send(ENTER);
     await waitFor(() => frame(app).includes('? 명령 실행 승인: npm test'));
-    // Waiting for the answer, the gear stays still.
-    expect(frame(app)).toContain('⚙ run_command npm test');
+    // Waiting for the answer, the mark stays.
+    expect(frame(app)).toContain('✓ run_command npm test');
     keys.send('1');
-    await waitFor(() => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] run_command npm test/.test(frame(app)));
+    // Running: the check blinks, shown then hidden (the rest of the line stays put).
+    await waitFor(() => !frame(app).includes('? 명령 실행 승인'));
+    await waitFor(() => /^ {2} {2}run_command npm test$/m.test(frame(app)), 5_000);
+    await waitFor(() => /^ {2}✓ run_command npm test$/m.test(frame(app)), 5_000);
     finish();
-    await waitFor(() => screen().includes('✓ run_command npm test'));
+    await waitFor(() => screen().includes('✓ run_command npm test ('));
     const text = screen();
     expect(text).toContain('3번째');
     expect(text).not.toContain('4번째');

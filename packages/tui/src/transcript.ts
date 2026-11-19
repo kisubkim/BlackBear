@@ -66,6 +66,8 @@ export interface DisplayRow {
   /** For table rows: the label column, already padded to its width ("" on continuation rows). */
   label?: string;
   bannerTone?: BannerRow['tone'];
+  /** A running tool line: its gear is drawn bright or dim (blinks). */
+  pulse?: 'bright' | 'dim';
   /** Index of the source line in the transcript. */
   line: number;
   /** True for the first row of a user message (used for the sticky prompt). */
