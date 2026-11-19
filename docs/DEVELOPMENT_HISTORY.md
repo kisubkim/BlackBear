@@ -6,6 +6,17 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-19 · 운영 콘솔 기본 서버 칸, Ctrl+C 복사, 콘솔 https 자동 인증서
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 콘솔에 기본 서버 입력 칸, Ctrl+C·V는 복사·붙여넣기로, 콘솔 관리자 로그인의 https를 쉽게(자동 인증서) 또는 http 허용.
+- 산출
+  - 콘솔 정책 양식에 "기본 LLM 서버(defaults.provider)" 칸(서버 종류·주소·모델·도구 호출·context)
+  - Ctrl+C는 복사(선택, 없으면 입력창 글자). 응답 멈추기는 Esc, 끝내기는 Ctrl+D·/exit. 승인·질문 중 Ctrl+C는 안내만. Ctrl+V가 터미널을 지나 오면 Alt+V처럼 이미지·파일 붙여넣기
+  - 콘솔: `BB_CONSOLE_AUTO_CERT`(기본 켜짐)가 인증서가 없으면 자체 서명 인증서를 콘솔 폴더에 만들어 https로(Windows 관리자 권한 없이, Linux openssl), `--passphrase-file`. `BB_CONSOLE_ALLOW_HTTP`로 http 로그인 허용(기본 꺼짐)
+- 확인: 단위 테스트(TUI Ctrl+C), 자동 인증서로 콘솔 https 응답(이 PC), 헤드리스 Edge로 정책 양식 화면 확인(문서 화면 캡처 갱신).
+- 의존성 변경: 없음.
+
 ## 2026-11-19 · 0.8.9 릴리스
 
 - 사람의 결정: 지금까지 내용을 커밋·병합하고 0.8.9 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).

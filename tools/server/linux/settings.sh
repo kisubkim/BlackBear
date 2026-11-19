@@ -32,6 +32,10 @@ BB_USER=blackbear
 # HTTPS는 위의 BB_CERT·BB_KEY를 함께 씁니다. http면 관리자 로그인은 이 서버에서만 됩니다.
 BB_CONSOLE_HOST=0.0.0.0
 BB_CONSOLE_PORT=8090
+# 인증서(BB_CERT·BB_KEY)가 없으면 처음 시작할 때 자체 서명 인증서를 콘솔 폴더에 만들어 https로(openssl). 0이면 만들지 않음
+BB_CONSOLE_AUTO_CERT=1
+# 1이면 다른 PC에서도 http로 관리자 로그인 허용(암호가 암호화되지 않고 지나감, 권하지 않음)
+BB_CONSOLE_ALLOW_HTTP=0
 # 관리자 계정(users.json)과 활동 기록(audit.log). BB_ROOT 밖에 두세요(공개되면 안 됨).
 BB_CONSOLE_DATA=/var/lib/blackbear-console
 # 통계에 쓸 접속 기록(공백으로 구분, 파일 또는 폴더). 비우면 BB_LOG. nginx 예: /var/log/nginx/access.log

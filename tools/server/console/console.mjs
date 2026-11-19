@@ -8,7 +8,7 @@
  *
  *   node console.mjs --root <BB_ROOT> --data <console folder> --public-url <BB_PUBLIC_URL>
  *                    [--port 8090] [--host 0.0.0.0] [--log access.log]...
- *                    [--cert c.pem --key k.pem | --pfx c.pfx [--passphrase-env VAR]]
+ *                    [--cert c.pem --key k.pem | --pfx c.pfx [--passphrase-env VAR | --passphrase-file F]]
  *                    [--blackbear blackbear.mjs] [--allow-http-login]
  *   node console.mjs user add|remove|list [<name>] --data <console folder>
  *
@@ -612,6 +612,9 @@ export function parseArgs(argv) {
       case '--passphrase-env':
         o.passphraseEnv = value();
         break;
+      case '--passphrase-file':
+        o.passphraseFile = value();
+        break;
       case '--blackbear':
         o.blackbear = value();
         break;
@@ -643,7 +646,12 @@ export function start(o) {
   const handle = createConsole({ ...o, secure });
   let server;
   if (secure) {
-    const passphrase = o.passphraseEnv ? process.env[o.passphraseEnv] : undefined;
+    // The automatic certificate's password lives in a file next to it (console data folder).
+    const passphrase = o.passphraseFile
+      ? readFileSync(o.passphraseFile, 'utf8').trim()
+      : o.passphraseEnv
+        ? process.env[o.passphraseEnv]
+        : undefined;
     const tls = o.pfx
       ? { pfx: readFileSync(o.pfx), ...(passphrase ? { passphrase } : {}) }
       : { cert: readFileSync(o.cert), key: readFileSync(o.key) };
@@ -762,7 +770,9 @@ async function main(argv) {
         ? '관리자 계정이 없습니다. 만들려면: add-console-user <이름> (Linux ./add-console-user.sh)'
         : `관리자 계정 ${users}개`,
       scheme === 'http'
-        ? '주의: http입니다. 관리자 로그인은 이 PC에서만 됩니다. 다른 PC에서 쓰려면 인증서를 설정하세요.'
+        ? o.allowHttpLogin
+          ? '주의: http인데 다른 PC의 관리자 로그인도 허용했습니다(BB_CONSOLE_ALLOW_HTTP). 암호가 암호화되지 않고 네트워크를 지나갑니다.'
+          : '주의: http입니다. 관리자 로그인은 이 PC에서만 됩니다. 다른 PC에서 쓰려면 BB_CONSOLE_AUTO_CERT(자동 인증서)나 인증서를 설정하세요.'
         : '',
       '',
     ]

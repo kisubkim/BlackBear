@@ -359,6 +359,30 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('copies the input with Ctrl+C instead of clearing it or quitting', async () => {
+    const written: string[] = [];
+    const { app, keys } = setup({
+      clipboard: {
+        read: () => Promise.resolve(null),
+        write: (text) => {
+          written.push(text);
+          return Promise.resolve();
+        },
+      },
+    });
+    keys.send('복사할 글');
+    keys.send('\x03');
+    await waitFor(() => written.length === 1);
+    expect(written).toEqual(['복사할 글']);
+    // Still in the input: copied, not cleared.
+    await waitFor(() => frame(app).includes('입력을 복사했습니다'));
+    expect(frame(app)).toContain('❯ 복사할 글');
+    keys.send('\x15'); // Ctrl+U
+    keys.send('\x03');
+    await waitFor(() => frame(app).includes('복사할 글자가 없습니다'));
+    app.unmount();
+  });
+
   it('shows start notes under the banner (no LLM server yet)', () => {
     const { app } = setup({ startNotes: ['LLM 서버가 아직 없습니다. 먼저 /server add'] });
     expect(frame(app)).toContain('먼저 /server add');

@@ -2011,7 +2011,8 @@ export function App(props: AppProps) {
           );
           return;
         case 'ctrl':
-          if (key.key === 'c') cancel();
+          // Ctrl+C copies elsewhere; here it only says how to answer (Esc refuses).
+          if (key.key === 'c') setNotice('응답 멈추기·거부는 Esc · Ctrl+C는 복사입니다');
           return;
         default:
           return;
@@ -2022,7 +2023,7 @@ export function App(props: AppProps) {
 
   /**
    * Keys while an approval question is open: they answer it, nothing else.
-   * Ctrl+C still cancels the turn (which refuses the pending call).
+   * Esc refuses; Ctrl+C is copy and only says so here.
    */
   const handleApprovalKey = useCallback(
     (key: Key, pending: PendingApproval) => {
@@ -2050,7 +2051,8 @@ export function App(props: AppProps) {
           return;
         }
         case 'ctrl':
-          if (key.key === 'c') cancel();
+          // Ctrl+C copies elsewhere; here it only says how to answer (Esc refuses).
+          if (key.key === 'c') setNotice('응답 멈추기·거부는 Esc · Ctrl+C는 복사입니다');
           return;
         default:
           return;
@@ -2379,9 +2381,26 @@ export function App(props: AppProps) {
               edit(deleteToLineEnd(state));
               return;
             case 'c':
-              if (busyRef.current) cancel();
-              else if (state.text !== '') edit(EMPTY_EDITOR);
-              else exit();
+              // Ctrl+C copies, as in other programs: a selection (handled above),
+              // else the input. Esc stops an answer; Ctrl+D or /exit ends.
+              if (state.text !== '') {
+                const text = state.text;
+                void copyText(text).then((ok) =>
+                  setNotice(
+                    ok
+                      ? `입력을 복사했습니다 (${Array.from(text).length}자)`
+                      : '복사하지 못했습니다',
+                  ),
+                );
+              } else {
+                setNotice(
+                  '복사할 글자가 없습니다 · 마우스로 끌어 선택하면 복사 · 응답 멈추기 Esc · 끝내기 Ctrl+D 또는 /exit',
+                );
+              }
+              return;
+            case 'v':
+              // Where the terminal does not paste Ctrl+V itself: images and files, like Alt+V.
+              pasteImage();
               return;
             case 'd':
               if (state.text === '' && !busyRef.current) exit();

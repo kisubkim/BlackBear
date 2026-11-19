@@ -52,8 +52,39 @@ function Console-Arguments {
     $list += @('--pfx', $BB_PFX, '--passphrase-env', $BB_PFX_PASSWORD_ENV)
   } elseif ($BB_CERT -and $BB_KEY) {
     $list += @('--cert', $BB_CERT, '--key', $BB_KEY)
+  } elseif ($BB_CONSOLE_AUTO_CERT -ne $false) {
+    $auto = Ensure-ConsoleCert
+    $list += @('--pfx', $auto.Pfx, '--passphrase-file', $auto.Pass)
   }
+  if ($BB_CONSOLE_ALLOW_HTTP -eq $true) { $list += '--allow-http-login' }
   return $list
+}
+
+# A self-signed certificate for the console, made once in the console folder (no admin rights:
+# the current user's store). The password is a random string in a file next to it.
+function Ensure-ConsoleCert {
+  $dir = Join-Path $BB_CONSOLE_DATA 'https'
+  $pfx = Join-Path $dir 'console.pfx'
+  $pass = Join-Path $dir 'console.pfx.pass'
+  if ((Test-Path -LiteralPath $pfx) -and (Test-Path -LiteralPath $pass)) { return @{ Pfx = $pfx; Pass = $pass } }
+  New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  $hostName = [Net.Dns]::GetHostEntry('').HostName
+  $names = @($hostName, $env:COMPUTERNAME, 'localhost') | Where-Object { $_ } | Select-Object -Unique
+  $cert = New-SelfSignedCertificate -DnsName $names -CertStoreLocation 'Cert:\CurrentUser\My' `
+    -FriendlyName "Blackbear console ($hostName)" -NotAfter (Get-Date).AddYears(2) `
+    -KeyExportPolicy Exportable -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256
+  $bytes = New-Object byte[] 24
+  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+  $secret = [Convert]::ToBase64String($bytes)
+  Set-Content -LiteralPath $pass -Value $secret -Encoding ascii -NoNewline
+  $secure = ConvertTo-SecureString $secret -AsPlainText -Force
+  Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $secure | Out-Null
+  Export-Certificate -Cert $cert -FilePath (Join-Path $dir 'console.cer') | Out-Null
+  # Only the store copy is removed; the files are what the console uses.
+  Remove-Item -LiteralPath "Cert:\CurrentUser\My\$($cert.Thumbprint)" -ErrorAction SilentlyContinue
+  Write-Host "운영 콘솔용 자체 서명 인증서를 만들었습니다: $pfx" -ForegroundColor Green
+  Write-Host "  브라우저 경고를 없애려면 $(Join-Path $dir 'console.cer') 를 관리자 PC의 '신뢰할 수 있는 루트'에 넣으세요."
+  return @{ Pfx = $pfx; Pass = $pass }
 }
 
 # 다른 스크립트에 따옴표를 붙여 넘길 때 씁니다(예약 작업 인자).

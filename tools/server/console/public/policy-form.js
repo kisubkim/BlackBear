@@ -17,6 +17,12 @@ import { fieldKit } from './form-kit.js';
 const MODES = Object.keys(MODE_LABEL);
 const modeOptions = MODES.map((m) => [m, MODE_LABEL[m]]);
 const approvalOptions = Object.entries(APPROVAL_LABEL);
+const SERVERS = [
+  ['vllm', 'vLLM'],
+  ['ollama', 'Ollama'],
+  ['llama.cpp', 'llama.cpp'],
+  ['openai-compatible', '그 밖의 OpenAI 호환'],
+];
 const PORTS = /^\d{1,5}$/;
 
 export function renderPolicyForm(container, target, changed) {
@@ -41,6 +47,34 @@ export function renderPolicyForm(container, target, changed) {
       ),
       f.lines('network.model.deny', '막을 도메인', { placeholder: 'openai.com' }),
       f.bool('network.model.requireTls', 'https만 허용', false),
+    ),
+    section(
+      '기본 LLM 서버 (defaults.provider)',
+      h(
+        'p',
+        { class: 'muted' },
+        '사용자 설정에 서버가 없거나 정책이 허용하지 않는 주소일 때 흑곰이 이 서버로 시작합니다. 주소는 위의 "허용할 서버" 안이어야 합니다.',
+      ),
+      f.select(
+        'defaults.provider.server',
+        '서버 종류',
+        [['', '(기본 서버 없음)'], ...SERVERS],
+        '',
+        '"기본 서버 없음"이면 사용자가 /server add 로 고릅니다',
+        { emptyRemoves: 'defaults' },
+      ),
+      f.text('defaults.provider.baseUrl', '주소', { placeholder: 'http://10.0.0.5:8000/v1' }),
+      f.text(
+        'defaults.provider.model',
+        '모델',
+        { placeholder: 'Qwen/Qwen2.5-Coder-32B-Instruct' },
+        '모델 프로필(modelProfiles)에 있어야 합니다',
+      ),
+      f.bool('defaults.provider.toolCalling', '도구 호출(tool calling) 지원', false),
+      f.number('defaults.provider.contextTokens', 'context 크기(토큰)', {
+        min: 512,
+        optional: true,
+      }),
     ),
     section(
       '모델 (modelProfiles)',
@@ -242,7 +276,7 @@ export function renderPolicyForm(container, target, changed) {
     h(
       'p',
       { class: 'muted' },
-      '업데이트(updates), 텔레메트리(telemetry), 첨부(attachments) 등은 오른쪽 JSON에서 고칩니다.',
+      '업데이트(updates: 적지 않으면 policy-signing.json의 미러로 자동 업데이트), 텔레메트리(telemetry), 첨부(attachments) 등은 오른쪽 JSON에서 고칩니다.',
     ),
   );
 }

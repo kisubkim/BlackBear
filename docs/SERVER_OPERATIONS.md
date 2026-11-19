@@ -370,13 +370,15 @@ sudo ./install-service.sh --console      # systemd(blackbear-console)
 
 설정은 `settings.ps1`·`settings.sh`의 `BB_CONSOLE_*`입니다.
 
-| 설정                                 | 뜻                                                                                                                                                                                                              |
-| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BB_CONSOLE_PORT`, `BB_CONSOLE_HOST` | 콘솔 포트(기본 8090)와 받을 주소                                                                                                                                                                                |
-| `BB_CONSOLE_DATA`                    | 관리자 계정(`users.json`)과 활동 기록(`audit.log`). **`BB_ROOT` 밖**이어야 합니다(안이면 콘솔이 시작하지 않음)                                                                                                  |
-| `BB_CONSOLE_LOGS`                    | 통계에 쓸 접속 기록. 파일이나 폴더(폴더면 최근 `*.log`). 비우면 `BB_LOG`. 흑곰 자체 서버·nginx(combined)·IIS(W3C) 형식을 읽습니다. 예: IIS `C:\inetpub\logs\LogFiles\W3SVC1`, nginx `/var/log/nginx/access.log` |
-| `BB_BLACKBEAR`                       | 정책·config.json 검사에 쓸 `blackbear.mjs`. 비우면 찾아 씀(서버에 흑곰이 설치돼 있으면 됨). 없으면 검사 없이 동작하고 화면에 알림                                                                               |
-| 인증서                               | 서버와 같은 `BB_CERT`·`BB_KEY` 또는 `BB_PFX`                                                                                                                                                                    |
+| 설정                                 | 뜻                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BB_CONSOLE_PORT`, `BB_CONSOLE_HOST` | 콘솔 포트(기본 8090)와 받을 주소                                                                                                                                                                                                                                                                                                                     |
+| `BB_CONSOLE_DATA`                    | 관리자 계정(`users.json`)과 활동 기록(`audit.log`). **`BB_ROOT` 밖**이어야 합니다(안이면 콘솔이 시작하지 않음)                                                                                                                                                                                                                                       |
+| `BB_CONSOLE_LOGS`                    | 통계에 쓸 접속 기록. 파일이나 폴더(폴더면 최근 `*.log`). 비우면 `BB_LOG`. 흑곰 자체 서버·nginx(combined)·IIS(W3C) 형식을 읽습니다. 예: IIS `C:\inetpub\logs\LogFiles\W3SVC1`, nginx `/var/log/nginx/access.log`                                                                                                                                      |
+| `BB_CONSOLE_AUTO_CERT`               | 기본 켜짐. 인증서(`BB_PFX`, `BB_CERT`·`BB_KEY`)를 정하지 않았으면 처음 시작할 때 자체 서명 인증서를 `<BB_CONSOLE_DATA>/https`에 만들어 **https로** 띄웁니다(Windows는 관리자 권한 없이, Linux는 openssl). 브라우저가 처음 한 번 경고하면 "고급 → 계속"을 누르거나, 같은 폴더의 `console.cer`(Linux `console.crt`)을 관리자 PC의 신뢰 목록에 넣으세요 |
+| `BB_CONSOLE_ALLOW_HTTP`              | 기본 꺼짐. 켜면 http에서도 다른 PC의 관리자 로그인을 허용합니다(암호가 암호화되지 않고 지나가므로 시험망에서만)                                                                                                                                                                                                                                      |
+| `BB_BLACKBEAR`                       | 정책·config.json 검사에 쓸 `blackbear.mjs`. 비우면 찾아 씀(서버에 흑곰이 설치돼 있으면 됨). 없으면 검사 없이 동작하고 화면에 알림                                                                                                                                                                                                                    |
+| 인증서                               | 서버와 같은 `BB_CERT`·`BB_KEY` 또는 `BB_PFX`                                                                                                                                                                                                                                                                                                         |
 
 **정책 올리기(관리 화면)**
 
@@ -392,7 +394,7 @@ sudo ./install-service.sh --console      # systemd(blackbear-console)
 
 **보안**
 
-- 관리자 로그인은 **https에서만** 됩니다. http로 띄우면 콘솔을 띄운 PC에서만 로그인할 수 있습니다(시험용). 다른 PC에서 관리하려면 인증서를 설정하세요.
+- 관리자 로그인은 **https에서** 됩니다. 인증서를 따로 정하지 않아도 `BB_CONSOLE_AUTO_CERT`(기본 켜짐)가 자체 서명 인증서를 만들어 https로 띄우므로, 다른 PC에서 바로 로그인할 수 있습니다. http로 띄우면 콘솔을 띄운 PC에서만 로그인됩니다(`BB_CONSOLE_ALLOW_HTTP`로 허용 가능, 권하지 않음).
 - 계정은 scrypt 해시로만 저장하고(`users.json`, 관리자·서비스 계정만 읽기), 세션은 메모리에만 둡니다(콘솔을 다시 시작하면 모두 로그아웃). 30분 동안 쓰지 않거나 8시간이 지나면 끝납니다.
 - 같은 주소나 계정으로 5번 틀리면 15분 동안 막습니다.
 - 바꾸는 요청은 같은 출처에서 온 JSON만 받습니다(쿠키 SameSite=Strict, 출처 확인, 전용 헤더). 화면은 외부 스크립트를 쓰지 않습니다(CSP).

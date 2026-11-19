@@ -20,6 +20,8 @@ KIT=$(dirname "$HERE")
 : "${BB_CONSOLE_PORT:=8090}"
 : "${BB_CONSOLE_DATA:=/var/lib/blackbear-console}"
 : "${BB_CONSOLE_LOGS=}"
+: "${BB_CONSOLE_AUTO_CERT:=1}"
+: "${BB_CONSOLE_ALLOW_HTTP:=0}"
 : "${BB_BLACKBEAR=}"
 : "${BB_CONSOLE_SERVICE:=blackbear-console}"
 
@@ -88,6 +90,30 @@ console_command() {
   logs=${BB_CONSOLE_LOGS:-$BB_LOG}
   for l in $logs; do cmd="$cmd --log $l"; done
   if [ -n "$BB_BLACKBEAR" ]; then cmd="$cmd --blackbear $BB_BLACKBEAR"; fi
-  if [ -n "$BB_CERT" ] && [ -n "$BB_KEY" ]; then cmd="$cmd --cert $BB_CERT --key $BB_KEY"; fi
+  if [ -n "$BB_CERT" ] && [ -n "$BB_KEY" ]; then
+    cmd="$cmd --cert $BB_CERT --key $BB_KEY"
+  elif [ "$BB_CONSOLE_AUTO_CERT" = 1 ] && console_cert >&2; then
+    cmd="$cmd --cert $BB_CONSOLE_DATA/https/console.crt --key $BB_CONSOLE_DATA/https/console.key"
+  fi
+  if [ "$BB_CONSOLE_ALLOW_HTTP" = 1 ]; then cmd="$cmd --allow-http-login"; fi
   printf '%s\n' "$cmd"
+}
+
+# A self-signed certificate for the console, made once in the console folder (openssl).
+console_cert() {
+  dir=$BB_CONSOLE_DATA/https
+  [ -f "$dir/console.crt" ] && [ -f "$dir/console.key" ] && return 0
+  command -v openssl > /dev/null 2>&1 || {
+    echo "openssl이 없어 운영 콘솔을 http로 띄웁니다(관리자 로그인은 이 서버에서만)."
+    return 1
+  }
+  name=$(hostname -f 2> /dev/null || hostname)
+  mkdir -p "$dir"
+  (umask 077 && openssl req -x509 -newkey rsa:2048 -sha256 -days 730 -nodes \
+    -keyout "$dir/console.key" -out "$dir/console.crt" -subj "/CN=$name" \
+    -addext "subjectAltName=DNS:$name,DNS:localhost" > /dev/null 2>&1) || {
+    echo "자동 인증서를 만들지 못해 http로 띄웁니다."
+    return 1
+  }
+  echo "운영 콘솔용 자체 서명 인증서를 만들었습니다: $dir/console.crt (관리자 PC가 믿게 하려면 이 파일을 신뢰 목록에)"
 }

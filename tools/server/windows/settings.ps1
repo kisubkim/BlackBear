@@ -33,6 +33,11 @@ $BB_TASK_NAME = 'Blackbear server'
 # HTTPS는 위의 인증서(BB_CERT·BB_KEY 또는 BB_PFX)를 함께 씁니다. http면 관리자 로그인은 이 PC에서만 됩니다.
 $BB_CONSOLE_HOST = '0.0.0.0'
 $BB_CONSOLE_PORT = 8090
+# 인증서를 정하지 않았으면 처음 시작할 때 자체 서명 인증서를 콘솔 폴더에 만들어 https로 띄웁니다
+# (관리자 권한 필요 없음). 브라우저가 처음 한 번 경고하면 "고급 → 계속". $false면 만들지 않음.
+$BB_CONSOLE_AUTO_CERT = $true
+# $true면 다른 PC에서도 http로 관리자 로그인을 허용합니다. 암호가 암호화되지 않고 지나가므로 권하지 않습니다.
+$BB_CONSOLE_ALLOW_HTTP = $false
 # 관리자 계정(users.json)과 활동 기록(audit.log). BB_ROOT 밖에 두세요(공개되면 안 됨).
 $BB_CONSOLE_DATA = 'C:\BlackbearServer\console'
 # 통계에 쓸 접속 기록(파일 또는 폴더 여러 개). 비우면 BB_LOG.
