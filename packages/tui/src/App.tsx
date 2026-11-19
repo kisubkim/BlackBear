@@ -41,6 +41,7 @@ import type {
   ModelPort,
   ConfigPort,
   SandboxPort,
+  TerminalSetupPort,
   EffortPort,
   DiagramPort,
   ServerPort,
@@ -135,6 +136,11 @@ export const MAX_IMAGE_BASE64 = 10_000_000;
 /** Marker put into the input for pasted image `n`. */
 export const imageMarker = (n: number): string => `[이미지 ${n}]`;
 
+/** Pasted text of this many lines or more shows as a marker in the input. */
+export const PASTE_FOLD_LINES = 3;
+/** Marker put into the input for pasted text `n` of `lines` lines; the text goes in its place when sent. */
+export const pasteMarker = (n: number, lines: number): string => `[${lines}줄 입력 #${n}]`;
+
 /** Marker put into the input for a pasted text file; its content goes with the message. */
 export const fileMarker = (path: string): string => `[파일: ${path}]`;
 
@@ -161,6 +167,8 @@ export interface AppProps {
   diagram?: DiagramPort | null;
   /** Command execution settings (`/sandbox`). */
   sandbox?: SandboxPort | null;
+  /** Shift+Enter setup of the terminal (`/terminal-setup`). */
+  terminalSetup?: TerminalSetupPort | null;
   /** Background tasks (`/task`, ADR 0025); null where they are not offered. */
   tasks?: TaskPort | null;
   /** User settings and the admin policy (`/config`). */
@@ -237,6 +245,10 @@ export const THINKING_VERBS = [
   '발톱으로 메모하는 중',
 ] as const;
 /** Animation frames of the indicator: the diamond pulses between filled and hollow. */
+/** run_command rows shown while details are collapsed: the exit line and 3 output rows. */
+export const COMMAND_PEEK_ROWS = 4;
+/** Spinner in front of a tool that is still running. */
+export const TOOL_SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
 const ACTIVITY_FRAMES = ['✦', '✧'] as const;
 
 type Activity =
@@ -951,6 +963,18 @@ export function App(props: AppProps) {
   // Images pasted with Alt+V, by marker number, until the input is sent.
   const imagesRef = useRef(new Map<number, ImageAttachment>());
   const imageSeq = useRef(0);
+  // Long pasted text, by marker, until the message with it is sent (queued ones too).
+  const pastesRef = useRef(new Map<string, string>());
+  const pasteSeq = useRef(0);
+  const expandPastes = useCallback((text: string): string => {
+    let out = text;
+    for (const [marker, content] of pastesRef.current) {
+      if (!out.includes(marker)) continue;
+      out = out.split(marker).join(content);
+      pastesRef.current.delete(marker);
+    }
+    return out;
+  }, []);
   // Text files pasted with Alt+V, by path, until the input is sent.
   const filesRef = useRef(new Map<string, string>());
   // Session list opened with Ctrl+R over the whole conversation area.
@@ -1002,9 +1026,13 @@ export function App(props: AppProps) {
     return id;
   }, []);
 
-  const updateLine = useCallback((id: number, text: string, detail?: string) => {
+  const updateLine = useCallback((id: number, text: string, detail?: string, peek?: number) => {
     setLines((prev) =>
-      prev.map((l) => (l.id === id ? { ...l, text, ...(detail ? { detail } : {}) } : l)),
+      prev.map((l) =>
+        l.id === id
+          ? { ...l, text, ...(detail ? { detail } : {}), ...(detail && peek ? { peek } : {}) }
+          : l,
+      ),
     );
   }, []);
 
@@ -1025,6 +1053,11 @@ export function App(props: AppProps) {
       if (pending) {
         setActivity((a) =>
           a.phase === 'idle' ? a : { phase: 'approval', verb: a.verb, tool: pending.request.tool },
+        );
+      } else {
+        // Answered: the tool runs now (or was refused and the turn goes on).
+        setActivity((a) =>
+          a.phase === 'approval' ? { phase: 'tool', verb: a.verb, tool: a.tool } : a,
         );
       }
     });
@@ -1205,7 +1238,9 @@ export function App(props: AppProps) {
         const text = e.ok
           ? `✓ ${label} (${e.summary}${masked})`
           : `✗ ${label} (${e.summary}${e.detail ? `: ${e.detail}` : ''})`;
-        if (line) updateLine(line.id, text, e.ok ? e.detail : undefined);
+        // A command's output shows its first rows without Ctrl+O.
+        const peek = e.toolName === 'run_command' ? COMMAND_PEEK_ROWS : undefined;
+        if (line) updateLine(line.id, text, e.ok ? e.detail : undefined, peek);
         else push('tool', text);
         toolLines.current.delete(e.callId);
       }),
@@ -1434,6 +1469,7 @@ export function App(props: AppProps) {
         showEffortEdit(openEffortEditor(view));
       },
       sandbox: props.sandbox ?? null,
+      terminalSetup: props.terminalSetup ?? null,
       tasks: props.tasks ?? null,
       config: props.config ?? null,
       saveMode: props.saveMode ?? null,
@@ -1467,6 +1503,7 @@ export function App(props: AppProps) {
       push,
       showEffortEdit,
       props.sandbox,
+      props.terminalSetup,
       props.tasks,
       props.saveMode,
       modelChoices,
@@ -1491,7 +1528,9 @@ export function App(props: AppProps) {
         run(head);
       };
       scrollToEnd();
-      const parsed = parseSlash(text);
+      // The screen keeps the short markers; the model gets the pasted text.
+      const full = expandPastes(text);
+      const parsed = parseSlash(full);
       if (parsed) {
         void commands.dispatch(parsed, context, commandIo).finally(() => {
           refresh();
@@ -1511,10 +1550,10 @@ export function App(props: AppProps) {
         if (text.includes(fileMarker(path))) blocks.push(attachmentBlock(path, content));
       }
       filesRef.current.clear();
-      const sent = blocks.length > 0 ? `${text}\n\n${blocks.join('\n\n')}` : text;
+      const sent = blocks.length > 0 ? `${full}\n\n${blocks.join('\n\n')}` : full;
       void startTurn(sent, text, images).finally(next);
     },
-    [commandIo, commands, context, refresh, scrollToEnd, setQueued, startTurn],
+    [commandIo, commands, context, expandPastes, refresh, scrollToEnd, setQueued, startTurn],
   );
 
   const submit = useCallback(() => {
@@ -1524,7 +1563,7 @@ export function App(props: AppProps) {
     const asked = questionRef.current;
     if (asked.pending && asked.answering) {
       edit(EMPTY_EDITOR);
-      asked.pending.reply({ kind: 'text', text: text.trim() });
+      asked.pending.reply({ kind: 'text', text: expandPastes(text).trim() });
       return;
     }
     const parsed = parseSlash(text);
@@ -1546,7 +1585,7 @@ export function App(props: AppProps) {
       return;
     }
     run(text);
-  }, [active, commands, edit, exit, run, setQueued]);
+  }, [active, commands, edit, exit, expandPastes, run, setQueued]);
 
   /** Cancels the running turn and returns queued inputs to the editor so nothing is lost. */
   const cancel = useCallback(() => {
@@ -2192,9 +2231,20 @@ export function App(props: AppProps) {
       }
       switch (key.type) {
         case 'text':
-        case 'paste':
           edit(insert(state, key.text));
           return;
+        case 'paste': {
+          // A long paste folds into "[n줄 입력 #k]"; it goes out in full with the message.
+          const count = key.text.replace(/\n+$/, '').split('\n').length;
+          if (count < PASTE_FOLD_LINES) {
+            edit(insert(state, key.text));
+            return;
+          }
+          const marker = pasteMarker(++pasteSeq.current, count);
+          pastesRef.current.set(marker, key.text.replace(/\n+$/, ''));
+          edit(insert(state, marker));
+          return;
+        }
         case 'newline':
           edit(insert(state, '\n'));
           return;
@@ -2342,7 +2392,21 @@ export function App(props: AppProps) {
   const height = Math.max(6, rows - 1);
   const banner = bannerRows(props.banner, columns);
 
-  const all = transcript.current.build(lines, columns, banner, { expanded, markdown });
+  const built = transcript.current.build(lines, columns, banner, { expanded, markdown });
+  // A running tool's gear turns into a spinner (not while it waits for an answer).
+  const spinning =
+    activity.phase !== 'idle' && activity.phase !== 'approval' && activity.phase !== 'question'
+      ? new Set([...toolLines.current.values()].map((l) => `${l.id}:0`))
+      : null;
+  const spin = TOOL_SPINNER[frame % TOOL_SPINNER.length] ?? '⚙';
+  const all =
+    spinning && spinning.size > 0
+      ? built.map((r) =>
+          spinning.has(r.key) && r.text.startsWith('⚙')
+            ? { ...r, text: spin + r.text.slice(1) }
+            : r,
+        )
+      : built;
   const streamingNow = busy ? streaming : '';
   if (streamingNow !== '') {
     all.push(
@@ -2451,7 +2515,11 @@ export function App(props: AppProps) {
     : 0;
   const shownApprovalOffset = Math.min(approvalOffset, approvalMaxOffset);
   const shownHeight = Math.max(0, viewHeight + ACTIVITY_BLOCK_ROWS - activityRows - popupRows);
-  const shownRows = view.rows.slice(0, shownHeight);
+  // A question or approval pushes the conversation up instead of covering its end.
+  const pushUp = (approvalShape !== null || questionShape !== null) && scroll.follow;
+  const shownStart = pushUp ? Math.max(0, view.rows.length - shownHeight) : 0;
+  const shownRows = view.rows.slice(shownStart, shownStart + shownHeight);
+  const shownTop = view.top + shownStart;
   const blankRows = Math.max(0, shownHeight - shownRows.length);
   const popupTop = header.length + shownHeight;
   // Rows: list, queue, blank row and activity line (not while the command list is open), separator, input, status line.
@@ -2521,7 +2589,7 @@ export function App(props: AppProps) {
     browserHeight: popupRows,
     conversationTop: header.length,
     conversationRows: shownRows.length,
-    viewTop: view.top,
+    viewTop: shownTop,
   };
   drawnRef.current = { rows: all, lines };
 
@@ -2584,7 +2652,7 @@ export function App(props: AppProps) {
         </Text>
       ))}
       {shownRows.map((row, i) => {
-        const span = selection ? selectedColumns(selection, view.top + i) : null;
+        const span = selection ? selectedColumns(selection, shownTop + i) : null;
         if (!span || (selection && isEmptySelection(selection))) {
           return <RowView key={row.key} row={row} columns={columns} />;
         }

@@ -279,9 +279,29 @@ export function taskStatusText(status: string): string {
   return TASK_STATUS_TEXT[status] ?? status;
 }
 
+/** What `/terminal-setup` would do to make Shift+Enter a line break. */
+export interface TerminalSetupPlan {
+  /** ready: can be added · done: already there · applied: just added · manual/unsupported: by hand. */
+  status: 'ready' | 'done' | 'applied' | 'manual' | 'unsupported';
+  terminal: string;
+  path?: string;
+  backup?: string;
+  note?: string;
+  /** What to add by hand. */
+  snippet: readonly string[];
+}
+
+export interface TerminalSetupPort {
+  plan(): Promise<TerminalSetupPlan>;
+  /** Adds the key binding (with a backup of the file); returns the new state. */
+  apply(): Promise<TerminalSetupPlan>;
+}
+
 export interface AppContext {
   agent: Agent;
   sandbox: SandboxPort | null;
+  /** Shift+Enter setup of the terminal (`/terminal-setup`); null where not offered. */
+  terminalSetup: TerminalSetupPort | null;
   /** Background tasks (`/task`); null where they are not offered. */
   tasks: TaskPort | null;
   /** User settings and the admin policy (`/config`); null where nothing is saved. */
@@ -327,7 +347,7 @@ export interface AppContext {
 
 export const KEY_HELP = [
   '단축키',
-  '  Enter            전송          Alt+Enter · Ctrl+J · 줄 끝 \\ + Enter   줄바꿈',
+  '  Enter            전송          Shift+Enter  줄바꿈 (처음 한 번 /terminal-setup, Ctrl+Enter·Ctrl+J·Alt+Enter도 됨)',
   '  ↑/↓              줄 이동, 첫/마지막 줄에서는 입력 기록',
   '  Ctrl+A/E, Home/End  줄 처음/끝   Ctrl+←/→  단어 이동',
   '  Ctrl+U/K         줄 앞/뒤 지우기   Ctrl+W  단어 지우기',
@@ -1656,6 +1676,51 @@ const status: SlashCommand<AppContext> = {
   run: (_args, ctx, io) => io.table('상태', ctx.statusRows()),
 };
 
+/** `/terminal-setup`: Shift+Enter as a line break in Windows Terminal / VS Code. */
+const terminalSetup: SlashCommand<AppContext> = {
+  name: 'terminal-setup',
+  args: '[apply]',
+  description: 'Shift+Enter로 줄바꿈하도록 터미널 설정 (Windows Terminal, VS Code)',
+  runsBare: true,
+  complete: (prefix) =>
+    [
+      { value: 'apply', label: 'apply', description: '키 설정을 터미널 설정 파일에 넣기(백업함)' },
+    ].filter((i) => i.value.startsWith(prefix)),
+  run: async (args, ctx, io) => {
+    const port = ctx.terminalSetup;
+    if (!port) {
+      io.print('info', '이 실행에서는 터미널 설정을 바꿀 수 없습니다.');
+      return;
+    }
+    try {
+      const p = args.trim() === 'apply' ? await port.apply() : await port.plan();
+      const where = p.path ? `\n설정 파일: ${p.path}` : '';
+      const hand = p.snippet.length > 0 ? `\n${p.snippet.join('\n')}` : '';
+      switch (p.status) {
+        case 'done':
+          io.print('info', `${p.terminal}: Shift+Enter 줄바꿈이 이미 설정되어 있습니다.${where}`);
+          return;
+        case 'applied':
+          io.print(
+            'info',
+            `${p.terminal}: Shift+Enter를 줄바꿈으로 설정했습니다.${where}${p.backup ? `\n원래 파일: ${p.backup}` : ''}\n${p.terminal === 'VS Code' ? '바로 적용됩니다.' : '터미널이 설정을 다시 읽으면(보통 바로) 적용됩니다.'} 같은 터미널의 다른 프로그램에서는 Shift+Enter가 Ctrl+J처럼 동작합니다(되돌리려면 원래 파일로).`,
+          );
+          return;
+        case 'ready':
+          io.print(
+            'info',
+            `${p.terminal}: Shift+Enter가 지금은 Enter와 같은 신호라 줄바꿈이 되지 않습니다. /terminal-setup apply 로 키 설정을 넣습니다(원래 파일은 백업).${where}\n넣는 내용:${hand}`,
+          );
+          return;
+        default:
+          io.print('info', `${p.terminal}: ${p.note ?? ''}${where}${hand}`);
+      }
+    } catch (err) {
+      io.print('error', `터미널 설정 실패: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  },
+};
+
 const exit: SlashCommand<AppContext> = {
   name: 'exit',
   aliases: ['quit'],
@@ -1686,6 +1751,7 @@ const registry = new CommandRegistry<AppContext>([
   copy,
   diagram,
   alerts,
+  terminalSetup,
   exit,
 ]);
 

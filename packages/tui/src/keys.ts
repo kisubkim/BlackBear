@@ -6,9 +6,10 @@
  * terminals and by Windows (Windows Terminal / conhost through libuv's VT
  * translation), plus bracketed paste.
  *
- * Shift+Enter and Ctrl+Enter are indistinguishable from Enter in most
- * terminals, so a newline is entered with Alt+Enter or Ctrl+J, or by ending a
- * line with a backslash (handled by the editor).
+ * A newline is Ctrl+J (a line feed: also Ctrl+Enter in Windows Terminal, and
+ * Shift+Enter once /terminal-setup has bound it), Alt+Enter, a reported
+ * Shift/Ctrl+Enter sequence, or a line ending with a backslash (the editor).
+ * Without that setup most terminals send Shift+Enter as a plain Enter.
  */
 
 export type MoveKey =
@@ -90,6 +91,10 @@ export function mouseKey(button: number, x: number, y: number, final: string): K
 }
 
 function csiKey(params: string, final: string): Key {
+  // Enter with Shift or Ctrl where the terminal reports it (kitty "CSI 13;2u",
+  // xterm modifyOtherKeys "CSI 27;2;13~"): a line break.
+  if (/^13;[25]$/.test(params) && final === 'u') return { type: 'newline' };
+  if (/^27;[25];13$/.test(params) && final === '~') return { type: 'newline' };
   if (final === '~') {
     const [code] = params.split(';');
     return TILDE_KEYS[code ?? ''] ?? { type: 'unknown', sequence: `\x1b[${params}${final}` };

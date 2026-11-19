@@ -34,6 +34,8 @@ export interface Line {
   detail?: string;
   /** Table lines: the rows under the title (`text`). */
   rows?: readonly TableRow[];
+  /** Tool lines: result rows shown even while details are collapsed (run_command output). */
+  peek?: number;
 }
 
 export type RowTone =
@@ -189,6 +191,34 @@ export function lineRows(
       return [{ ...base, key: key(0), gutter: '', text: '', tone: 'blank' }, ...body];
     }
     case 'tool': {
+      // A few rows of the result stay visible (a command's output), the rest folds.
+      if (!expanded && line.detail && line.peek) {
+        const head = wrap(line.text, columns - GUTTER).map((text, n) => ({
+          ...base,
+          key: key(n),
+          gutter: ' '.repeat(GUTTER),
+          text,
+          tone: 'tool' as const,
+        }));
+        const all = wrap(line.detail, columns - DETAIL_INDENT);
+        const shown: DisplayRow[] = all.slice(0, line.peek).map((text, n) => ({
+          ...base,
+          key: key(`d${n}`),
+          gutter: ' '.repeat(DETAIL_INDENT),
+          text,
+          tone: 'detail' as const,
+        }));
+        if (all.length > line.peek) {
+          shown.push({
+            ...base,
+            key: key('more'),
+            gutter: ' '.repeat(DETAIL_INDENT),
+            text: `… ${all.length - line.peek}줄 더 · Ctrl+O로 전체 보기`,
+            tone: 'detail',
+          });
+        }
+        return [...head, ...shown];
+      }
       // A collapsed result says how to see it.
       const hint =
         line.detail && !expanded ? ` · 결과 ${line.detail.split('\n').length}줄 Ctrl+O로 보기` : '';

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { homedir } from 'node:os';
 import { PassThrough } from 'node:stream';
 import { render } from 'ink';
 import { MODE_LABEL, formatEndpoint, updateUserConfigFile, userHomeDir } from '@blackbear/policy';
@@ -25,6 +26,7 @@ import type { Session, SessionOptions } from '@blackbear/engine';
 import { createModelPort } from './model-port.js';
 import { ConnectionManager } from './connections.js';
 import { createSandboxPort } from './sandbox-port.js';
+import { createTerminalSetupPort } from './terminal-setup.js';
 import { createConfigPort } from './config-port.js';
 import {
   AlertCenter,
@@ -272,7 +274,7 @@ export async function runInteractive(
     version: cliVersion(),
     tagline: '사내 로컬 LLM 코딩 에이전트',
     target: `${session.model} · ${serverLabel(runtime, setup)}`,
-    hint: '/ 명령 · /status 상태 · Alt+Enter 줄바꿈 · 휠/PgUp 스크롤',
+    hint: '/ 명령 · /status 상태 · Shift+Enter 줄바꿈 · 휠/PgUp 스크롤',
   };
 
   logger.info('tui.start', {
@@ -351,6 +353,11 @@ export async function runInteractive(
         save: (spec) => connections.setEfforts(session.agent.model, spec),
       }}
       sandbox={createSandboxPort(runtime, session.agent)}
+      terminalSetup={createTerminalSetupPort({
+        env: runtime.io.env,
+        platform: process.platform,
+        home: homedir(),
+      })}
       tasks={taskPort}
       config={createConfigPort(runtime, session.agent)}
       saveMode={(mode) => saveStartMode(runtime, mode)}

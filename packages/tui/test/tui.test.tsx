@@ -340,6 +340,20 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('folds a paste of three lines or more into a marker and sends the whole text', async () => {
+    const { app, keys, agent, screen } = setup();
+    keys.send('이거 봐 ');
+    keys.send(`${ESC}[200~하나\r\n둘\r\n셋\r\n넷${ESC}[201~`);
+    await waitFor(() => frame(app).includes('이거 봐 [4줄 입력 #1]'));
+    expect(frame(app)).not.toContain('넷');
+    keys.send(ENTER);
+    await waitFor(() => agent.conversation.length >= 2);
+    expect(agent.conversation.messages[0]?.content).toBe('이거 봐 하나\n둘\n셋\n넷');
+    // The conversation on screen keeps the short marker.
+    expect(screen()).toContain('[4줄 입력 #1]');
+    app.unmount();
+  });
+
   it('recalls previous input with the up arrow', async () => {
     const { app, keys, agent } = setup();
     keys.send('반복할 질문');
@@ -1058,6 +1072,32 @@ describe('TUI', () => {
     // The second turn starts after more than a second of work; the timer does not reset to 0.
     await waitFor(() => /[✦✧] .*누적 작업 [1-9]\d*초/.test(frame(app)), 300);
     await waitFor(() => !frame(app).includes('Esc 취소'), 5_000);
+    app.unmount();
+  });
+
+  it('pushes the conversation up for a question instead of covering its end', async () => {
+    const long = Array.from({ length: 80 }, (_, i) => `줄 ${i + 1}`).join('\n');
+    const { app, keys } = setup({
+      askRead: true,
+      script: [
+        { text: long },
+        { toolCalls: [{ name: 'list_dir', arguments: { path: 'packages' } }] },
+        { text: '끝' },
+      ],
+    });
+    keys.send('길게');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('줄 80'));
+    keys.send('목록');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('? 도구 실행 승인: list_dir · packages'));
+    const rows = frame(app).split('\n');
+    const heading = rows.findIndex((r) => r.includes('? 도구 실행 승인'));
+    const toolRow = rows.findIndex((r) => r.includes('⚙ list_dir packages'));
+    // The newest row (the tool call) is still on screen, right above the question.
+    expect(toolRow).toBeGreaterThan(-1);
+    expect(toolRow).toBeLessThan(heading);
+    keys.send('1');
     app.unmount();
   });
 
@@ -2177,6 +2217,41 @@ describe('TUI: commands (ADR 0006)', () => {
     expect(frame(app)).not.toContain('이 세션 동안');
     keys.send('1');
     await waitFor(() => screen().includes('✓ run_command npm test'));
+    app.unmount();
+  });
+
+  it('turns a spinner while the command runs and shows its first output rows', async () => {
+    let finish: () => void = () => undefined;
+    const slow: ExecRunner = {
+      ...runner('L2'),
+      run: () =>
+        new Promise((resolve) => {
+          finish = () =>
+            resolve({
+              exitCode: 0,
+              output: '1번째\n2번째\n3번째\n4번째\n5번째',
+              outputBytes: 30,
+              truncated: false,
+              durationMs: 4,
+              timedOut: false,
+              cancelled: false,
+            });
+        }),
+    };
+    const { app, keys, screen } = setup({ exec: slow, script: [runTests, { text: '끝' }] });
+    keys.send('테스트');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('? 명령 실행 승인: npm test'));
+    // Waiting for the answer, the gear stays still.
+    expect(frame(app)).toContain('⚙ run_command npm test');
+    keys.send('1');
+    await waitFor(() => /[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] run_command npm test/.test(frame(app)));
+    finish();
+    await waitFor(() => screen().includes('✓ run_command npm test'));
+    const text = screen();
+    expect(text).toContain('3번째');
+    expect(text).not.toContain('4번째');
+    expect(text).toMatch(/… \d+줄 더 · Ctrl\+O로 전체 보기/);
     app.unmount();
   });
 
