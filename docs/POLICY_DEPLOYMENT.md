@@ -126,7 +126,7 @@ prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys
 4. `deploy` 폴더(정책 원본 옆)에 **배포할 파일만** 만듭니다.
    - `policy.json`: 서명된 정책
    - `policy-signing.json`: 공개 키 + 정책 서버 주소(`remote.url`, settings의 `BB_PUBLIC_URL/policy/policy.json`)
-   - `policy-signing.json`에는 업데이트 확인 미러(`updates.source`, 기본 `BB_PUBLIC_URL/mirror`)도 들어갑니다. PC는 이 미러에서 정책 키로 서명된 새 버전을 흑곰을 끝낼 때 자동으로 설치합니다(`-Mirror none`이면 넣지 않음, [ADR 0028](ADR/0028-update-notice-default.md)). 따로 만들 키는 없습니다. `-Publish`면 그 서버 미러의 릴리스 목록(`release.json`)도 같은 키로 서명하므로, 미러에 새 버전을 넣은 뒤(`make-mirror`) 한 번 다시 실행하세요
+   - `policy-signing.json`에는 업데이트 확인 미러(`updates.source`, 기본 `BB_PUBLIC_URL/mirror`)도 들어갑니다. PC는 이 미러에서 정책 키로 서명된 새 버전을 흑곰을 끝낼 때 자동으로 설치합니다(`-Mirror none`이면 넣지 않음, [ADR 0028](ADR/0028-update-notice-default.md)). 따로 만들 키는 없습니다. `-Publish`면 그 서버 미러의 릴리스 목록(`release.json`)도 같은 키로 서명하고, 이후 `make-mirror`가 새 버전을 넣을 때마다 자동으로 다시 서명합니다
    - `config.json`(정책 원본 옆에 있거나 `-Config`로 줬을 때): `blackbear config check`로 검사한 사용자 기본 설정. `-Publish`를 쓰면 정책 서버에도 올라가고, 한 줄 설치가 함께 설치합니다
 5. 만든 정책의 서명을 공개 키로 다시 확인합니다.
 

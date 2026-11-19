@@ -154,6 +154,44 @@ function checkUrl(text) {
 }
 
 /**
+ * Where the server kit remembers which key signs the mirror's release list
+ * (ADR 0028): the kit folder, never the folder the server publishes. Only
+ * the key folder's path and the key id are kept.
+ */
+export const RELEASE_SIGNING_STATE = join(here, 'state', 'release-signing.json');
+
+export function writeReleaseSigning(path, value) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+export function readReleaseSigning(path = RELEASE_SIGNING_STATE) {
+  if (!existsSync(path)) return null;
+  try {
+    const value = JSON.parse(readFileSync(path, 'utf8'));
+    return typeof value.keys === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A mirror folder made by make-mirror (latest.txt and checksums). */
+export function hasMirror(folder) {
+  return existsSync(join(folder, 'latest.txt')) && existsSync(join(folder, 'SHA256SUMS.txt'));
+}
+
+/** Signs the mirror's release list (`blackbear release sign`) with a key of `keysDir`. */
+export function signReleaseList({ folder, keysDir, kid: kidArg, expires, bb }) {
+  const signing = JSON.parse(readFileSync(join(keysDir, SIGNING), 'utf8').replace(/^\uFEFF/, ''));
+  const { kid, pem } = pickKey(keysDir, signing, kidArg);
+  const release = blackbear(bb, ['release', 'sign', folder, pem, kid, expires]);
+  if (release.status !== 0) {
+    throw new Error(`미러의 릴리스 목록을 서명하지 못했습니다:\n${release.output.trim()}`);
+  }
+  return { kid, expires };
+}
+
+/**
  * The mirror folder URL for update checks (ADR 0028): --mirror, "none" for no
  * checks, or by default the server kit's layout (<base>/policy/policy.json and
  * <base>/mirror/).
@@ -187,6 +225,7 @@ export async function prepare({
   config: configArg,
   mirror: mirrorArg,
   mirrorFolder,
+  releaseState = RELEASE_SIGNING_STATE,
   now = new Date(),
   lookup = serverVersion,
 }) {
@@ -342,20 +381,17 @@ export async function prepare({
   // 6. Automatic updates (ADR 0028): the mirror's release list, signed with the
   // same key, so PCs install only versions this key vouches for.
   if (mirrorFolder && mirror) {
-    if (
-      existsSync(join(mirrorFolder, 'latest.txt')) &&
-      existsSync(join(mirrorFolder, 'SHA256SUMS.txt'))
-    ) {
-      const release = blackbear(bb, ['release', 'sign', mirrorFolder, pem, kid, expiresAt]);
-      if (release.status !== 0) {
-        throw new Error(`미러의 릴리스 목록을 서명하지 못했습니다:\n${release.output.trim()}`);
-      }
+    // make-mirror signs new versions by itself from now on (the key folder's
+    // location only; the key stays where it is).
+    writeReleaseSigning(releaseState, { keys, kid, days: days ?? DEFAULT_DAYS });
+    if (hasMirror(mirrorFolder)) {
+      signReleaseList({ folder: mirrorFolder, keysDir: keys, kid, expires: expiresAt, bb });
       lines.push(
-        `6. 자동 업데이트: ${join(mirrorFolder, 'release.json')} 서명 (만료 ${expiresAt}). 미러에 새 버전을 넣으면 다시 실행하세요.`,
+        `6. 자동 업데이트: ${join(mirrorFolder, 'release.json')} 서명 (만료 ${expiresAt}). 이후 make-mirror가 새 버전을 넣을 때마다 자동으로 다시 서명합니다.`,
       );
     } else {
       lines.push(
-        `6. 자동 업데이트: ${mirrorFolder} 에 미러가 아직 없어 릴리스 목록을 서명하지 않았습니다(make-mirror 후 다시 실행).`,
+        `6. 자동 업데이트: ${mirrorFolder} 에 미러가 아직 없습니다. make-mirror가 버전을 넣을 때 같은 키로 서명합니다.`,
       );
     }
   }

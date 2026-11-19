@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseArgs, resolveRequest, start } from '../serve.mjs';
-import { fillMirror, newestVersion } from '../make-mirror.mjs';
+import { autoSign, fillMirror, newestVersion } from '../make-mirror.mjs';
 import { publish, readSigned } from '../publish-policy.mjs';
 import { checkMirror, checkPolicy } from '../check-server.mjs';
 import { daysLater, pickKey, prepare } from '../prepare-policy.mjs';
@@ -381,10 +381,30 @@ describe('prepare-policy.mjs', () => {
         bb,
         lookup: served(7),
         mirrorFolder: mirrorDir,
+        releaseState: join(dir, 'state', 'release-signing.json'),
       });
       expect(signedRelease.join('\n')).toContain('자동 업데이트');
       const release = JSON.parse(readFileSync(join(mirrorDir, 'release.json'), 'utf8'));
       expect(typeof release.signature).toBe('string');
+      // Later, make-mirror signs a new version by itself with the remembered key.
+      expect(JSON.parse(readFileSync(join(dir, 'state', 'release-signing.json'), 'utf8'))).toEqual({
+        keys,
+        kid: 'corp-2026',
+        days: 180,
+      });
+      writeFileSync(join(mirrorDir, 'latest.txt'), '9.9.10\n');
+      writeFileSync(
+        join(mirrorDir, 'SHA256SUMS.txt'),
+        `${'b'.repeat(64)}  Blackbear-9.9.10-win-x64.zip\n`,
+      );
+      const note = autoSign(mirrorDir, { state: join(dir, 'state', 'release-signing.json'), bb });
+      expect(note).toContain('서명했습니다');
+      expect(readFileSync(join(mirrorDir, 'release.json'), 'utf8')).not.toBe(
+        JSON.stringify(release),
+      );
+      expect(autoSign(mirrorDir, { state: join(dir, 'nothing.json'), bb })).toContain(
+        'prepare-policy -Publish',
+      );
       expect(readdirSync(out).sort()).toEqual([
         'config.json',
         'policy-signing.json',

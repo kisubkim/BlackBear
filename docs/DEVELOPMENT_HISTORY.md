@@ -13,7 +13,7 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 - 산출
   - `policy-signing.json`의 `updates.source`(prepare-policy가 `<base>/mirror`를 씀, `-Mirror`·`none`)
   - 정책 `updates.mode`가 없으면 그 미러로 auto(릴리스 목록은 정책 공개 키로 확인), `off`·`notify`·정책의 source가 우선
-  - prepare-policy `-Publish`가 서버 미러의 `release.json`을 같은 키로 서명
+  - prepare-policy `-Publish`가 서버 미러의 `release.json`을 같은 키로 서명하고 키 위치를 서버 키트 `state/`에 기록, 이후 make-mirror가 버전을 넣을 때마다 자동 서명(사람의 결정: 따로따로 하지 않게)
   - 입력창 위 구분선 오른쪽 끝의 "새 버전 x.y.z 준비됨 · 다시 시작하면 적용"(MSI·notify는 "있음", `NoticePort`)
 - 확인: 단위 테스트(policy 2, 서버 키트, TUI 2).
 - 의존성 변경: 없음.

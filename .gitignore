@@ -36,3 +36,5 @@ Thumbs.db
 
 # Windows PowerShell 모듈 분석 캐시(설치 테스트 중 생길 수 있음, test:install이 지움)
 /Microsoft/
+# Server kit state (which key signs the mirror release list; ADR 0028)
+tools/server/state/

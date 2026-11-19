@@ -34,8 +34,26 @@ export function prepare(options: {
   mirror?: string;
   /** Local mirror folder whose release list is signed with the same key (auto updates, ADR 0028). */
   mirrorFolder?: string;
+  /** Where the release-signing key location is remembered (default: the kit's state folder). */
+  releaseState?: string;
   now?: Date;
   lookup?: (url: string) => Promise<{ version: number | null; note: string | null }>;
 }): Promise<string[]>;
 
 export function mirrorUrl(policyUrl: string, explicit?: string): string | null;
+export const RELEASE_SIGNING_STATE: string;
+export function writeReleaseSigning(
+  path: string,
+  value: { keys: string; kid: string; days: number },
+): void;
+export function readReleaseSigning(
+  path?: string,
+): { keys: string; kid?: string; days?: number } | null;
+export function hasMirror(folder: string): boolean;
+export function signReleaseList(options: {
+  folder: string;
+  keysDir: string;
+  kid?: string;
+  expires: string;
+  bb: BlackbearProgram;
+}): { kid: string; expires: string };

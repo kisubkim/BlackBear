@@ -32,6 +32,13 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
+import {
+  RELEASE_SIGNING_STATE,
+  daysLater,
+  findBlackbear,
+  readReleaseSigning,
+  signReleaseList,
+} from './prepare-policy.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -191,6 +198,35 @@ function parse(argv) {
   return out;
 }
 
+/**
+ * Signs the release list for automatic updates (ADR 0028) with the key
+ * prepare-policy -Publish used on this server; says what to do when there is none.
+ */
+export function autoSign(folder, { state = RELEASE_SIGNING_STATE, bb, now = new Date() } = {}) {
+  const saved = readReleaseSigning(state);
+  if (!saved) {
+    return '자동 업데이트용 릴리스 목록: 이 서버에서 prepare-policy -Publish 를 한 번 실행하면 그 키로 서명되고, 이후 버전을 넣을 때마다 자동으로 다시 서명합니다.';
+  }
+  try {
+    const expires = daysLater(now, saved.days ?? 180);
+    const { kid } = signReleaseList({
+      folder,
+      keysDir: saved.keys,
+      kid: saved.kid,
+      expires,
+      bb: bb ?? findBlackbear(),
+    });
+    return (
+      '자동 업데이트용 릴리스 목록(release.json)을 서명했습니다: 키 ' + kid + ', 만료 ' + expires
+    );
+  } catch (error) {
+    return (
+      '주의: 릴리스 목록을 서명하지 못했습니다(자동 업데이트가 이 버전을 받지 않음): ' +
+      (error instanceof Error ? error.message : String(error))
+    );
+  }
+}
+
 function main(argv) {
   const args = parse(argv);
   const release = resolve(args.release);
@@ -212,7 +248,7 @@ function main(argv) {
       policyUrl
         ? `한 줄 설치가 ${policyUrl}/ 의 정책(policy.json, policy-signing.json)도 함께 설치합니다(관리자 승인 필요).`
         : '한 줄 설치는 정책을 설치하지 않습니다(--policy-url 을 주면 함께 설치).',
-      '서명된 릴리스 목록(흑곰 자동 업데이트용)은 관리 PC에서: blackbear release sign <미러 폴더> <개인 키> <키 ID> <만료일>',
+      autoSign(folder),
       '',
     ].join('\n'),
   );
