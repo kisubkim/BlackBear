@@ -6,6 +6,19 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-20 · 스킬 2단계: 회사 스킬 배포와 운영 콘솔 (ADR 0029)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 1단계 커밋 후 2단계 진행, 끝나면 0.9.0으로 릴리스.
+- 산출
+  - `tools/server/skills-zip.mjs`: 스킬 검사와 결정적 zip 만들기·읽기(의존성 없음)
+  - prepare-policy(`-Skills`, 정책 옆 `skills` 폴더 → `skills.zip`, 검사 실패면 서명 전 중단)·publish-policy·한 줄 설치·install-policy·MSI(`skills*.zip`)
+  - 흑곰: 정책 폴더의 `skills.zip`을 `~/.blackbear/cache/company-skills`에 안전하게 풀어 회사 스킬로(바뀔 때만, 깨진 zip은 통째로 무시)
+  - 운영 콘솔: 관리자 "회사 스킬" 탭(만들기·고치기·지우기, 활동 기록), 공개 화면의 스킬 목록, 화면 캡처
+  - `docs/SKILLS.md`, 예시 `admin-policy.skills`·`config.skills`. 서버 키트에 텔레메트리·멀티 에이전트·스킬 가이드 포함
+- 확인: 단위 테스트(서버 키트 zip·콘솔·prepare, engine zip), 헤드리스 Edge로 콘솔 스킬 탭.
+- 의존성 변경: 없음.
+
 ## 2026-11-20 · 스킬 1단계 (ADR 0029)
 
 - 수행: Claude Code (Claude Opus 5.5)

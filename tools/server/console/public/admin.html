@@ -20,6 +20,7 @@
       <div class="tabs" id="tabs">
         <button type="button" data-tab="policy" class="on">정책 만들기</button>
         <button type="button" data-tab="config">config.json 만들기</button>
+        <button type="button" data-tab="skills">회사 스킬</button>
         <button type="button" data-tab="audit">활동 기록</button>
       </div>
       <div id="message"></div>
@@ -107,6 +108,55 @@
               <code>~/.blackbear/config.json</code>. 다른 곳에 두려면 환경 변수
               <code>BLACKBEAR_CONFIG</code>. 사용자 설정은 관리자 정책보다 넓힐 수 없습니다.
             </p>
+          </section>
+        </div>
+      </div>
+
+      <div data-panel="skills" hidden>
+        <div class="split">
+          <section class="panel">
+            <h2>회사 스킬</h2>
+            <p class="muted">
+              정책 서버의 skills.zip으로 배포됩니다. 한 줄 설치·install-policy·MSI(POLICYDIR)로 PC의
+              정책 폴더에 들어가고, 흑곰이 회사 스킬로 읽습니다. 이미 설치된 PC는 정책만 다시
+              설치하면 받습니다.
+            </p>
+            <div id="skill-list"></div>
+          </section>
+          <section class="panel">
+            <h2 id="skill-title">새 스킬</h2>
+            <div class="field">
+              <label for="skill-name">이름</label>
+              <input type="text" id="skill-name" placeholder="code-review" />
+              <div class="help">영문 소문자·숫자·- (폴더 이름이 됨)</div>
+            </div>
+            <div class="field">
+              <label for="skill-desc">설명</label>
+              <input
+                type="text"
+                id="skill-desc"
+                placeholder="코드 리뷰를 요청받으면 회사 기준으로 검토합니다"
+              />
+              <div class="help">
+                모델은 이 설명을 보고 스킬을 고릅니다. "언제 쓰는지"가 드러나게
+              </div>
+            </div>
+            <div class="field">
+              <label for="skill-body">지시문</label>
+              <textarea id="skill-body" rows="16"></textarea>
+              <div class="help">
+                예시·스크립트 같은 다른 파일은 정책 원본 옆 skills 폴더에 두고 prepare-policy로
+                올리세요
+              </div>
+            </div>
+            <div class="row">
+              <button type="button" class="primary" id="skill-save">
+                저장해서 정책 서버에 올리기
+              </button>
+              <button type="button" id="skill-new">새 스킬</button>
+              <button type="button" id="skill-delete">이 스킬 지우기</button>
+            </div>
+            <div id="skill-result"></div>
           </section>
         </div>
       </div>

@@ -350,6 +350,10 @@ nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니�
 
 ![운영 콘솔 config.json 만들기](images/console/admin-config.png)
 
+관리 화면 · 회사 스킬: 정책 서버의 `skills.zip`에 스킬 만들기·고치기·지우기([스킬 설정 가이드](SKILLS.md))
+
+![운영 콘솔 회사 스킬](images/console/admin-skills.png)
+
 </details>
 
 **띄우기**

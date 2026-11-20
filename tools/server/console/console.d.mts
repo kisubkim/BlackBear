@@ -39,3 +39,8 @@ export function createConsole(
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 export function parseArgs(argv: string[]): ConsoleOptions & { logs: string[] };
 export function start(options: ConsoleOptions): Promise<Server>;
+export function readSkills(root: string): { path: string; data: Buffer }[];
+export function writeSkills(root: string, entries: { path: string; data: Buffer }[]): void;
+export function skillsOf(
+  entries: { path: string; data: Buffer }[],
+): { name: string; description: string; body: string; files: string[] }[];

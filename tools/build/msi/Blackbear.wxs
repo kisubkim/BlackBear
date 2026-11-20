@@ -11,7 +11,8 @@
                 Added last, so an existing "bb" (e.g. babashka) keeps working.
     - Policy:   C:\ProgramData\Blackbear created with Administrators/SYSTEM full
                 control and Users read only (ADR 0012 "managed"). With POLICYDIR,
-                policy*.json and config*.json (users' starting config, ADR 0027)
+                policy*.json, config*.json (users' starting config, ADR 0027)
+                and skills*.zip (company skills, ADR 0029)
                 from that folder are copied in. The folder and the
                 policy stay on uninstall.
 -->
@@ -61,6 +62,8 @@
         <CopyFile Id="CopyPolicy" SourceProperty="POLICYDIR" SourceName="policy*.json" DestinationDirectory="POLICYFOLDER" />
         <!-- The users' starting config.json (ADR 0027), plain; a pattern, so a folder without one is fine. -->
         <CopyFile Id="CopyDefaultConfig" SourceProperty="POLICYDIR" SourceName="config*.json" DestinationDirectory="POLICYFOLDER" />
+        <!-- Company skills, one zip (ADR 0029). -->
+        <CopyFile Id="CopySkills" SourceProperty="POLICYDIR" SourceName="skills*.zip" DestinationDirectory="POLICYFOLDER" />
       </Component>
     </Feature>
   </Package>

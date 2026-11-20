@@ -30,6 +30,8 @@ export function prepare(options: {
   publishTo?: string;
   /** The users' starting config.json; default: one next to the policy (ADR 0027). */
   config?: string;
+  /** Company skills folder; default: skills next to the policy (ADR 0029). */
+  skills?: string;
   /** Update mirror URL for policy-signing.json; "none" = no update checks; default: <base>/mirror (ADR 0028). */
   mirror?: string;
   /** Local mirror folder whose release list is signed with the same key (auto updates, ADR 0028). */

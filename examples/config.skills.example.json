@@ -1,0 +1,6 @@
+{
+  "skills": {
+    "sources": ["admin", "user"],
+    "disabled": ["commit-message"]
+  }
+}

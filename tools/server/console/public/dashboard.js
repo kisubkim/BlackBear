@@ -351,6 +351,29 @@ function renderStats(s) {
   );
 }
 
+/** Company skills in skills.zip (ADR 0029). */
+function renderSkills(s) {
+  const list = s.skills ?? [];
+  $('skills').replaceChildren(
+    list.length === 0
+      ? h(
+          'p',
+          { class: 'muted' },
+          '배포 중인 회사 스킬이 없습니다(관리자 화면의 "회사 스킬" 또는 prepare-policy).',
+        )
+      : h(
+          'table',
+          {},
+          h('thead', {}, h('tr', {}, h('th', {}, '스킬'), h('th', {}, '언제 쓰나'))),
+          h(
+            'tbody',
+            {},
+            list.map((k) => h('tr', {}, h('td', {}, k.name), h('td', {}, k.description))),
+          ),
+        ),
+  );
+}
+
 function renderFiles(s) {
   const m = s.mirror;
   if (!m.present) {
@@ -416,6 +439,7 @@ async function load() {
     renderCards(s);
     renderInstall(s);
     renderPolicy(s);
+    renderSkills(s);
     renderStats(s);
     renderFiles(s);
   } catch (error) {

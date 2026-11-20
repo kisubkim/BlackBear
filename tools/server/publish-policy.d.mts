@@ -16,6 +16,8 @@ export function publish(options: {
   signing?: string;
   /** The users' starting config.json, published next to the policy (ADR 0027). */
   config?: string;
+  /** Company skills (skills.zip), published next to the policy (ADR 0029). */
+  skills?: string;
   force?: boolean;
   now?: Date;
 }): string[];

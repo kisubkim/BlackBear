@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { createProvider, createSession, loadRuntime } from '@blackbear/engine';
 import type { Io } from '@blackbear/engine';
 import type { MockProvider } from '@blackbear/providers';
+import { packSkills } from '../../../tools/server/skills-zip.mjs';
 
 function skill(root: string, name: string, description: string): void {
   mkdirSync(join(root, name), { recursive: true });
@@ -74,5 +75,29 @@ describe('skills through the policy (ADR 0029)', () => {
     const s2 = await createSession(off, createProvider(off));
     expect(s2.agent.skills).toEqual([]);
     s2.close();
+  });
+
+  it('reads the company skills shipped as skills.zip in the policy folder, again when it changes', async () => {
+    const runtime = setup();
+    const policyDir = join(runtime.admin.source.path, '..');
+    const zip = (name: string): Buffer =>
+      packSkills([
+        {
+          path: `${name}/SKILL.md`,
+          data: Buffer.from(`---\nname: ${name}\ndescription: 압축 스킬\n---\n본문\n`),
+        },
+      ]);
+    writeFileSync(join(policyDir, 'skills.zip'), zip('zipped-one'));
+    const s1 = await createSession(runtime, createProvider(runtime));
+    expect(s1.agent.skills.find((s) => s.name === 'zipped-one')?.source).toBe('admin');
+    writeFileSync(join(policyDir, 'skills.zip'), zip('zipped-two'));
+    await s1.agent.refreshProject();
+    expect(s1.agent.skills.map((s) => s.name)).toContain('zipped-two');
+    expect(s1.agent.skills.map((s) => s.name)).not.toContain('zipped-one');
+    // A broken zip gives no skills from it; the rest stay.
+    writeFileSync(join(policyDir, 'skills.zip'), 'not a zip');
+    await s1.agent.refreshProject();
+    expect(s1.agent.skills.map((s) => s.name)).toEqual(['company-review', 'my-notes']);
+    s1.close();
   });
 });

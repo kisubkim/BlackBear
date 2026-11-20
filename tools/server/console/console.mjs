@@ -40,6 +40,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -53,6 +54,7 @@ import { publish, readSigned, signatureMatches } from '../publish-policy.mjs';
 import { findBlackbear } from '../prepare-policy.mjs';
 import { Sessions, Throttle, checkLogin, readUsers, removeUser, setUser } from './auth.mjs';
 import { statsFromLogs } from './stats.mjs';
+import { SKILLS_ZIP, packSkills, readSkillsZip, skillHeader } from '../skills-zip.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(here, 'public');
@@ -168,6 +170,44 @@ export function policySummary(p) {
     updates: p.updates?.mode ?? 'off',
     telemetry: Boolean(p.telemetry?.otlp),
   };
+}
+
+/** Entries of the published company skills (policy/skills.zip); [] without it. */
+export function readSkills(root) {
+  const file = join(root, 'policy', SKILLS_ZIP);
+  return existsSync(file) ? readSkillsZip(readFileSync(file)) : [];
+}
+
+/** Writes policy/skills.zip (removed when no skill is left); checks it first. */
+export function writeSkills(root, entries) {
+  const file = join(root, 'policy', SKILLS_ZIP);
+  if (entries.length === 0) {
+    rmSync(file, { force: true });
+    return;
+  }
+  const data = packSkills(entries);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(`${file}.new`, data);
+  renameSync(`${file}.new`, file);
+}
+
+/** Skills as shown: name, description, body and their other files. */
+export function skillsOf(entries) {
+  return entries
+    .filter((e) => e.path.endsWith('/SKILL.md') && e.path.split('/').length === 2)
+    .map((e) => {
+      const name = e.path.split('/')[0];
+      const header = skillHeader(e.data.toString('utf8'));
+      return {
+        name,
+        description: header.description ?? '',
+        body: header.body ?? '',
+        files: entries
+          .filter((x) => x.path.startsWith(`${name}/`) && x.path !== e.path)
+          .map((x) => x.path.slice(name.length + 1)),
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** The policy being served and its public keys. */
@@ -396,6 +436,13 @@ export function createConsole(options) {
       publicUrl: publicUrl || null,
       mirror: mirrorInfo(root),
       policy: policyInfo(root),
+      skills: (() => {
+        try {
+          return skillsOf(readSkills(root)).map(({ name, description }) => ({ name, description }));
+        } catch {
+          return [];
+        }
+      })(),
       stats: statsCache.value,
       accounts: readUsers(usersFile).users.length > 0,
     };
@@ -484,6 +531,42 @@ export function createConsole(options) {
       });
     },
     'GET /api/admin/templates': (req, res) => json(res, 200, templates()),
+    // Company skills (ADR 0029): policy/skills.zip, rewritten as a whole on each change.
+    'GET /api/admin/skills': (req, res) => {
+      try {
+        json(res, 200, { skills: skillsOf(readSkills(root)) });
+      } catch (error) {
+        json(res, 200, { skills: [], error: error.message });
+      }
+    },
+    'POST /api/admin/skills/save': (req, res, body, s) => {
+      const name = String(body.name ?? '');
+      const description = String(body.description ?? '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const text = String(body.body ?? '');
+      const md = `---\nname: ${name}\ndescription: ${description}\n---\n\n${text.trim()}\n`;
+      try {
+        const kept = readSkills(root).filter((e) => e.path !== `${name}/SKILL.md`);
+        writeSkills(root, [...kept, { path: `${name}/SKILL.md`, data: Buffer.from(md, 'utf8') }]);
+        audit(req, s.user, 'skill-save', name);
+        json(res, 200, { ok: true, skills: skillsOf(readSkills(root)) });
+      } catch (error) {
+        audit(req, s.user, 'skill-save', 'refused');
+        json(res, 400, { error: error.message });
+      }
+    },
+    'POST /api/admin/skills/delete': (req, res, body, s) => {
+      const name = String(body.name ?? '');
+      try {
+        const rest = readSkills(root).filter((e) => e.path.split('/')[0] !== name);
+        writeSkills(root, rest);
+        audit(req, s.user, 'skill-delete', name);
+        json(res, 200, { ok: true, skills: skillsOf(rest) });
+      } catch (error) {
+        json(res, 400, { error: error.message });
+      }
+    },
     'GET /api/admin/audit': (req, res) => {
       const lines = existsSync(auditFile)
         ? readFileSync(auditFile, 'utf8').trim().split('\n').slice(-100).reverse()

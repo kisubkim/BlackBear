@@ -64,6 +64,13 @@ install_policy() {
   else
     rm -f "$WORK/config.json"
   fi
+  # Optional (ADR 0029): the company skills, one zip. Blackbear checks its contents itself.
+  code=$(curl -sS -o "$WORK/skills.zip" -w '%{http_code}' "$pbase/skills.zip" 2> /dev/null) || code=000
+  if [ "$code" = 200 ] && [ "$(head -c 2 "$WORK/skills.zip")" = PK ]; then
+    echo "정책 서버의 회사 스킬(skills.zip)도 함께 설치합니다."
+  else
+    rm -f "$WORK/skills.zip"
+  fi
   if [ "$(id -u)" -eq 0 ]; then
     BLACKBEAR_POLICY_DIR=$PDIR sh "$pkg/install-policy.sh" "$WORK/policy.json" "$WORK/policy-signing.json"
   elif command -v sudo > /dev/null 2>&1 && (: < /dev/tty) 2> /dev/null; then

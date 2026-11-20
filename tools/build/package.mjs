@@ -252,12 +252,17 @@ const serverKit = [
   { path: 'README.md', data: readFileSync(join(kitDir, 'README.md')) },
   { path: 'SERVER_OPERATIONS.md', data: readFileSync(join(root, 'docs', 'SERVER_OPERATIONS.md')) },
   { path: 'POLICY_DEPLOYMENT.md', data: readFileSync(join(root, 'docs', 'POLICY_DEPLOYMENT.md')) },
+  ...['TELEMETRY_AND_UPDATES.md', 'MULTI_AGENT.md', 'SKILLS.md'].map((f) => ({
+    path: f,
+    data: readFileSync(join(root, 'docs', f)),
+  })),
   ...[
     'serve.mjs',
     'make-mirror.mjs',
     'publish-policy.mjs',
     'prepare-policy.mjs',
     'check-server.mjs',
+    'skills-zip.mjs',
   ].map((f) => ({
     path: f,
     data: readFileSync(join(kitDir, f)),

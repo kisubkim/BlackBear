@@ -26,6 +26,7 @@ for (const b of document.querySelectorAll('#tabs button')) {
     for (const p of document.querySelectorAll('[data-panel]'))
       p.hidden = p.dataset.panel !== b.dataset.tab;
     if (b.dataset.tab === 'audit') loadAudit();
+    if (b.dataset.tab === 'skills') loadSkills();
   });
 }
 
@@ -279,6 +280,89 @@ async function loadAudit() {
     $('audit').textContent = error.message;
   }
 }
+
+// ---------- company skills (ADR 0029) ----------
+
+let skills = [];
+let editing = null; // name of the skill in the editor, null for a new one
+
+function editSkill(s) {
+  editing = s ? s.name : null;
+  $('skill-title').textContent = s ? `스킬 고치기: ${s.name}` : '새 스킬';
+  $('skill-name').value = s?.name ?? '';
+  $('skill-name').disabled = Boolean(s);
+  $('skill-desc').value = s?.description ?? '';
+  $('skill-body').value = s?.body ?? '';
+  $('skill-delete').hidden = !s;
+  show('skill-result');
+}
+
+function renderSkills() {
+  if (skills.length === 0) {
+    show('skill-list', h('p', { class: 'muted' }, '올라가 있는 회사 스킬이 없습니다.'));
+    return;
+  }
+  show(
+    'skill-list',
+    h(
+      'ul',
+      { class: 'files' },
+      ...skills.map((s) => {
+        const open = h('button', { type: 'button' }, s.name);
+        open.addEventListener('click', () => editSkill(s));
+        return h(
+          'li',
+          {},
+          open,
+          ` ${s.description}`,
+          s.files.length > 0
+            ? h('span', { class: 'muted' }, ` (파일 ${s.files.length}개 더)`)
+            : null,
+        );
+      }),
+    ),
+  );
+}
+
+async function loadSkills() {
+  try {
+    const r = await call('api/admin/skills');
+    skills = r.skills;
+    renderSkills();
+    if (r.error) show('skill-result', notice('bad', `skills.zip을 읽지 못했습니다: ${r.error}`));
+  } catch (error) {
+    show('skill-result', notice('bad', error.message));
+  }
+}
+
+$('skill-new').addEventListener('click', () => editSkill(null));
+$('skill-save').addEventListener('click', async () => {
+  const name = editing ?? $('skill-name').value.trim();
+  try {
+    const r = await call('api/admin/skills/save', {
+      method: 'POST',
+      body: { name, description: $('skill-desc').value, body: $('skill-body').value },
+    });
+    skills = r.skills;
+    renderSkills();
+    editSkill(skills.find((s) => s.name === name) ?? null);
+    show('skill-result', notice('ok', `올렸습니다: ${name}`));
+  } catch (error) {
+    show('skill-result', notice('bad', error.message));
+  }
+});
+$('skill-delete').addEventListener('click', async () => {
+  if (!editing || !confirm(`스킬 ${editing}을(를) 지울까요? 정책 서버에서 바로 빠집니다.`)) return;
+  try {
+    const r = await call('api/admin/skills/delete', { method: 'POST', body: { name: editing } });
+    skills = r.skills;
+    renderSkills();
+    editSkill(null);
+    show('skill-result', notice('ok', '지웠습니다'));
+  } catch (error) {
+    show('skill-result', notice('bad', error.message));
+  }
+});
 
 // ---------- start ----------
 

@@ -38,6 +38,12 @@ if [ -n "$SIGNING" ]; then
   install -o root -g root -m 0644 "$SIGNING" "$DIR/policy-signing.json"
 fi
 
+SKILLS=$(dirname "$POLICY")/skills.zip
+if [ -f "$SKILLS" ]; then
+  install -o root -g root -m 0644 "$SKILLS" "$DIR/skills.zip"
+  echo "회사 스킬(skills.zip)도 두었습니다."
+fi
+
 if [ -f "$CONFIG" ]; then
   install -o root -g root -m 0644 "$CONFIG" "$DIR/config.json"
   echo "사용자 기본 설정(config.json)도 두었습니다. 처음 실행하는 사용자의 설정으로 복사됩니다."

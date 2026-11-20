@@ -1,6 +1,6 @@
 #!/bin/sh
 # 정책 파일과 서명 키로 배포할 정책을 한 번에 만듭니다(docs/POLICY_DEPLOYMENT.md). 관리 PC에서 실행합니다.
-#   ./prepare-policy.sh <policy.json> <키 폴더> [--version N] [--expires YYYY-MM-DD | --days N] [--kid 키ID] [--out 폴더] [--config config.json] [--mirror URL|none] [--publish]
+#   ./prepare-policy.sh <policy.json> <키 폴더> [--version N] [--expires YYYY-MM-DD | --days N] [--kid 키ID] [--out 폴더] [--config config.json] [--mirror URL|none] [--skills 폴더] [--publish]
 # 결과: <policy.json 폴더>/deploy/policy.json (검사·서명), policy-signing.json (공개 키 + 정책 서버 주소)
 #   - 정책 서버 주소는 settings.sh 의 $BB_PUBLIC_URL/policy/policy.json (--url 로 바꿈)
 #   - 버전은 이전 배포·정책 서버보다 1 큰 값(--version 으로 지정)

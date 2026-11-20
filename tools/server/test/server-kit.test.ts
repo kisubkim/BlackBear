@@ -418,12 +418,36 @@ describe('prepare-policy.mjs', () => {
       );
       rmSync(join(dir, 'config.json'));
 
+      // Company skills next to the policy go along as skills.zip (ADR 0029).
+      mkdirSync(join(dir, 'skills', 'review'), { recursive: true });
+      writeFileSync(
+        join(dir, 'skills', 'review', 'SKILL.md'),
+        '---\nname: review\ndescription: 리뷰 기준\n---\n본문\n',
+      );
+      const withSkills = await prepare({
+        policy,
+        keys,
+        url,
+        out,
+        bb,
+        lookup: served(8),
+        publishTo: server,
+      });
+      expect(withSkills.join('\n')).toContain('회사 스킬 확인: review');
+      expect(readFileSync(join(out, 'skills.zip')).subarray(0, 2).toString()).toBe('PK');
+      expect(existsSync(join(server, 'skills.zip'))).toBe(true);
+      writeFileSync(join(dir, 'skills', 'review', 'SKILL.md'), '앞부분 없음');
+      await expect(prepare({ policy, keys, url, out, bb, lookup: served(9) })).rejects.toThrow(
+        'review:',
+      );
+      rmSync(join(dir, 'skills'), { recursive: true });
+
       // An invalid policy is not signed.
       writeFileSync(policy, '{"schemaVersion":3,"bogus":true}');
-      await expect(prepare({ policy, keys, url, out, bb, lookup: served(7) })).rejects.toThrow(
+      await expect(prepare({ policy, keys, url, out, bb, lookup: served(9) })).rejects.toThrow(
         '유효하지 않습니다',
       );
-      expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(8);
+      expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(9);
       // A URL that is not the policy file.
       await expect(
         prepare({ policy, keys, url: 'https://files.corp.local/blackbear/policy/', out, bb }),

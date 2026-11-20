@@ -147,6 +147,17 @@ function Install-CompanyPolicy([string]$Pkg, [string]$Work) {
   } catch {
     Remove-Item -Force -ErrorAction SilentlyContinue $config
   }
+  # Optional (ADR 0029): the company skills, one zip. Blackbear checks its contents itself.
+  $skills = Join-Path $Work 'skills.zip'
+  try {
+    $r = Invoke-WebRequest "$pbase/skills.zip" -OutFile $skills -PassThru -UseBasicParsing -MaximumRedirection 0
+    if ($r.StatusCode -ne 200) { throw "HTTP $($r.StatusCode)" }
+    $head = [IO.File]::ReadAllBytes($skills)
+    if ($head.Length -lt 4 -or $head[0] -ne 0x50 -or $head[1] -ne 0x4B) { throw 'zip 아님' }
+    Write-Host '정책 서버의 회사 스킬(skills.zip)도 함께 설치합니다.'
+  } catch {
+    Remove-Item -Force -ErrorAction SilentlyContinue $skills
+  }
 
   $script = Join-Path $Pkg 'install-policy.ps1'
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())

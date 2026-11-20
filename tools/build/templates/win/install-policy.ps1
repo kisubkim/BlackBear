@@ -51,6 +51,11 @@ if ($LASTEXITCODE -ne 0) { Write-Host '오류: 폴더 권한을 설정하지 못
 
 Copy-Item -Force -LiteralPath $Policy (Join-Path $Dir 'policy.json')
 if ($Signing) { Copy-Item -Force -LiteralPath $Signing (Join-Path $Dir 'policy-signing.json') }
+$skillsZip = Join-Path (Split-Path -Parent (Resolve-Path -LiteralPath $Policy)) 'skills.zip'
+if (Test-Path -LiteralPath $skillsZip -PathType Leaf) {
+  Copy-Item -Force -LiteralPath $skillsZip (Join-Path $Dir 'skills.zip')
+  Write-Host '회사 스킬(skills.zip)도 두었습니다.'
+}
 if ($Config) {
   Copy-Item -Force -LiteralPath $Config (Join-Path $Dir 'config.json')
   Write-Host '사용자 기본 설정(config.json)도 두었습니다. 처음 실행하는 사용자의 설정으로 복사됩니다.'

@@ -32,6 +32,7 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SKILLS_ZIP, readSkillsZip } from './skills-zip.mjs';
 
 const WARN_DAYS = 14;
 
@@ -95,7 +96,15 @@ function replaceFile(target, text) {
 }
 
 /** Checks and publishes; returns lines to print. */
-export function publish({ source, folder, signing, config, force = false, now = new Date() }) {
+export function publish({
+  source,
+  folder,
+  signing,
+  config,
+  skills,
+  force = false,
+  now = new Date(),
+}) {
   const signed = readSigned(readFileSync(source, 'utf8'));
   const notes = [];
   let signingText = null;
@@ -163,6 +172,15 @@ export function publish({ source, folder, signing, config, force = false, now = 
       `사용자 기본 설정도 올렸습니다: ${join(folder, 'config.json')} (한 줄 설치가 함께 설치)`,
     );
   }
+  // Company skills (ADR 0029): one checked zip next to the policy.
+  if (skills) {
+    const data = readFileSync(skills);
+    const list = readSkillsZip(data).filter((e) => e.path.endsWith('/SKILL.md'));
+    replaceFile(join(folder, SKILLS_ZIP), data);
+    notes.push(
+      `회사 스킬도 올렸습니다: ${join(folder, SKILLS_ZIP)} (${list.length}개, 한 줄 설치가 함께 설치)`,
+    );
+  }
   return [
     `올렸습니다: ${target} (버전 ${signed.version}, 만료 ${signed.expiresAt.toISOString().slice(0, 10)})`,
     ...notes,
@@ -179,10 +197,11 @@ function main(argv) {
   const signing = at('--signing');
   // A config.json next to the signed policy goes along unless --config names another.
   const config = at('--config');
-  const [source, folder] = positional.filter((a) => a !== signing && a !== config);
+  const skills = at('--skills');
+  const [source, folder] = positional.filter((a) => a !== signing && a !== config && a !== skills);
   if (!source || !folder) {
     throw new Error(
-      '사용법: node publish-policy.mjs <서명된 정책> <정책 폴더> [--signing policy-signing.json] [--config config.json] [--force]',
+      '사용법: node publish-policy.mjs <서명된 정책> <정책 폴더> [--signing policy-signing.json] [--config config.json] [--skills skills.zip] [--force]',
     );
   }
   const nextTo = join(dirname(resolve(source)), 'config.json');
@@ -191,6 +210,11 @@ function main(argv) {
     folder: resolve(folder),
     ...(signing ? { signing: resolve(signing) } : {}),
     ...(config ? { config: resolve(config) } : existsSync(nextTo) ? { config: nextTo } : {}),
+    ...(skills
+      ? { skills: resolve(skills) }
+      : existsSync(join(dirname(resolve(source)), SKILLS_ZIP))
+        ? { skills: join(dirname(resolve(source)), SKILLS_ZIP) }
+        : {}),
     force: argv.includes('--force'),
   });
   process.stdout.write(`${lines.join('\n')}\n`);

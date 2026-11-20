@@ -35,4 +35,12 @@ describe('telemetry and update examples (docs/TELEMETRY_AND_UPDATES.md)', () => 
     expect(policy.agent.subagents).toMatchObject({ maxParallel: 2, maxTasks: 6 });
     expect(policy.agent.tasks.maxParallel).toBe(2);
   });
+
+  it('turn on skills, the user narrowing them (docs/SKILLS.md)', () => {
+    const raw = example('admin-policy.skills.example.json');
+    expect(parseAdminPolicy(raw).success).toBe(true);
+    const policy = policyFrom(raw, example('config.skills.example.json'));
+    expect(policy.skills).toEqual({ sources: ['admin', 'user'], disabled: ['commit-message'] });
+    expect(policy.tools.allowed).toContain('use_skill');
+  });
 });

@@ -42,6 +42,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { URL, fileURLToPath } from 'node:url';
 import { publish, readSigned, signatureMatches } from './publish-policy.mjs';
+import { SKILLS_ZIP, checkSkills, folderEntries, packSkills } from './skills-zip.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SIGNING = 'policy-signing.json';
@@ -223,6 +224,7 @@ export async function prepare({
   bb,
   publishTo,
   config: configArg,
+  skills: skillsArg,
   mirror: mirrorArg,
   mirrorFolder,
   releaseState = RELEASE_SIGNING_STATE,
@@ -268,6 +270,21 @@ export async function prepare({
       throw new Error(`기본 설정(config.json)이 유효하지 않습니다:\n${checked.output.trim()}`);
     }
     lines.push(`   사용자 기본 설정 확인: ${config} (유효함, 평문으로 함께 배포)`);
+  }
+
+  // 1c. Company skills (ADR 0029): a skills folder next to the policy becomes skills.zip.
+  const skillsDir = skillsArg ?? join(dirname(policy), 'skills');
+  let skillsZip = null;
+  if (skillsArg && !existsSync(skillsArg)) throw new Error(`스킬 폴더가 없습니다: ${skillsArg}`);
+  if (existsSync(skillsDir)) {
+    const entries = folderEntries(skillsDir);
+    const skills = checkSkills(entries);
+    if (skills.length > 0) {
+      skillsZip = packSkills(entries);
+      lines.push(
+        `   회사 스킬 확인: ${skills.map((s) => s.name).join(', ')} (${SKILLS_ZIP}로 함께 배포)`,
+      );
+    }
   }
 
   // 2. Version: above everything already out there.
@@ -342,6 +359,12 @@ export async function prepare({
       copyFileSync(config, join(out, 'config.json.new'));
       renameSync(join(out, 'config.json.new'), join(out, 'config.json'));
     }
+    if (skillsZip) {
+      writeFileSync(join(out, `${SKILLS_ZIP}.new`), skillsZip);
+      renameSync(join(out, `${SKILLS_ZIP}.new`), join(out, SKILLS_ZIP));
+    } else {
+      rmSync(join(out, SKILLS_ZIP), { force: true });
+    }
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
@@ -362,6 +385,7 @@ export async function prepare({
     ...(config
       ? ['   config.json          사용자 기본 설정 (처음 실행할 때 사용자 설정으로 복사)']
       : []),
+    ...(skillsZip ? ['   skills.zip           회사 스킬 (흑곰이 풀어서 회사 스킬로 읽음)'] : []),
     '   개인 키는 이 폴더에 없습니다. 이 폴더는 그대로 배포해도 됩니다.',
   );
 
@@ -371,6 +395,7 @@ export async function prepare({
       folder: publishTo,
       signing: join(out, SIGNING),
       ...(config ? { config: join(out, 'config.json') } : {}),
+      ...(skillsZip ? { skills: join(out, SKILLS_ZIP) } : {}),
       now,
     });
     lines.push('5. 정책 서버에 올림:', ...published.map((l) => `   ${l}`));
@@ -423,6 +448,7 @@ function parse(argv) {
     'config',
     'mirror',
     'mirror-folder',
+    'skills',
   ];
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
@@ -470,6 +496,7 @@ async function main(argv) {
     bb: findBlackbear(a.blackbear),
     publishTo: a.publish ? resolve(a.publish) : undefined,
     config: a.config ? resolve(a.config) : undefined,
+    skills: a.skills ? resolve(a.skills) : undefined,
     mirror: a.mirror,
     mirrorFolder: a['mirror-folder'] ? resolve(a['mirror-folder']) : undefined,
   });

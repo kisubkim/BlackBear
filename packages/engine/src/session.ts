@@ -18,7 +18,9 @@ import {
   builtinTools,
   createExecRunner,
   createWebAccess,
+  COMPANY_SKILLS_ZIP,
   loadSkills,
+  unpackCompanySkills,
   readProjectFiles,
 } from '@blackbear/tools';
 import type { SkillSource } from '@blackbear/tools';
@@ -62,6 +64,28 @@ export function skillRoots(
   return order
     .filter((s) => runtime.policy.skills.sources.includes(s))
     .map((source) => ({ source, dir: where[source] }));
+}
+
+/**
+ * skillRoots plus the company skills shipped as skills.zip in the policy folder
+ * (ADR 0029, stage 2), unpacked into the user's cache, right after the
+ * company's own folder.
+ */
+export async function companySkillRoots(
+  runtime: Runtime,
+  workspace: string,
+): Promise<{ source: SkillSource; dir: string }[]> {
+  const roots = skillRoots(runtime, workspace);
+  if (!roots.some((r) => r.source === 'admin')) return roots;
+  const unpacked = await unpackCompanySkills(
+    join(dirname(runtime.admin.source.path), COMPANY_SKILLS_ZIP),
+    join(userHomeDir(runtime.io.env), 'cache', 'company-skills'),
+  );
+  if (unpacked.problem)
+    runtime.logger.warn('skills.zip_refused', { data: { reason: unpacked.problem } });
+  if (!unpacked.dir) return roots;
+  const at = roots.findIndex((r) => r.source === 'admin') + 1;
+  return [...roots.slice(0, at), { source: 'admin', dir: unpacked.dir }, ...roots.slice(at)];
 }
 
 /** Where background tasks keep their work copies (ADR 0026). */
@@ -268,8 +292,11 @@ export async function createSession(
     projectFiles: () => readProjectFiles(workspace, new SensitivePathMatcher(policy.files.deny)),
     // Skills of the folders the policy allows (ADR 0029): company, user, project.
     skills: async () =>
-      (await loadSkills(skillRoots(runtime, workspace), { disabled: policy.skills.disabled }))
-        .skills,
+      (
+        await loadSkills(await companySkillRoots(runtime, workspace), {
+          disabled: policy.skills.disabled,
+        })
+      ).skills,
     policy,
     ...(options.approvals ? { approvals: options.approvals } : {}),
     ...(options.questions ? { questions: options.questions } : {}),
