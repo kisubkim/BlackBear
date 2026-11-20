@@ -459,6 +459,28 @@ describe.runIf(process.platform === 'win32')('AppContainer isolation (live)', ()
     expect(subst).not.toContain(ws);
   }, 90_000);
 
+  it('gives the workspace a letter from R down (not Z), or one the admin names', async () => {
+    const where = async (): Promise<string> => {
+      const result = await runner.run({
+        command: 'powershell -NoProfile -NonInteractive -Command "(Get-Location).Path"',
+        cwd: ws,
+        timeoutMs: 60_000,
+        signal,
+      });
+      return /^([A-Z]):\\/m.exec(result.output)?.[1] ?? result.output;
+    };
+    const free = (c: string): boolean => !existsSync(`${c}:\\`);
+    const first = 'RQPONMLKJIHGFED'.split('').find(free);
+    expect(await where()).toBe(first);
+    const named = 'PONM'.split('').find(free);
+    process.env['BLACKBEAR_APPCONTAINER_DRIVES'] = named;
+    try {
+      expect(await where()).toBe(named);
+    } finally {
+      delete process.env['BLACKBEAR_APPCONTAINER_DRIVES'];
+    }
+  }, 120_000);
+
   it('reaches listed hosts through the proxy and refuses or asks for the rest (ADR 0021 §4.3)', async () => {
     const serve = (body: string) =>
       new Promise<Server>((resolve) => {

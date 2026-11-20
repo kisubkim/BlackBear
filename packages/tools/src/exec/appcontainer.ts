@@ -475,6 +475,43 @@ public static class BlackbearAc
     // a drive there is nothing above. The letter points at the same folder,
     // so the container gains no access. Letters left by a killed run for the
     // same folder are removed first.
+    [DllImport("mpr.dll", CharSet = CharSet.Unicode)]
+    static extern int WNetGetConnection(string local, StringBuilder remote, ref int length);
+    const int ERROR_NOT_CONNECTED = 2250;
+
+    // A letter something else may claim: a drive now, or a network drive the
+    // user keeps (also while disconnected, when it has no device yet).
+    static bool Claimed(char c)
+    {
+        string letter = c + ":";
+        if (DosTarget(letter) != null) return true;
+        using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Network\" + c))
+        {
+            if (key != null) return true;
+        }
+        var remote = new StringBuilder(512);
+        int length = remote.Capacity;
+        return WNetGetConnection(letter, remote, ref length) != ERROR_NOT_CONNECTED;
+    }
+
+    // Letters to try: BLACKBEAR_APPCONTAINER_DRIVES (e.g. "PQR") when the
+    // admin names them, otherwise R down to D, then S up to Z: in-house apps
+    // and network drives mostly take the letters from Z down.
+    static string Candidates()
+    {
+        string named = Environment.GetEnvironmentVariable("BLACKBEAR_APPCONTAINER_DRIVES");
+        var list = new StringBuilder();
+        if (!string.IsNullOrEmpty(named))
+        {
+            foreach (char ch in named.ToUpperInvariant())
+                if (ch >= 'D' && ch <= 'Z' && list.ToString().IndexOf(ch) < 0) list.Append(ch);
+            return list.ToString();
+        }
+        for (char c = 'R'; c >= 'D'; c--) list.Append(c);
+        for (char c = 'S'; c <= 'Z'; c++) list.Append(c);
+        return list.ToString();
+    }
+
     static string MapDrive(string workDir)
     {
         string target = @"\??\" + Path.GetFullPath(workDir).TrimEnd('\\');
@@ -484,10 +521,10 @@ public static class BlackbearAc
             if (DosTarget(letter) == target)
                 DefineDosDevice(DDD_RAW_TARGET_PATH | DDD_REMOVE_DEFINITION | DDD_EXACT_MATCH_ON_REMOVE, letter, target);
         }
-        for (char c = 'Z'; c >= 'D'; c--)
+        foreach (char c in Candidates())
         {
+            if (Claimed(c)) continue;
             string letter = c + ":";
-            if (DosTarget(letter) != null) continue;
             if (DefineDosDevice(DDD_RAW_TARGET_PATH, letter, target)) return letter;
         }
         return null;
