@@ -6,6 +6,12 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-20 · 0.9.0 릴리스
+
+- 사람의 결정: 스킬 1·2단계를 마치고 0.9로 버전을 올려 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).
+- 포함: 스킬(SKILL.md, use_skill, /skill, 정책 skills.sources, 회사 스킬 skills.zip 배포, 운영 콘솔 스킬 탭).
+- 의존성 변경: 없음.
+
 ## 2026-11-20 · 스킬 2단계: 회사 스킬 배포와 운영 콘솔 (ADR 0029)
 
 - 수행: Claude Code (Claude Opus 5.5)
