@@ -24,4 +24,15 @@ describe('telemetry and update examples (docs/TELEMETRY_AND_UPDATES.md)', () => 
       true,
     );
   });
+
+  it('turn on sub-agents and background tasks (docs/MULTI_AGENT.md)', () => {
+    const raw = example('admin-policy.multi-agent.example.json');
+    expect(parseAdminPolicy(raw).success).toBe(true);
+    const policy = policyFrom(raw, example('config.multi-agent.example.json'));
+    expect(policy.tools.allowed).toEqual(
+      expect.arrayContaining(['delegate_tasks', 'apply_changes']),
+    );
+    expect(policy.agent.subagents).toMatchObject({ maxParallel: 2, maxTasks: 6 });
+    expect(policy.agent.tasks.maxParallel).toBe(2);
+  });
 });

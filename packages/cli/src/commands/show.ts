@@ -233,7 +233,11 @@ export function subagentText(policy: EffectivePolicy): string {
     return '하위 에이전트: 쓰지 않음 (관리자 정책 tools.allowed에 delegate_tasks 없음)';
   }
   const s = policy.agent.subagents;
-  return `하위 에이전트(읽기 전용): 최대 ${s.maxParallel}개 동시 · 한 번에 작업 ${s.maxTasks}개 · 작업당 모델 호출 ${s.maxIterations}회 · 모델 ${s.model ?? '대화와 같은 모델'}`;
+  // Writing sub-agents (ADR 0026) come with apply_changes: delegation plus a write tool.
+  const kind = policy.tools.allowed.includes('apply_changes')
+    ? '조사·수정(복사본에서 고치고 승인 후 합침)'
+    : '조사만(쓰기 도구가 허용되지 않음)';
+  return `하위 에이전트(${kind}): 최대 ${s.maxParallel}개 동시 · 한 번에 작업 ${s.maxTasks}개 · 작업당 모델 호출 ${s.maxIterations}회 · 모델 ${s.model ?? '대화와 같은 모델'}`;
 }
 
 function profileLine(id: string, p: ModelProfile): string {

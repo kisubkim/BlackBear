@@ -6,6 +6,13 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-20 · 멀티 에이전트·멀티 태스크 설정 가이드와 예시
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 텔레메트리·업데이트처럼 가이드와 예시 정책·config를 만들 것. 도구 설명이 LLM에 제공되는지 확인.
+- 산출: `docs/MULTI_AGENT.md`, `examples/admin-policy.multi-agent.example.json`, `examples/config.multi-agent.example.json`(예시 검사 테스트). `policy check`·`/status`의 하위 에이전트 줄이 "읽기 전용"으로 남아 있던 것을 조사만/조사·수정으로 고침. `delegate_tasks`의 `tasks` 인자에 설명 추가(다른 도구는 모두 도구·인자 설명이 있었음).
+- 의존성 변경: 없음.
+
 ## 2026-11-20 · 0.8.12 릴리스
 
 - 사람의 결정: push하고 0.8.12 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).

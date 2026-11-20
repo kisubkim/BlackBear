@@ -1,0 +1,11 @@
+{
+  "agent": {
+    "mode": "auto-edit",
+    "subagents": {
+      "maxParallel": 2
+    },
+    "tasks": {
+      "maxParallel": 2
+    }
+  }
+}

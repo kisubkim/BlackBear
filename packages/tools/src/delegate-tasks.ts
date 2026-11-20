@@ -87,6 +87,8 @@ export const delegateTasksTool: Tool = {
       properties: {
         tasks: {
           type: 'array',
+          description:
+            '서로 독립적인 하위 작업 목록. 작업마다 하위 에이전트 하나가 이 대화를 모른 채 새로 시작하므로, instructions만 읽고 할 수 있게 완결되게 쓰세요',
           minItems: 1,
           maxItems: DELEGATE_MAX_TASKS,
           items: {
