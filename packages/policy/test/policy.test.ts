@@ -94,11 +94,15 @@ describe('policy precedence', () => {
       restrictions: { disabledTools: ['read_file', 'shell'] },
       agent: { maxIterations: 40 },
     });
-    expect(policy.tools.allowed).toEqual(['ask_user', 'current_time']);
+    expect(policy.tools.allowed).toEqual(['ask_user', 'current_time', 'use_skill']);
     expect(policy.agent.maxIterations).toBe(10);
     expect(kinds(policy)).toEqual(['user_limit_capped']);
     // Disabling a tool also removes it from every model profile.
-    expect(policy.models.profiles['qwen-coder']?.tools).toEqual(['ask_user', 'current_time']);
+    expect(policy.models.profiles['qwen-coder']?.tools).toEqual([
+      'ask_user',
+      'current_time',
+      'use_skill',
+    ]);
     expect(policyFrom(ADMIN, { agent: { maxIterations: 3 } }).agent.maxIterations).toBe(3);
   });
 
@@ -143,7 +147,7 @@ describe('model security profiles', () => {
     expect(p.models.profiles['m']).toEqual({
       // No ceiling of its own: only the admin's modes limit it.
       maxMode: 'auto',
-      tools: ['ask_user', 'current_time'],
+      tools: ['ask_user', 'current_time', 'use_skill'],
       // Global limit = the admin's 10: an unset user value does not lower it.
       maxIterations: 10,
     });
@@ -198,13 +202,18 @@ describe('model security profiles', () => {
 
   it('defaults profile tools to every allowed tool', () => {
     const p = policyFrom({ ...ADMIN, modelProfiles: { m: {} } });
-    expect(p.models.profiles['m']?.tools).toEqual(['ask_user', 'current_time', 'read_file']);
+    expect(p.models.profiles['m']?.tools).toEqual([
+      'ask_user',
+      'current_time',
+      'read_file',
+      'use_skill',
+    ]);
   });
 
   it('turns ask_user on by default; the admin or the user can turn it off (ADR 0019)', () => {
     expect(policyFrom(ADMIN).tools.allowed).toContain('ask_user');
     const off = policyFrom({ ...ADMIN, tools: { ...ADMIN.tools, askUser: false } });
-    expect(off.tools.allowed).toEqual(['current_time', 'read_file']);
+    expect(off.tools.allowed).toEqual(['current_time', 'read_file', 'use_skill']);
     // Listing it does not bring it back while it is off.
     const listed = policyFrom({
       ...ADMIN,
@@ -225,8 +234,8 @@ describe('model security profiles', () => {
       ...ADMIN,
       modelProfiles: { '*': { tools: [] }, llama: { tools: ['current_time'] } },
     });
-    expect(modelProfileFor('llama', p)?.tools).toEqual(['ask_user', 'current_time']);
-    expect(modelProfileFor('other', p)?.tools).toEqual(['ask_user']);
+    expect(modelProfileFor('llama', p)?.tools).toEqual(['ask_user', 'current_time', 'use_skill']);
+    expect(modelProfileFor('other', p)?.tools).toEqual(['ask_user', 'use_skill']);
   });
 });
 

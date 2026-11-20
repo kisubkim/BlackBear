@@ -28,6 +28,8 @@ import { delegateTasksTool } from './delegate-tasks.js';
 import type { DelegatePort } from './delegate-tasks.js';
 import { applyChangesTool } from './apply-changes.js';
 import type { ChangeSetPort } from './apply-changes.js';
+import { useSkillTool } from './skills.js';
+import type { SkillPort } from './skills.js';
 
 export interface ToolContext {
   signal: AbortSignal;
@@ -55,6 +57,8 @@ export interface ToolContext {
   delegate?: DelegatePort;
   /** Change sets of writing sub-agents (apply_changes, ADR 0026). */
   changeSets?: ChangeSetPort;
+  /** Skills the agent loaded (use_skill, ADR 0029). */
+  skills?: SkillPort;
 }
 
 /**
@@ -196,5 +200,6 @@ export function builtinTools(): Tool[] {
     askUserTool,
     delegateTasksTool,
     applyChangesTool,
+    useSkillTool,
   ];
 }

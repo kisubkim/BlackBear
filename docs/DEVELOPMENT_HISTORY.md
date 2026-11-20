@@ -6,6 +6,18 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-20 · 스킬 1단계 (ADR 0029)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 다른 CLI처럼 스킬을 쓸 수 있게. 추천대로 1단계(읽기·목록·use_skill·/skill·정책·문서·예시)를 먼저, 프로젝트 스킬은 기본 제외, 회사 스킬 배포와 콘솔은 2단계.
+- 산출
+  - `packages/tools/src/skills.ts`: SKILL.md 읽기(앞부분 name·description), 폴더 순서(회사→내→프로젝트), `use_skill`(본문·파일 목록·폴더 안 파일만), 시스템 안내의 스킬 목록
+  - 정책 `skills.sources`(기본 회사·내), 사용자 `skills.sources`(좁히기)·`skills.disabled`. `use_skill`은 ask_user처럼 자동으로 따라옴
+  - TUI `/skill`(목록, 골라서 요청), `policy check`의 스킬 줄
+  - 예시 스킬 `examples/skills/commit-message`(참고 파일 포함), `code-review`. 설치 패키지에 포함
+- 확인: 단위 테스트(tools 3, engine 2, 정책 기대값 갱신), 전체 통과.
+- 의존성 변경: 없음.
+
 ## 2026-11-20 · 0.8.13 릴리스
 
 - 사람의 결정: 커밋·병합하고 0.8.13 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).

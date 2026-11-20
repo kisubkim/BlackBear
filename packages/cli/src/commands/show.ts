@@ -227,6 +227,15 @@ export function taskText(policy: EffectivePolicy): string {
     : `백그라운드 작업(/task): 최대 ${n}개 동시`;
 }
 
+/** Skill folders (ADR 0029) in one line. */
+export function skillText(policy: EffectivePolicy): string {
+  const LABEL: Record<string, string> = { admin: '회사', user: '내', project: '프로젝트' };
+  const sources = policy.skills.sources.map((s) => LABEL[s] ?? s);
+  return sources.length === 0
+    ? '스킬: 쓰지 않음 (관리자 정책 skills.sources)'
+    : `스킬: ${sources.join('·')} 스킬 폴더를 읽음 (/skill 로 목록)`;
+}
+
 /** Sub-agents (delegate_tasks, ADR 0024) in one line. */
 export function subagentText(policy: EffectivePolicy): string {
   if (!policy.tools.allowed.includes('delegate_tasks')) {
@@ -358,6 +367,7 @@ export function policyLines(runtime: Runtime): string[] {
     `  한도에 닿으면: ${policy.agent.askToContinue ? '대화형 실행에서 계속할지 물음' : '멈춤'}`,
     `  ${subagentText(policy)}`,
     `  ${taskText(policy)}`,
+    `  ${skillText(policy)}`,
   ];
   if (policy.notes.length > 0) {
     lines.push('', '[참고]', ...policy.notes.map((n) => `  - ${n.kind}: ${n.detail}`));
@@ -411,6 +421,7 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     '[하위 에이전트·백그라운드 작업]',
     `  ${subagentText(policy)}`,
     `  ${taskText(policy)}`,
+    `  ${skillText(policy)}`,
     '',
     '[로그·텔레메트리]',
     ...observabilityLines(policy),

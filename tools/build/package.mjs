@@ -21,7 +21,15 @@
 
 import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
@@ -130,8 +138,17 @@ const common = [
   },
   { path: 'node/LICENSE', data: nodeLicense.data },
   ...readdirSync(join(root, 'examples'))
-    .filter((f) => f.endsWith('.json'))
+    .filter((f) => f.endsWith('.json') || f.endsWith('.yaml'))
     .map((f) => ({ path: `examples/${f}`, data: readFileSync(join(root, 'examples', f)) })),
+  // Example skills (ADR 0029): copied to ~/.blackbear/skills or the policy folder's skills.
+  ...readdirSync(join(root, 'examples', 'skills'), { recursive: true })
+    .map((f) => String(f).replace(/\\/g, '/'))
+    .filter((f) => statSync(join(root, 'examples', 'skills', f)).isFile())
+    .sort()
+    .map((f) => ({
+      path: `examples/skills/${f}`,
+      data: readFileSync(join(root, 'examples', 'skills', f)),
+    })),
   // /diagram draws Mermaid in the browser with this file (MIT), next to the bundle.
   {
     path: 'assets/mermaid.min.js',

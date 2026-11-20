@@ -10,6 +10,9 @@ import { updatesAdminSchema } from './updates.js';
 
 /** OpenAI-compatible servers with known setup (`provider.server`). */
 export const LLM_SERVERS = ['vllm', 'ollama', 'llama.cpp', 'openai-compatible'] as const;
+
+/** Where skills come from (ADR 0029): the policy folder, ~/.blackbear, the workspace. */
+export const SKILL_SOURCES = ['admin', 'user', 'project'] as const;
 export type LlmServer = (typeof LLM_SERVERS)[number];
 
 /** Hard ceiling on agent iterations; no configuration can exceed it. */
@@ -311,6 +314,15 @@ export const AdminPolicySchema = z
     /** Update checks and installs (ADR 0015); off by default. */
     updates: updatesAdminSchema.default({}),
     /**
+     * Skills (ADR 0029): which skill folders are read. The company's (next to
+     * the policy) and the user's by default; a project's (its .blackbear/skills)
+     * only when listed, as they come with the repository. [] turns skills off.
+     */
+    skills: z
+      .object({ sources: z.array(z.enum(SKILL_SOURCES)).default(['admin', 'user']) })
+      .strict()
+      .default({}),
+    /**
      * Starting values for users (ADR 0027). `provider` is the LLM server used
      * when the user's config names none, or one this policy does not allow.
      * It never widens anything: the server must be inside `network.model`.
@@ -552,6 +564,14 @@ export const UserConfigSchema = z
     /** Sending to the collector the admin configured; a user may only turn it off. */
     telemetry: z
       .object({ export: z.boolean().default(true) })
+      .strict()
+      .default({}),
+    /** Fewer skill folders than the admin allows, and skills to leave out (ADR 0029). */
+    skills: z
+      .object({
+        sources: z.array(z.enum(SKILL_SOURCES)).optional(),
+        disabled: z.array(z.string().min(1).max(64)).default([]),
+      })
       .strict()
       .default({}),
     /** The new-version notice when the admin turned update checks on; a user may only turn it off. */

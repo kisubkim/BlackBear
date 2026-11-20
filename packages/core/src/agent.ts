@@ -65,6 +65,7 @@ import {
   isProjectFilePath,
   planApply,
   rememberUrls,
+  skillsSection,
   removeWorkcopy,
   workcopyChanges,
 } from '@blackbear/tools';
@@ -80,6 +81,7 @@ import type {
   ToolContext,
   UserQuestionPort,
   WebAccess,
+  SkillInfo,
   Workcopy,
   WorkcopyChange,
 } from '@blackbear/tools';
@@ -111,6 +113,8 @@ export interface AgentOptions {
   webSearch?: boolean;
   /** Reads the project files (ADR 0008) before every turn; omitted = none. */
   projectFiles?: () => Promise<ProjectFiles>;
+  /** Skills of the allowed folders (ADR 0029), read again with the project files. */
+  skills?: () => Promise<SkillInfo[]>;
   policy: EffectivePolicy;
   /** Where approval questions go; defaults to refusing them (non-interactive). */
   approvals?: ApprovalPort;
@@ -200,6 +204,8 @@ export class Agent {
   private readonly journal: ChangeJournal;
   private execRunner: ExecRunner | null;
   private project: ProjectFiles = NO_PROJECT_FILES;
+  /** Skills read with the project files; project skills are left out in research mode. */
+  private skillList: SkillInfo[] = [];
   private webOn: boolean;
   private effort: ReasoningEffort | undefined;
   private readonly approvals: ApprovalEngine;
@@ -378,18 +384,24 @@ export class Agent {
    */
   async refreshProject(): Promise<ProjectFiles> {
     const load = this.options.projectFiles;
+    await this.refreshSkills();
     if (isResearch(this.mode)) {
       this.project = NO_PROJECT_FILES;
-      this.conversation.setProject(undefined);
+      this.conversation.setProject(skillsSection(this.skillList) ?? undefined);
       return this.project;
     }
-    if (!load) return this.project;
-    try {
-      this.project = await load();
-    } catch {
-      this.project = NO_PROJECT_FILES;
+    if (load) {
+      try {
+        this.project = await load();
+      } catch {
+        this.project = NO_PROJECT_FILES;
+      }
     }
-    this.conversation.setProject(projectSection(this.project));
+    const sections = [projectSection(this.project), skillsSection(this.skillList)].filter(
+      (s): s is string => typeof s === 'string',
+    );
+    this.conversation.setProject(sections.length > 0 ? sections.join('\n\n') : undefined);
+    if (!load) return this.project;
     this.logger.debug('agent.project_files', {
       data: {
         instructionsChars: this.project.instructions?.chars ?? 0,
@@ -462,6 +474,23 @@ export class Agent {
     return null;
   }
 
+  /** Skills of the allowed folders; research mode keeps workspace content out (ADR 0021 §8). */
+  private async refreshSkills(): Promise<void> {
+    const load = this.options.skills;
+    if (!load) return;
+    try {
+      const all = await load();
+      this.skillList = isResearch(this.mode) ? all.filter((s) => s.source !== 'project') : all;
+    } catch {
+      this.skillList = [];
+    }
+  }
+
+  /** Skills the model can read now (`use_skill`). */
+  get skills(): readonly SkillInfo[] {
+    return this.skillList;
+  }
+
   /** Tools needing a runner or web search are not offered (or run) without them. */
   private usable(tool: Tool): boolean {
     return this.unusable(tool) === null;
@@ -470,10 +499,14 @@ export class Agent {
   /** Tool definitions offered to the model in the current mode. */
   private offeredSpecs(scope: ToolContextScope): ToolSpec[] {
     const { tools, policy } = this.options;
-    return tools
-      .list()
-      .filter((tool) => this.usable(tool) && tools.check(tool, policy, scope).allowed)
-      .map((tool) => tool.spec);
+    return (
+      tools
+        .list()
+        .filter((tool) => this.usable(tool) && tools.check(tool, policy, scope).allowed)
+        // use_skill only while there are skills to read.
+        .filter((tool) => !tool.capabilities.includes('skills.read') || this.skillList.length > 0)
+        .map((tool) => tool.spec)
+    );
   }
 
   /** File changes made in this session. */
@@ -1283,6 +1316,7 @@ export class Agent {
       ...(this.execRunner ? { exec: this.execRunner } : {}),
       ...(this.webActive && this.options.web ? { web: this.options.web } : {}),
       ...(this.questions ? { questions: this.questions } : {}),
+      skills: { list: () => this.skillList },
       callId: call.id,
       ...(this.options.subagent
         ? {}

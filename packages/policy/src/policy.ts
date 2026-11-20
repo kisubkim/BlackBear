@@ -29,6 +29,9 @@ import {
   HARD_MAX_ITERATIONS,
 } from './schema.js';
 import type { AdminPolicy, UserConfig } from './schema.js';
+import type { SKILL_SOURCES } from './schema.js';
+
+export type SkillSource = (typeof SKILL_SOURCES)[number];
 
 /**
  * Model-call limits (ADR 0020): none unless someone sets one. The admin value
@@ -60,6 +63,9 @@ export function lowerLimit(a: number | null, b: number | null | undefined): numb
 
 /** The question tool that is on by default (ADR 0019). */
 export const ASK_USER_TOOL = 'ask_user';
+
+/** Reads skills (ADR 0029); on while any skill folder is allowed, never listed by hand. */
+export const USE_SKILL_TOOL = 'use_skill';
 
 /** Brings writing sub-agents' changes in (ADR 0026); never listed by hand. */
 export const APPLY_CHANGES_TOOL = 'apply_changes';
@@ -221,6 +227,8 @@ export interface EffectivePolicy {
   updates: UpdatePolicy;
   /** The admin's starting LLM server (ADR 0027); null without one. */
   defaultProvider: DefaultProvider | null;
+  /** Skill folders read and skills left out (ADR 0029); no sources = skills off. */
+  skills: { sources: readonly SkillSource[]; disabled: readonly string[] };
   notes: readonly PolicyNote[];
 }
 
@@ -359,6 +367,8 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       telemetry: TELEMETRY_OFF,
       updates: UPDATES_OFF,
       defaultProvider: null,
+      // Without an admin policy, no skills (default deny).
+      skills: { sources: [], disabled: [] },
       // Without an admin policy, only files inside the workspace.
       attachments: {
         outsideWorkspace: false,
@@ -419,10 +429,19 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   const canApply = (list: readonly string[]): boolean =>
     list.includes('delegate_tasks') && WRITE_TOOLS.some((t) => list.includes(t));
   const applyChanges = canApply(policy.tools.allowed) ? [APPLY_CHANGES_TOOL] : [];
+  // Skills: the admin's sources, narrowed by the user's (ADR 0029).
+  const userSources = user.config.skills.sources;
+  const skillSources = policy.skills.sources.filter(
+    (s, i, all) => all.indexOf(s) === i && (userSources === undefined || userSources.includes(s)),
+  );
+  const useSkill = skillSources.length > 0 ? [USE_SKILL_TOOL] : [];
+  const isAuto = (t: string): boolean =>
+    t === ASK_USER_TOOL || t === APPLY_CHANGES_TOOL || t === USE_SKILL_TOOL;
   const adminTools = [
-    ...policy.tools.allowed.filter((t) => t !== ASK_USER_TOOL && t !== APPLY_CHANGES_TOOL),
+    ...policy.tools.allowed.filter((t) => !isAuto(t)),
     ...askUser,
     ...applyChanges,
+    ...useSkill,
   ];
   const tools = sortedUnique(adminTools.filter((t) => !disabled.has(t)));
 
@@ -446,8 +465,9 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     // A profile with its own tool list still gets ask_user while it is on.
     const requested = input.tools
       ? [
-          ...input.tools.filter((t) => t !== APPLY_CHANGES_TOOL),
+          ...input.tools.filter((t) => t !== APPLY_CHANGES_TOOL && t !== USE_SKILL_TOOL),
           ...askUser,
+          ...useSkill,
           ...(canApply(input.tools) ? applyChanges : []),
         ]
       : tools;
@@ -540,6 +560,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       admin.signingUpdates,
     ),
     defaultProvider,
+    skills: { sources: skillSources, disabled: user.config.skills.disabled },
     notes,
   };
 }

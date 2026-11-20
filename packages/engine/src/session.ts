@@ -3,7 +3,7 @@
 
 import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Agent, Conversation, EventDispatcher, recordAgentTelemetry } from '@blackbear/core';
 import { Telemetry } from '@blackbear/telemetry';
 import { SensitivePathMatcher, isResearch, userHomeDir } from '@blackbear/policy';
@@ -18,8 +18,10 @@ import {
   builtinTools,
   createExecRunner,
   createWebAccess,
+  loadSkills,
   readProjectFiles,
 } from '@blackbear/tools';
+import type { SkillSource } from '@blackbear/tools';
 import type { ProviderSetup, Runtime } from './runtime.js';
 
 export const DEFAULT_SYSTEM_PROMPT =
@@ -41,6 +43,25 @@ export function sessionDbPath(runtime: Runtime): string {
 /** Originals of files Blackbear changed, one folder per run (ADR 0005 §4). */
 export function backupRoot(runtime: Runtime): string {
   return join(sessionDir(runtime), 'backups');
+}
+
+/**
+ * The skill folders the policy allows (ADR 0029), most trusted first: the
+ * company's next to the admin policy, the user's, the workspace's.
+ */
+export function skillRoots(
+  runtime: Runtime,
+  workspace: string,
+): { source: SkillSource; dir: string }[] {
+  const where: Record<SkillSource, string> = {
+    admin: join(dirname(runtime.admin.source.path), 'skills'),
+    user: join(userHomeDir(runtime.io.env), 'skills'),
+    project: join(workspace, '.blackbear', 'skills'),
+  };
+  const order: SkillSource[] = ['admin', 'user', 'project'];
+  return order
+    .filter((s) => runtime.policy.skills.sources.includes(s))
+    .map((source) => ({ source, dir: where[source] }));
 }
 
 /** Where background tasks keep their work copies (ADR 0026). */
@@ -245,6 +266,10 @@ export async function createSession(
     web: createWebAccess(policy.web, runtime.io.env),
     // BLACKBEAR.md and the work state from the workspace, read before every turn (ADR 0008).
     projectFiles: () => readProjectFiles(workspace, new SensitivePathMatcher(policy.files.deny)),
+    // Skills of the folders the policy allows (ADR 0029): company, user, project.
+    skills: async () =>
+      (await loadSkills(skillRoots(runtime, workspace), { disabled: policy.skills.disabled }))
+        .skills,
     policy,
     ...(options.approvals ? { approvals: options.approvals } : {}),
     ...(options.questions ? { questions: options.questions } : {}),

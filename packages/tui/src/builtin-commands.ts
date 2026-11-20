@@ -1676,6 +1676,67 @@ const status: SlashCommand<AppContext> = {
   run: (_args, ctx, io) => io.table('상태', ctx.statusRows()),
 };
 
+const SKILL_SOURCE_LABEL: Readonly<Record<string, string>> = {
+  admin: '회사',
+  user: '내',
+  project: '프로젝트',
+};
+
+/** `/skill` (ADR 0029): the skills the model can read, or a request with one of them. */
+const skill: SlashCommand<AppContext> = {
+  name: 'skill',
+  aliases: ['skills'],
+  args: '[이름 [요청]]',
+  description: '스킬 목록, 또는 스킬을 골라 요청 (값 없이 = 목록)',
+  runsBare: true,
+  complete: (prefix, ctx) =>
+    ctx.agent.skills
+      .map((s) => ({
+        value: `${s.name} `,
+        label: s.name,
+        description: `${SKILL_SOURCE_LABEL[s.source] ?? s.source} · ${s.description}`,
+        next: true,
+      }))
+      .filter((i) => i.value.startsWith(prefix)),
+  run: async (args, ctx, io) => {
+    // Picked up fresh: a skill added just now shows without restarting.
+    await ctx.agent.refreshProject();
+    const skills = ctx.agent.skills;
+    const [name = '', ...rest] = args.trim().split(/\s+/);
+    if (name === '') {
+      if (skills.length === 0) {
+        io.print(
+          'info',
+          '쓸 수 있는 스킬이 없습니다. ~/.blackbear/skills/<이름>/SKILL.md 로 만들거나 관리자가 배포한 스킬을 쓰세요(관리자 정책 skills.sources).',
+        );
+        return;
+      }
+      io.table(
+        `스킬 ${skills.length}개 (모델이 요청에 맞으면 스스로 읽음 · /skill <이름> <요청> 으로 직접 고르기)`,
+        skills.map((s) => ({
+          label: `${s.name} (${SKILL_SOURCE_LABEL[s.source] ?? s.source})`,
+          value: s.description,
+        })),
+      );
+      return;
+    }
+    const found = skills.find((s) => s.name === name);
+    if (!found) {
+      io.print('error', `스킬이 없습니다: ${name} (/skill 로 목록)`);
+      return;
+    }
+    const request = args.trim().slice(name.length).trim();
+    const text =
+      rest.length > 0
+        ? request
+        : '이 스킬로 할 수 있는 일을 짧게 알려 주고 무엇을 할지 물어봐 주세요.';
+    await io.ask(
+      `use_skill 도구로 "${found.name}" 스킬을 먼저 읽고 그 지시를 따라 다음 요청을 처리하세요.\n\n${text}`,
+      `/skill ${args.trim()}`,
+    );
+  },
+};
+
 /** `/terminal-setup`: Shift+Enter as a line break in Windows Terminal / VS Code. */
 const terminalSetup: SlashCommand<AppContext> = {
   name: 'terminal-setup',
@@ -1751,6 +1812,7 @@ const registry = new CommandRegistry<AppContext>([
   copy,
   diagram,
   alerts,
+  skill,
   terminalSetup,
   exit,
 ]);

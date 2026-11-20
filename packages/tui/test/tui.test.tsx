@@ -383,6 +383,15 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('says how to add a skill when there is none (/skill, ADR 0029)', async () => {
+    const { app, keys, screen } = setup();
+    keys.send('/skill');
+    keys.send(ENTER);
+    await waitFor(() => screen().includes('쓸 수 있는 스킬이 없습니다'));
+    expect(screen()).toContain('~/.blackbear/skills/<이름>/SKILL.md');
+    app.unmount();
+  });
+
   it('shows start notes under the banner (no LLM server yet)', () => {
     const { app } = setup({ startNotes: ['LLM 서버가 아직 없습니다. 먼저 /server add'] });
     expect(frame(app)).toContain('먼저 /server add');

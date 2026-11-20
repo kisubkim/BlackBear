@@ -22,5 +22,6 @@ export * from './ask-user.js';
 export * from './delegate-tasks.js';
 export * from './workcopy.js';
 export * from './apply-changes.js';
+export * from './skills.js';
 export * from './attachments.js';
 export * from './exec/policy-acl.js';

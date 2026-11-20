@@ -221,6 +221,7 @@ AppContainer의 허용 목록(0.8.2부터, [ADR 0021](ADR/0021-boundaries-instea
 | `telemetry.otlp`                | 없음                 | 수집기로 지표·추적·감사 기록 보내기([8장](#8-감사와-관측))                                                                                                                                                                                                                                                                                         |
 | `updates`                       | 자동(미러가 있을 때) | 새 버전 확인·설치. 정책에 적지 않아도 `policy-signing.json`에 미러(`updates.source`, prepare-policy가 넣음)가 있으면 정책 키로 서명된 릴리스 목록의 새 버전을 흑곰을 끝낼 때 설치(사용자 단위 설치만). 없으면 하지 않음. 끄려면 `"mode": "off"`([7.2](#72-흑곰이-스스로-확인설치-updates-adr-0015), [ADR 0028](ADR/0028-update-notice-default.md)) |
 | `defaults.provider`             | 없음                 | 사용자 설정에 LLM 서버가 없거나 정책이 허용하지 않는 주소일 때 쓰는 기본 서버(`server`, `baseUrl`, `model`, `toolCalling`, `contextTokens`, `apiKeyEnv`). `network.model` 안이어야 함. 사용자 기본 설정 `config.json`은 정책 옆에 평문으로([ADR 0027](ADR/0027-admin-defaults.md), [정책 배포 가이드](POLICY_DEPLOYMENT.md#2-정책-원본-쓰기))      |
+| `skills.sources`                | `["admin", "user"]`  | 읽을 스킬 폴더: `admin`(정책 폴더의 `skills`), `user`(`~/.blackbear/skills`), `project`(저장소의 `.blackbear/skills`, 저장소에 딸려 오는 글이라 기본 제외). `[]`이면 끔. 스킬이 있으면 `use_skill` 도구가 따라옴. 사용자는 좁히기만([ADR 0029](ADR/0029-skills.md))                                                                                |
 
 ---
 
