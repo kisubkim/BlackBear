@@ -1,0 +1,11 @@
+{
+  "telemetry": {
+    "export": true
+  },
+  "updates": {
+    "notify": true
+  },
+  "logging": {
+    "level": "info"
+  }
+}

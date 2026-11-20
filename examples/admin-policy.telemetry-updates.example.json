@@ -1,0 +1,112 @@
+{
+  "schemaVersion": 3,
+  "network": {
+    "model": {
+      "allow": [
+        {
+          "url": "http://10.0.0.5:8000/v1",
+          "description": "사내 vLLM (예시 주소)"
+        }
+      ],
+      "deny": ["openai.com", "anthropic.com", "googleapis.com"],
+      "requireTls": false
+    },
+    "tools": {
+      "mode": "deny-all",
+      "allow": [],
+      "hostPorts": []
+    }
+  },
+  "defaults": {
+    "provider": {
+      "server": "vllm",
+      "baseUrl": "http://10.0.0.5:8000/v1",
+      "model": "Qwen/Qwen2.5-Coder-32B-Instruct"
+    }
+  },
+  "modelProfiles": {
+    "Qwen/Qwen2.5-Coder-32B-Instruct": {
+      "maxMode": "auto-edit",
+      "tools": [
+        "current_time",
+        "read_file",
+        "list_dir",
+        "glob_files",
+        "search_text",
+        "git_status",
+        "git_diff",
+        "git_log",
+        "edit_file",
+        "create_file",
+        "git_commit"
+      ],
+      "maxIterations": 30
+    }
+  },
+  "tools": {
+    "allowed": [
+      "current_time",
+      "read_file",
+      "list_dir",
+      "glob_files",
+      "search_text",
+      "git_status",
+      "git_diff",
+      "git_log",
+      "edit_file",
+      "create_file",
+      "git_commit"
+    ]
+  },
+  "modes": {
+    "allowed": ["plan", "manual", "auto-edit"],
+    "approval": {
+      "read": "allow",
+      "write": "allow",
+      "commit": "ask",
+      "execute": "ask"
+    }
+  },
+  "files": {
+    "deny": ["**/*.sqlite"]
+  },
+  "execution": {
+    "shell": "disabled",
+    "isolation": ["wsl", "linux"],
+    "sandbox": {
+      "writable": ["."],
+      "gitWritable": false,
+      "showHome": false
+    }
+  },
+  "session": {
+    "persistence": true,
+    "maxRetentionDays": 30
+  },
+  "agent": {
+    "maxIterations": 50,
+    "askToContinue": true
+  },
+  "telemetry": {
+    "otlp": {
+      "endpoint": "https://otel.corp.local:4318",
+      "headersEnv": {
+        "Authorization": "BLACKBEAR_OTEL_TOKEN"
+      },
+      "timeoutMs": 5000,
+      "intervalMs": 60000,
+      "auditLogs": true
+    }
+  },
+  "updates": {
+    "mode": "auto",
+    "source": "https://files.corp.local/blackbear/mirror",
+    "keys": [
+      {
+        "kid": "corp-2026",
+        "publicKey": "REPLACE_WITH_PUBLIC_KEY_FROM_policy-signing"
+      }
+    ],
+    "checkIntervalHours": 24
+  }
+}

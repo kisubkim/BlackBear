@@ -6,6 +6,21 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-20 · 텔레메트리·업데이트 설정 가이드와 예시
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 텔레메트리와 업데이트를 켜는 방법을 문서로, 필요한 설정이 든 예시 정책·config 추가.
+- 산출: `docs/TELEMETRY_AND_UPDATES.md`, `examples/admin-policy.telemetry-updates.example.json`(검사 통과), `examples/config.telemetry-updates.example.json`, `examples/otel-collector.example.yaml`. 관리자 매뉴얼 7.2의 예전 기본값(꺼짐·notify·F2 알림) 설명을 ADR 0028에 맞게 고침.
+- 의존성 변경: 없음.
+
+## 2026-11-20 · AppContainer 드라이브 문자 충돌 고침
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 회사 PC에서 Z:를 쓰는 사내 앱 때문에 AppContainer 격리가 동작하지 않음. 할당되지 않은 문자를 쓰도록.
+- 산출: 작업 폴더에 붙이는 임시 문자를 R:부터 D:쪽, 그다음 S:~Z: 순서로 고르고, 쓰고 있는 문자와 기억된 네트워크 드라이브(연결이 끊긴 것 포함)는 건너뜀. 환경 변수 `BLACKBEAR_APPCONTAINER_DRIVES`로 쓸 문자를 정함.
+- 확인: 이 PC의 AppContainer 실기 테스트(기본으로 R:, 지정하면 그 문자) 포함 7개 통과. 회사 PC 확인은 수동 점검 목록에.
+- 의존성 변경: 없음.
+
 ## 2026-11-20 · 0.8.11 릴리스
 
 - 사람의 결정: 실제 터미널에서 깜빡임을 확인한 뒤 병합·push·0.8.11 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).

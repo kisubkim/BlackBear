@@ -1,0 +1,27 @@
+// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { UserConfigSchema, parseAdminPolicy } from '@blackbear/policy';
+import { policyFrom } from './helpers.js';
+
+const example = (name: string): unknown =>
+  JSON.parse(readFileSync(new URL(`../../../examples/${name}`, import.meta.url), 'utf8'));
+
+describe('telemetry and update examples (docs/TELEMETRY_AND_UPDATES.md)', () => {
+  it('are a valid policy and user config that turn both on', () => {
+    const raw = example('admin-policy.telemetry-updates.example.json');
+    expect(parseAdminPolicy(raw).success).toBe(true);
+    const policy = policyFrom(raw, example('config.telemetry-updates.example.json'));
+    expect(policy.telemetry.otlp?.endpoint).toBe('https://otel.corp.local:4318');
+    expect(policy.updates).toMatchObject({
+      mode: 'auto',
+      source: 'https://files.corp.local/blackbear/mirror',
+      notify: true,
+    });
+    expect(UserConfigSchema.safeParse(example('config.company-default.example.json')).success).toBe(
+      true,
+    );
+  });
+});
