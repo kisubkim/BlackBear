@@ -12,6 +12,7 @@
     "packages/*/test/**/*.ts",
     "packages/*/test/**/*.tsx",
     "tools/*/test/**/*.ts",
+    "tools/test-tmp.ts",
     "vitest.config.ts"
   ]
 }

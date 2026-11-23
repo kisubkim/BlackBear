@@ -40,6 +40,7 @@ export type Command =
   | { name: 'config-check'; file: string }
   | { name: 'policy-show' }
   | { name: 'policy-check'; file: string }
+  | { name: 'policy-prompt'; file?: string }
   | { name: 'policy-keygen'; folder: string; kid?: string }
   | { name: 'policy-sign'; args: string[] }
   | { name: 'policy-pull' }
@@ -194,9 +195,12 @@ export function parseCli(argv: readonly string[]): ParseResult {
       }
       if (sub === 'sign') return noExtra(7, { name: 'policy-sign', args: rest });
       if (sub === 'pull') return noExtra(2, { name: 'policy-pull' });
+      if (sub === 'prompt') {
+        return noExtra(3, { name: 'policy-prompt', ...(rest[0] ? { file: rest[0] } : {}) });
+      }
       return fail(
         sub === undefined
-          ? 'policy 하위 명령이 필요합니다: show, check, keygen, sign, pull'
+          ? 'policy 하위 명령이 필요합니다: show, check, prompt, keygen, sign, pull'
           : `알 수 없는 policy 하위 명령: ${sub}`,
       );
     case 'audit':

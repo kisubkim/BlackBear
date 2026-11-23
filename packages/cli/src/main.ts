@@ -18,7 +18,7 @@ import type { UpdateDeps } from './commands/update.js';
 import { recordAudit } from '@blackbear/policy';
 import { refreshRemotePolicy, remoteResultText } from '@blackbear/engine';
 import { modelList } from './commands/model-list.js';
-import { configCheck, configShow, policyCheck, policyShow } from './commands/show.js';
+import { configCheck, configShow, policyCheck, policyPrompt, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
 import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
 import type { SessionOptions } from '@blackbear/engine';
@@ -100,6 +100,8 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
           : await updateInstall(runtime, deps);
       case 'policy-check':
         return policyCheck(runtime, command.file, options.json);
+      case 'policy-prompt':
+        return policyPrompt(runtime, command.file, options.json);
       case 'model-list':
         return await modelList(runtime, options.json, deps);
       case 'sessions-list':

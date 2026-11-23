@@ -29,6 +29,8 @@ export default defineConfig({
       'extensions/*/test/**/*.test.ts',
     ],
     environment: 'node',
+    // Each run writes its temporary folders under one folder, removed at the end.
+    globalSetup: ['tools/test-tmp.ts'],
     // Ink only emits ANSI styles when colors are on; style regressions are tested on real SGR codes.
     env: { FORCE_COLOR: '1' },
     testTimeout: 10_000,

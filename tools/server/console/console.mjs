@@ -327,6 +327,30 @@ export function runCheck(bb, kind, value) {
   }
 }
 
+/**
+ * Blackbear's built-in system prompt, from the Blackbear on this server
+ * (`policy prompt --json`, ADR 0030), so admins see what the company prompt
+ * is added to. null when Blackbear is not found or too old.
+ */
+export function builtinPrompt(bb) {
+  if (!bb) return null;
+  const dir = mkdtempSync(join(tmpdir(), 'bb-console-'));
+  try {
+    const r = spawnSync(bb.node, [bb.mjs, 'policy', 'prompt', '--json'], {
+      cwd: dir,
+      encoding: 'utf8',
+      timeout: 30_000,
+      env: { ...process.env, NO_COLOR: '1', BLACKBEAR_HOME: dir, BLACKBEAR_ADMIN_POLICY: '' },
+    });
+    if (r.status !== 0) return null;
+    return JSON.parse(r.stdout).builtin ?? null;
+  } catch {
+    return null;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const KEY = /^[A-Za-z0-9_-]{43}$/;
 
 /** Checks the public key file the browser sends with a first publish. */
@@ -454,6 +478,7 @@ export function createConsole(options) {
     return origin === `${secure ? 'https' : 'http'}://${req.headers.host}`;
   };
 
+  let promptCache;
   const routes = {
     'GET /api/status': (req, res) => json(res, 200, status()),
     'GET /api/me': (req, res) => {
@@ -572,6 +597,11 @@ export function createConsole(options) {
         ? readFileSync(auditFile, 'utf8').trim().split('\n').slice(-100).reverse()
         : [];
       json(res, 200, { lines });
+    },
+    // Blackbear's own system prompt, read-only next to the company's (ADR 0030).
+    'GET /api/admin/prompt': (req, res) => {
+      if (promptCache === undefined) promptCache = builtinPrompt(bb);
+      json(res, 200, { builtin: promptCache });
     },
     'POST /api/admin/policy/check': (req, res, body) =>
       json(res, 200, runCheck(bb, 'policy', body.policy)),

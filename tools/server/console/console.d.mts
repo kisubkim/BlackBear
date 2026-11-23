@@ -44,3 +44,4 @@ export function writeSkills(root: string, entries: { path: string; data: Buffer 
 export function skillsOf(
   entries: { path: string; data: Buffer }[],
 ): { name: string; description: string; body: string; files: string[] }[];
+export function builtinPrompt(bb: { node: string; mjs: string } | null): string | null;

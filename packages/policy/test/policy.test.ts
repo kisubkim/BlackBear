@@ -161,6 +161,7 @@ describe('model security profiles', () => {
       maxIterations: 20,
       adminMaxIterations: 20,
       askToContinue: true,
+      systemPrompt: null,
       subagents: { maxParallel: 3, maxTasks: 6, maxIterations: 20, model: null },
       tasks: { maxParallel: 2 },
     });
@@ -170,6 +171,7 @@ describe('model security profiles', () => {
       adminMaxIterations: 20,
       userMaxIterations: 5,
       askToContinue: true,
+      systemPrompt: null,
       subagents: { maxParallel: 3, maxTasks: 6, maxIterations: 20, model: null },
       tasks: { maxParallel: 2 },
     });

@@ -10,6 +10,7 @@ import {
   ISOLATION_LABEL,
   MODE_LABEL,
   TOOL_LABEL,
+  api,
   h,
 } from './common.js';
 import { fieldKit } from './form-kit.js';
@@ -24,6 +25,23 @@ const SERVERS = [
   ['openai-compatible', '그 밖의 OpenAI 호환'],
 ];
 const PORTS = /^\d{1,5}$/;
+
+/** Blackbear's own system prompt from the server's Blackbear, read-only (ADR 0030). */
+let builtinText = null;
+function builtinPromptBox() {
+  const box = h('pre', { class: 'prompt' }, builtinText ?? '불러오는 중…');
+  if (builtinText === null) {
+    api('api/admin/prompt')
+      .then((r) => {
+        builtinText = r.builtin ?? '이 서버의 흑곰에서 읽지 못했습니다(흑곰 0.9.2 이상이 필요).';
+        box.textContent = builtinText;
+      })
+      .catch(() => {
+        box.textContent = '불러오지 못했습니다';
+      });
+  }
+  return box;
+}
 
 export function renderPolicyForm(container, target, changed) {
   const f = fieldKit(target, changed);
@@ -236,6 +254,21 @@ export function renderPolicyForm(container, target, changed) {
         '비우면 한도 없이 반복·실패만 감지',
       ),
       f.bool('agent.askToContinue', '한도·막힘에서 계속할지 묻기', true),
+    ),
+    section(
+      '시스템 프롬프트 (agent.systemPrompt)',
+      h(
+        'p',
+        { class: 'muted' },
+        '모델에는 흑곰 기본 프롬프트 다음에 회사 지침이 붙습니다(하위 에이전트·백그라운드 작업 포함). 모델에게 주는 안내일 뿐 강제력은 없으니, 꼭 막아야 할 것은 도구·승인·격리 설정으로 막으세요.',
+      ),
+      h('div', { class: 'field' }, h('label', {}, '흑곰 기본 (바꿀 수 없음)'), builtinPromptBox()),
+      f.paragraph(
+        'agent.systemPrompt',
+        '회사 지침',
+        { placeholder: '예) 답변은 한국어로 합니다. 고객 개인정보는 출력하지 않습니다.', rows: 8 },
+        '최대 2만 자. 비우면 흑곰 기본만',
+      ),
     ),
     section(
       '백그라운드 작업 (agent.tasks)',

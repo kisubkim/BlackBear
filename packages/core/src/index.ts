@@ -11,3 +11,4 @@ export * from './modes.js';
 export * from './project.js';
 export * from './compact.js';
 export * from './telemetry.js';
+export * from './system-prompt.js';

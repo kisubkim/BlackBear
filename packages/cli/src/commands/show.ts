@@ -25,6 +25,8 @@ import type { EffectivePolicy, ModelProfile, ToolCategory } from '@blackbear/pol
 import { ExitCode } from '../io.js';
 import { adminRows, configSettings } from '../config-port.js';
 import type { Runtime } from '@blackbear/engine';
+import { DEFAULT_SYSTEM_PROMPT } from '@blackbear/engine';
+import { withCompanyPrompt } from '@blackbear/core';
 import { ToolRegistry, builtinTools } from '@blackbear/tools';
 
 const STATUS_TEXT = { loaded: '로드됨', absent: '없음', invalid: '유효하지 않음' } as const;
@@ -227,6 +229,14 @@ export function taskText(policy: EffectivePolicy): string {
     : `백그라운드 작업(/task): 최대 ${n}개 동시`;
 }
 
+/** The company system prompt (ADR 0030) in one line. */
+export function promptText(policy: EffectivePolicy): string {
+  const p = policy.agent.systemPrompt;
+  return p
+    ? `회사 시스템 프롬프트: ${p.length}자 · ${p.split('\n')[0]?.slice(0, 40) ?? ''}… (전체: blackbear policy prompt)`
+    : '회사 시스템 프롬프트: 없음 (흑곰 기본만, agent.systemPrompt)';
+}
+
 /** Skill folders (ADR 0029) in one line. */
 export function skillText(policy: EffectivePolicy): string {
   const LABEL: Record<string, string> = { admin: '회사', user: '내', project: '프로젝트' };
@@ -368,6 +378,7 @@ export function policyLines(runtime: Runtime): string[] {
     `  ${subagentText(policy)}`,
     `  ${taskText(policy)}`,
     `  ${skillText(policy)}`,
+    `  ${promptText(policy)}`,
   ];
   if (policy.notes.length > 0) {
     lines.push('', '[참고]', ...policy.notes.map((n) => `  - ${n.kind}: ${n.detail}`));
@@ -422,6 +433,7 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     `  ${subagentText(policy)}`,
     `  ${taskText(policy)}`,
     `  ${skillText(policy)}`,
+    `  ${promptText(policy)}`,
     '',
     '[로그·텔레메트리]',
     ...observabilityLines(policy),
@@ -439,5 +451,43 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     );
   }
   io.stdout.write(`${lines.join('\n')}\n`);
+  return ExitCode.Ok;
+}
+
+/**
+ * `blackbear policy prompt [file]` (ADR 0030): the system prompt the model
+ * gets, Blackbear's own and the company's (from the given policy file, or the
+ * policy in use). The operations console shows it with --json.
+ */
+export function policyPrompt(runtime: Runtime, file: string | undefined, json: boolean): number {
+  const { io } = runtime;
+  let company: string | null = runtime.policy.agent.systemPrompt;
+  if (file !== undefined) {
+    const load = loadAdminPolicy({ systemPath: resolve(io.cwd, file), env: {} });
+    if (load.policy === null) {
+      io.stderr.write(`${resolve(io.cwd, file)}: 정책을 읽지 못했습니다\n`);
+      return ExitCode.Failure;
+    }
+    company = load.policy.agent.systemPrompt?.trim() ? load.policy.agent.systemPrompt.trim() : null;
+  }
+  const full = withCompanyPrompt(DEFAULT_SYSTEM_PROMPT, company);
+  if (json) {
+    io.stdout.write(
+      `${JSON.stringify({ builtin: DEFAULT_SYSTEM_PROMPT, company, full }, null, 2)}\n`,
+    );
+    return ExitCode.Ok;
+  }
+  io.stdout.write(
+    [
+      '[흑곰 기본 시스템 프롬프트] (흑곰 버전마다 정해짐, 바꿀 수 없음)',
+      DEFAULT_SYSTEM_PROMPT,
+      '',
+      '[회사 지침] (관리자 정책 agent.systemPrompt)',
+      company ?? '(없음)',
+      '',
+      `모델에 가는 시스템 프롬프트: ${full.length}자 (그 뒤에 프로젝트 지침 BLACKBEAR.md와 스킬 목록이 붙음)`,
+      '',
+    ].join('\n'),
+  );
   return ExitCode.Ok;
 }

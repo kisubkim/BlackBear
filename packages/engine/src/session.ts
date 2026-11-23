@@ -4,7 +4,13 @@
 import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { Agent, Conversation, EventDispatcher, recordAgentTelemetry } from '@blackbear/core';
+import {
+  Agent,
+  Conversation,
+  EventDispatcher,
+  recordAgentTelemetry,
+  withCompanyPrompt,
+} from '@blackbear/core';
 import { Telemetry } from '@blackbear/telemetry';
 import { SensitivePathMatcher, isResearch, userHomeDir } from '@blackbear/policy';
 import type { ApprovalPort } from '@blackbear/policy';
@@ -270,50 +276,53 @@ export async function createSession(
   });
   const model = setup.model ?? 'unknown';
   const workspace = options.workspaceRoot ?? runtime.io.cwd;
-  const agent = new Agent(new Conversation(config.agent.systemPrompt ?? DEFAULT_SYSTEM_PROMPT), {
-    provider: setup.provider,
-    model,
-    mode: config.agent.mode,
-    tools: new ToolRegistry(builtinTools()),
-    // Backups follow the session storage rules: on disk only when sessions are kept.
-    changes: new ChangeJournal({
-      backupDir:
-        !options.ephemeral && policy.session.persistence
-          ? join(backupRoot(runtime), runFolderName())
-          : undefined,
-    }),
-    // Command execution only where the policy allows it (ADR 0006); null = not offered.
-    exec: createExecRunner(policy.execution, {
-      files: new SensitivePathMatcher(policy.files.deny),
-    }),
-    // Web search (ADR 0009): offered only when the admin names a search server; off until /search on.
-    web: createWebAccess(policy.web, runtime.io.env),
-    // BLACKBEAR.md and the work state from the workspace, read before every turn (ADR 0008).
-    projectFiles: () => readProjectFiles(workspace, new SensitivePathMatcher(policy.files.deny)),
-    // Skills of the folders the policy allows (ADR 0029): company, user, project.
-    skills: async () =>
-      (
-        await loadSkills(await companySkillRoots(runtime, workspace), {
-          disabled: policy.skills.disabled,
-        })
-      ).skills,
-    policy,
-    ...(options.approvals ? { approvals: options.approvals } : {}),
-    ...(options.questions ? { questions: options.questions } : {}),
-    events,
-    logger,
-    turnTimeoutMs: config.agent.turnTimeoutMs,
-    maxContextChars: config.agent.maxContextChars,
-    contextTokens: config.provider.contextTokens,
-    workspaceRoot: workspace,
-    // Writing sub-agents' copies (ADR 0026), outside the workspace.
-    workcopyDir: workcopyRoot(runtime),
-    // Research mode's only folder (ADR 0021 §8); created on first use.
-    researchDir: join(workspace, config.research.outputDir),
-    temperature: config.provider.temperature,
-    maxTokens: config.provider.maxTokens,
-    reasoningEffort: config.provider.reasoningEffort,
-  });
+  const agent = new Agent(
+    new Conversation(withCompanyPrompt(DEFAULT_SYSTEM_PROMPT, policy.agent.systemPrompt)),
+    {
+      provider: setup.provider,
+      model,
+      mode: config.agent.mode,
+      tools: new ToolRegistry(builtinTools()),
+      // Backups follow the session storage rules: on disk only when sessions are kept.
+      changes: new ChangeJournal({
+        backupDir:
+          !options.ephemeral && policy.session.persistence
+            ? join(backupRoot(runtime), runFolderName())
+            : undefined,
+      }),
+      // Command execution only where the policy allows it (ADR 0006); null = not offered.
+      exec: createExecRunner(policy.execution, {
+        files: new SensitivePathMatcher(policy.files.deny),
+      }),
+      // Web search (ADR 0009): offered only when the admin names a search server; off until /search on.
+      web: createWebAccess(policy.web, runtime.io.env),
+      // BLACKBEAR.md and the work state from the workspace, read before every turn (ADR 0008).
+      projectFiles: () => readProjectFiles(workspace, new SensitivePathMatcher(policy.files.deny)),
+      // Skills of the folders the policy allows (ADR 0029): company, user, project.
+      skills: async () =>
+        (
+          await loadSkills(await companySkillRoots(runtime, workspace), {
+            disabled: policy.skills.disabled,
+          })
+        ).skills,
+      policy,
+      ...(options.approvals ? { approvals: options.approvals } : {}),
+      ...(options.questions ? { questions: options.questions } : {}),
+      events,
+      logger,
+      turnTimeoutMs: config.agent.turnTimeoutMs,
+      maxContextChars: config.agent.maxContextChars,
+      contextTokens: config.provider.contextTokens,
+      workspaceRoot: workspace,
+      // Writing sub-agents' copies (ADR 0026), outside the workspace.
+      workcopyDir: workcopyRoot(runtime),
+      // Research mode's only folder (ADR 0021 §8); created on first use.
+      researchDir: join(workspace, config.research.outputDir),
+      temperature: config.provider.temperature,
+      maxTokens: config.provider.maxTokens,
+      reasoningEffort: config.provider.reasoningEffort,
+    },
+  );
 
   await agent.refreshProject();
   const telemetry = options.telemetry ?? Telemetry.local();

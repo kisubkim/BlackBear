@@ -387,6 +387,19 @@ describe('delegate_tasks (ADR 0024)', () => {
     expect((childRequest?.tools ?? []).map((t) => t.name)).not.toContain('edit_file');
   });
 
+  it("gives sub-agents the company's system prompt too (ADR 0030)", async () => {
+    const h = harness({
+      parent: [delegate(['가'])],
+      child: () => ({ text: '끝' }),
+      admin: { systemPrompt: '회사 지침: 한국어로 답하기' },
+    });
+    await h.agent.runTurn('조사', new AbortController().signal);
+    const child = h.provider.requests.find((r) =>
+      r.messages[0]?.content.includes('하위 작업 하나를 처리'),
+    );
+    expect(child?.messages[0]?.content).toContain('회사 지침: 한국어로 답하기');
+  });
+
   it('offers apply_changes only with delegation and a writing tool', async () => {
     const h = harness({ parent: [{ text: '끝' }], child: () => ({ text: '' }) });
     await h.agent.runTurn('x', new AbortController().signal);

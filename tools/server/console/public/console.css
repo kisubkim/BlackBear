@@ -387,3 +387,13 @@ svg.chart .b2 {
 svg.chart .b3 {
   fill: var(--bar3);
 }
+
+/* Blackbear's built-in system prompt, read-only (ADR 0030). */
+pre.prompt {
+  white-space: pre-wrap;
+  background: var(--code);
+  border-radius: 6px;
+  padding: 8px 10px;
+  margin: 0;
+  font-size: 13px;
+}

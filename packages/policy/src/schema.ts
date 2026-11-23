@@ -356,6 +356,12 @@ export const AdminPolicySchema = z
          */
         askToContinue: z.boolean().default(true),
         /**
+         * The company's system prompt (ADR 0030): added after Blackbear's own
+         * on every request, sub-agents and background tasks included. Guidance
+         * for the model, not a control: what must not happen is the policy's.
+         */
+        systemPrompt: z.string().max(20_000).optional(),
+        /**
          * Sub-agents (`delegate_tasks`, ADR 0024): read-only helpers the agent
          * runs side by side. Offered only when `tools.allowed` lists the tool.
          */
@@ -495,6 +501,10 @@ export const UserConfigSchema = z
             .max(3_600_000)
             .default(DEFAULT_TURN_TIMEOUT_MS),
           maxContextChars: z.number().int().min(1_000).default(120_000),
+          /**
+           * No longer used (ADR 0030): the system prompt is Blackbear's plus the
+           * company's. Still accepted so older config files load; noted as ignored.
+           */
           systemPrompt: z.string().max(20_000).optional(),
           /** Fewer sub-agents at a time than the admin allows (never more). */
           subagents: z

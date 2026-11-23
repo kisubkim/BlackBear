@@ -42,7 +42,7 @@ export function iterationLimits(
   admin: number | undefined,
   user: number | undefined,
   notes: PolicyNote[],
-): Omit<EffectivePolicy['agent'], 'askToContinue' | 'subagents' | 'tasks'> {
+): Omit<EffectivePolicy['agent'], 'askToContinue' | 'systemPrompt' | 'subagents' | 'tasks'> {
   const ceiling = admin === undefined ? null : Math.min(admin, HARD_MAX_ITERATIONS);
   if (user === undefined) return { maxIterations: ceiling, adminMaxIterations: ceiling };
   if (ceiling !== null && user > ceiling) {
@@ -211,6 +211,8 @@ export interface EffectivePolicy {
     userMaxIterations?: number;
     /** Ask to go on when an interactive turn reaches the limit (admin `agent.askToContinue`). */
     askToContinue: boolean;
+    /** The company's system prompt (admin agent.systemPrompt, ADR 0030); null without one. */
+    systemPrompt: string | null;
     /** Read-only helpers run side by side (`delegate_tasks`, ADR 0024). */
     subagents: SubagentPolicy;
     /** Background tasks (`/task`, ADR 0025); 0 = off. */
@@ -359,6 +361,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       agent: {
         ...iterationLimits(undefined, user.config.agent.maxIterations, notes),
         askToContinue: false,
+        systemPrompt: null,
         subagents: resolveSubagents(undefined, user.config.agent.subagents.maxParallel, notes),
         tasks: { maxParallel: 0 },
       },
@@ -422,6 +425,14 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
     }
   }
 
+  // The user's own system prompt is no longer used (ADR 0030).
+  if (user.config.agent.systemPrompt !== undefined) {
+    notes.push({
+      kind: 'user_rule_ignored',
+      detail:
+        'agent.systemPrompt: 사용자 시스템 프롬프트는 쓰지 않습니다(흑곰 기본 + 관리자 정책의 회사 프롬프트만)',
+    });
+  }
   const disabled = new Set(user.config.restrictions.disabledTools);
   // ask_user is on unless the admin turns it off (ADR 0019); the user may still disable it.
   const askUser = policy.tools.askUser ? [ASK_USER_TOOL] : [];
@@ -448,6 +459,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
   const agent = {
     ...iterationLimits(policy.agent.maxIterations, user.config.agent.maxIterations, notes),
     askToContinue: policy.agent.askToContinue,
+    systemPrompt: policy.agent.systemPrompt?.trim() ? policy.agent.systemPrompt.trim() : null,
     subagents: resolveSubagents(
       policy.agent.subagents,
       user.config.agent.subagents.maxParallel,

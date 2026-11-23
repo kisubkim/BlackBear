@@ -92,6 +92,15 @@ export function fieldKit(target, changed) {
       );
       return row(label, input, help);
     },
+    /** A multi-line text kept as one string (empty removes the key). */
+    paragraph(path, label, { placeholder, rows = 8 } = {}, help) {
+      const v = getPath(target(), path);
+      const area = h('textarea', { placeholder, rows }, v ?? '');
+      area.addEventListener('change', () =>
+        write(path, area.value.trim() === '' ? undefined : area.value.replace(/\s+$/, '')),
+      );
+      return row(label, area, help);
+    },
     lines(path, label, { placeholder } = {}, help) {
       const v = getPath(target(), path) ?? [];
       const area = h('textarea', { placeholder, rows: Math.max(3, v.length + 1) }, v.join('\n'));

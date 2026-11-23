@@ -45,6 +45,7 @@ import type {
 import { ContextManager, estimateToolSpecTokens } from './context/context-manager.js';
 import { Conversation, charSize } from './context/conversation.js';
 import { SUBAGENT_SYSTEM, SUBAGENT_WRITE_SYSTEM, createDelegator } from './delegate.js';
+import { withCompanyPrompt } from './system-prompt.js';
 import type { SubagentOutcome } from './delegate.js';
 import type { EventDispatcher, ToolDeniedReason, TurnStatus } from './events.js';
 import type {
@@ -1155,26 +1156,34 @@ export class Agent {
     // stops instead of asking); approvals, commands and web are set below.
     const base: AgentOptions = { ...this.options };
     delete base.questions;
-    const child = new Agent(new Conversation(copy ? SUBAGENT_WRITE_SYSTEM : SUBAGENT_SYSTEM), {
-      ...base,
-      provider: this.provider,
-      model,
-      // manual, so no mode above the admin's limit; the wrapper above answers
-      // the copy's write questions.
-      mode: copy ? 'manual' : research ? 'research' : 'plan',
-      tools,
-      changes: new ChangeJournal(),
-      exec: null,
-      web,
-      webSearch: web !== null,
-      approvals,
-      events: io.events,
-      maxIterations: this.options.policy.agent.subagents.maxIterations,
-      contextTokens: this.contextTokens,
-      reasoningEffort: this.effort,
-      subagent: true,
-      ...(copy ? { workspaceRoot: copy.root } : {}),
-    });
+    const child = new Agent(
+      new Conversation(
+        withCompanyPrompt(
+          copy ? SUBAGENT_WRITE_SYSTEM : SUBAGENT_SYSTEM,
+          this.options.policy.agent.systemPrompt,
+        ),
+      ),
+      {
+        ...base,
+        provider: this.provider,
+        model,
+        // manual, so no mode above the admin's limit; the wrapper above answers
+        // the copy's write questions.
+        mode: copy ? 'manual' : research ? 'research' : 'plan',
+        tools,
+        changes: new ChangeJournal(),
+        exec: null,
+        web,
+        webSearch: web !== null,
+        approvals,
+        events: io.events,
+        maxIterations: this.options.policy.agent.subagents.maxIterations,
+        contextTokens: this.contextTokens,
+        reasoningEffort: this.effort,
+        subagent: true,
+        ...(copy ? { workspaceRoot: copy.root } : {}),
+      },
+    );
     await child.refreshProject();
     const result = await child.runTurn(`# 작업: ${task.title}\n\n${task.instructions}`, signal);
     const outcome: SubagentOutcome = {
