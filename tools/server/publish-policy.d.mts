@@ -18,6 +18,10 @@ export function publish(options: {
   config?: string;
   /** Company skills (skills.zip), published next to the policy (ADR 0029). */
   skills?: string;
+  /** Signed release list made on the admin PC, placed in the mirror folder (ADR 0028). */
+  release?: string;
+  /** Mirror folder for release.json; default <folder>/../mirror. */
+  mirrorFolder?: string;
   force?: boolean;
   now?: Date;
 }): string[];

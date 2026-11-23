@@ -102,6 +102,8 @@ export function publish({
   signing,
   config,
   skills,
+  release,
+  mirrorFolder,
   force = false,
   now = new Date(),
 }) {
@@ -181,6 +183,31 @@ export function publish({
       `회사 스킬도 올렸습니다: ${join(folder, SKILLS_ZIP)} (${list.length}개, 한 줄 설치가 함께 설치)`,
     );
   }
+  // The signed release list made on the admin PC (ADR 0028) goes into the mirror folder:
+  // by default the kit's layout, <BB_ROOT>/mirror next to <BB_ROOT>/policy.
+  if (release) {
+    const text = readFileSync(release, 'utf8').replace(/^\uFEFF/, '');
+    const list = JSON.parse(text);
+    if (typeof list.payload !== 'string' || typeof list.signature !== 'string') {
+      throw new Error(`서명된 릴리스 목록이 아닙니다: ${release}`);
+    }
+    const version = JSON.parse(Buffer.from(list.payload, 'base64url').toString('utf8')).version;
+    const mirror = mirrorFolder ?? join(dirname(folder), 'mirror');
+    if (!existsSync(mirror)) {
+      notes.push(
+        `릴리스 목록은 올리지 않았습니다: 미러 폴더(${mirror})가 없습니다. --mirror-folder 로 지정하세요.`,
+      );
+    } else {
+      replaceFile(join(mirror, 'release.json'), `${text.trimEnd()}\n`);
+      const latestFile = join(mirror, 'latest.txt');
+      const latest = existsSync(latestFile) ? readFileSync(latestFile, 'utf8').trim() : null;
+      notes.push(
+        latest && latest !== version
+          ? `릴리스 목록(버전 ${version})을 올렸지만 미러의 최신은 ${latest}입니다. PC는 ${version}까지만 자동 설치합니다. 관리 PC에서 prepare-policy를 다시 실행하세요.`
+          : `릴리스 목록도 올렸습니다: ${join(mirror, 'release.json')} (버전 ${version}, PC가 자동 설치)`,
+      );
+    }
+  }
   return [
     `올렸습니다: ${target} (버전 ${signed.version}, 만료 ${signed.expiresAt.toISOString().slice(0, 10)})`,
     ...notes,
@@ -198,10 +225,14 @@ function main(argv) {
   // A config.json next to the signed policy goes along unless --config names another.
   const config = at('--config');
   const skills = at('--skills');
-  const [source, folder] = positional.filter((a) => a !== signing && a !== config && a !== skills);
+  const release = at('--release');
+  const mirrorFolder = at('--mirror-folder');
+  const [source, folder] = positional.filter(
+    (a) => ![signing, config, skills, release, mirrorFolder].includes(a),
+  );
   if (!source || !folder) {
     throw new Error(
-      '사용법: node publish-policy.mjs <서명된 정책> <정책 폴더> [--signing policy-signing.json] [--config config.json] [--skills skills.zip] [--force]',
+      '사용법: node publish-policy.mjs <서명된 정책> <정책 폴더> [--signing policy-signing.json] [--config config.json] [--skills skills.zip] [--release release.json] [--mirror-folder 폴더] [--force]',
     );
   }
   const nextTo = join(dirname(resolve(source)), 'config.json');
@@ -215,6 +246,12 @@ function main(argv) {
       : existsSync(join(dirname(resolve(source)), SKILLS_ZIP))
         ? { skills: join(dirname(resolve(source)), SKILLS_ZIP) }
         : {}),
+    ...(release
+      ? { release: resolve(release) }
+      : existsSync(join(dirname(resolve(source)), 'release.json'))
+        ? { release: join(dirname(resolve(source)), 'release.json') }
+        : {}),
+    ...(mirrorFolder ? { mirrorFolder: resolve(mirrorFolder) } : {}),
     force: argv.includes('--force'),
   });
   process.stdout.write(`${lines.join('\n')}\n`);

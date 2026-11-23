@@ -47,7 +47,8 @@ export const updatesAdminSchema = z
     keys: z.array(keySchema).max(8).default([]),
     /** Stay on this version: newer ones are not offered. */
     version: z.string().regex(VERSION).optional(),
-    checkIntervalHours: z.number().int().min(1).max(168).default(24),
+    // An in-house mirror answers a few small files: hourly is light (was 24 before 0.9.1).
+    checkIntervalHours: z.number().int().min(1).max(168).default(1),
   })
   .strict()
   .superRefine((value, ctx) => {

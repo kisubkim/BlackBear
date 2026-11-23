@@ -542,7 +542,7 @@ npm run mirror -- https://files.corp.local/blackbear          # dist/mirror 에 
   "source": "https://files.corp.local/blackbear",
   "keys": [{ "kid": "corp-2026", "publicKey": "<policy-signing.json의 publicKey>" }],
   "version": "0.4.0",
-  "checkIntervalHours": 24
+  "checkIntervalHours": 1
 }
 ```
 
@@ -552,16 +552,20 @@ npm run mirror -- https://files.corp.local/blackbear          # dist/mirror 에 
 | `source`             | `policy-signing.json`의 `updates.source` | `npm run mirror`로 만든 미러 폴더 주소. 이 주소 밖으로는 접속하지 않고, 리디렉션도 따르지 않음                                                                                              |
 | `keys`               | 없음(기본 auto면 정책 공개 키)           | 릴리스 목록 서명 공개 키. 있으면 서명된 `release.json`만 믿음. **`auto`는 키가 있어야 함**                                                                                                  |
 | `version`            | 없음                                     | 이 버전까지만(버전 고정). 시험이 끝난 버전만 퍼뜨릴 때                                                                                                                                      |
-| `checkIntervalHours` | 24                                       | 확인 간격(1~168시간)                                                                                                                                                                        |
+| `checkIntervalHours` | 1                                        | 확인 간격(1~168시간). 확인이 실패하면 10분 뒤 다시 시도                                                                                                                                     |
 
-**서명된 릴리스 목록 만들기** (권장, 미러 서버가 뚫려도 바뀐 파일은 설치하지 않음):
+**서명된 릴리스 목록(`release.json`)**: 미러 서버가 뚫려도 바뀐 파일을 설치하지 않게 하는 목록입니다. 자동 설치(`auto`)에 꼭 필요합니다.
+
+- 서버 키트를 쓰면 손으로 만들 필요가 없습니다.
+  1. 서버에서 `make-mirror`를 실행합니다.
+  2. 관리 PC에서 `prepare-policy`를 실행합니다.
+  3. 서버에서 `publish-policy`를 실행합니다.
+- 이 순서로 하면 정책 키로 서명한 목록이 미러 폴더에 놓입니다. **새 버전마다 이 순서를 지키세요**([텔레메트리·업데이트 설정 가이드 2.1](TELEMETRY_AND_UPDATES.md#21-파일-세-개와-순서-꼭-이-순서로)).
+- 서버 키트 없이 직접 만들 때만 아래 명령을 씁니다.
 
 ```bash
-blackbear policy keygen ./keys corp-2026            # 처음 한 번. publicKey를 updates.keys에
-npm run package:msi
-npm run mirror -- https://files.corp.local/blackbear
-blackbear release sign dist/mirror ./keys/corp-2026.private.pem corp-2026 2027-06-30
-# → dist/mirror/release.json 까지 미러에 올림. 새 버전마다, 만료 전에 다시 서명
+blackbear release sign <미러 폴더> ./keys/corp-2026.private.pem corp-2026 2027-06-30
+# → <미러 폴더>/release.json. latest.txt·SHA256SUMS.txt가 있는 폴더여야 하며, 새 버전마다 다시 서명
 ```
 
 **사용자에게 보이는 것**:

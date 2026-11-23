@@ -74,7 +74,8 @@ function updateStatusText(runtime: Runtime): string {
   const state = readUpdateState(ctx.home);
   const found = knownUpdate(ctx);
   const last = state.lastCheck ? new Date(state.lastCheck).toLocaleString('ko-KR') : '아직 없음';
-  return `${ctx.policy.mode === 'auto' ? '자동 설치' : '알림'} · ${ctx.policy.keys.length > 0 ? '서명 필요' : '체크섬만'}\n${found ? `새 버전 ${found}` : `최신 (${ctx.current})`} · 마지막 확인 ${last}`;
+  const failed = state.lastError ? `\n마지막 실패: ${state.lastError}` : '';
+  return `${ctx.policy.mode === 'auto' ? '자동 설치' : '알림'} · ${ctx.policy.keys.length > 0 ? '서명 필요' : '체크섬만'}\n${found ? `새 버전 ${found}` : `최신 (${ctx.current})`} · 마지막 확인 ${last}${failed}`;
 }
 
 function statusRows(runtime: Runtime, session: Session): TableRow[] {
@@ -328,23 +329,25 @@ export async function runInteractive(
   let updateFound: UpdateCheck | null = null;
   // A new version shows at the right end of the line above the input (ADR 0028).
   const updateNotice = noticeStore();
-  const announce = (version: string): void => {
+  const announce = (version: string, signed: boolean): void => {
     if (!updates.policy.notify) return;
-    // Installed at exit only for a per-user install (an MSI install is the admin's to update).
+    // Installed at exit only for a per-user install (an MSI install is the admin's to update),
+    // and only from a signed release list.
     const selfUpdates =
       updates.policy.mode === 'auto' &&
+      signed &&
       installKind(process.argv[1] ?? '', process.platform).kind === 'user';
     updateNotice.set(
       selfUpdates ? `새 버전 ${version} 준비됨 · 다시 시작하면 적용` : `새 버전 ${version} 있음`,
     );
   };
   const known = knownUpdate(updates);
-  if (known) announce(known);
+  if (known) announce(known, readUpdateState(updates.home).signed === true);
   if (checkDue(updates)) {
     void checkForUpdate(updates).then((check) => {
       updateFound = check;
       if (check.status === 'available' && check.target && check.target !== known) {
-        announce(check.target);
+        announce(check.target, check.signed);
       }
     });
   }

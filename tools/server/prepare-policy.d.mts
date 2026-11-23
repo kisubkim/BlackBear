@@ -38,6 +38,8 @@ export function prepare(options: {
   mirrorFolder?: string;
   /** Where the release-signing key location is remembered (default: the kit's state folder). */
   releaseState?: string;
+  /** Fetch used to read the mirror lists (tests). */
+  fetchMirror?: typeof fetch;
   now?: Date;
   lookup?: (url: string) => Promise<{ version: number | null; note: string | null }>;
 }): Promise<string[]>;
@@ -59,3 +61,8 @@ export function signReleaseList(options: {
   expires: string;
   bb: BlackbearProgram;
 }): { kid: string; expires: string };
+export const RELEASE_FILE: string;
+export function mirrorLists(
+  mirror: string,
+  fetchImpl?: typeof fetch,
+): Promise<{ ok: true; latest: string; sums: string } | { ok: false; reason: string }>;

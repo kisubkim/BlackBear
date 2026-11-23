@@ -21,6 +21,7 @@ import {
   installKind,
   knownUpdate,
   packageName,
+  readUpdateState,
 } from '../src/update.js';
 import type { UpdateContext } from '../src/update.js';
 
@@ -97,6 +98,21 @@ describe('update check (ADR 0015)', () => {
     });
   });
 
+  it('tells about a version by checksums when the signed list is missing, never as signed (ADR 0028)', async () => {
+    const keys = [{ kid: 'corp', publicKey: 'A'.repeat(43) }];
+    const check = await checkForUpdate(context({ mode: 'auto', keys }).ctx);
+    expect(check).toMatchObject({
+      status: 'available',
+      target: NEXT,
+      signed: false,
+      listMissing: true,
+    });
+    expect(readUpdateState(home).signed).toBe(false);
+    // A broken list is still an error, not a fallback.
+    served.set('release.json', Buffer.from('{}'));
+    expect((await checkForUpdate(context({ mode: 'auto', keys }).ctx)).status).toBe('error');
+  });
+
   it('refuses redirects and reports an unreachable mirror without waiting long', async () => {
     served.set('latest.txt', 'redirect');
     const redirected = await checkForUpdate(context().ctx);
@@ -104,8 +120,21 @@ describe('update check (ADR 0015)', () => {
     expect(redirected.error).toContain('따르지 않았습니다');
     const down = await checkForUpdate(context({ source: 'http://127.0.0.1:9/bb' }).ctx);
     expect(down.status).toBe('error');
-    // A failed check also waits for the next interval.
+    // A failed check is tried again after 10 minutes, not a whole interval, and says why.
     expect(checkDue(context().ctx)).toBe(false);
+    const later = context({ checkIntervalHours: 24 }).ctx;
+    later.now = () => new Date(Date.now() + 11 * 60_000);
+    expect(checkDue(later)).toBe(true);
+    expect(readUpdateState(home).lastError).toBeTruthy();
+    // A good check clears the error and waits for the interval again.
+    served.set(
+      'latest.txt',
+      Buffer.from(`${NEXT}
+`),
+    );
+    await checkForUpdate(context().ctx);
+    expect(readUpdateState(home).lastError).toBeUndefined();
+    expect(checkDue(later)).toBe(false);
   });
 
   it('downloads only a file whose checksum matches', async () => {

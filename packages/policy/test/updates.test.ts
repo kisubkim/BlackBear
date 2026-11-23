@@ -89,7 +89,7 @@ describe('update policy (ADR 0015)', () => {
       mode: 'notify',
       source: SOURCE,
       version: '0.4.0',
-      checkIntervalHours: 24,
+      checkIntervalHours: 1,
       notify: true,
     });
     const quiet = policyFrom(admin({ mode: 'notify', source: SOURCE }), {

@@ -3,7 +3,7 @@
 
 import { remotePolicyConfig } from '@blackbear/policy';
 import { refreshRemotePolicy, remoteResultText, remoteTimesText } from '@blackbear/engine';
-import { checkForUpdate } from '../update.js';
+import { checkForUpdate, installKind } from '../update.js';
 import { checkText, updateContext } from './update.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { isBlackbearError, toBlackbearError } from '@blackbear/shared';
@@ -195,10 +195,32 @@ async function outboundChecks(
   }
   // Update checks (ADR 0015): the mirror is asked only when the admin turned checks on.
   if (policy.updates.mode === 'off') {
-    add('OK', '업데이트', '확인하지 않음 (관리자 정책 updates 꺼짐)');
+    const reason = updatesOffReason(runtime);
+    // Off because this PC's key file predates the mirror address: something to fix.
+    add(reason.includes('policy-signing.json에 미러 주소') ? 'WARN' : 'OK', '업데이트', reason);
   } else {
+    const u = policy.updates;
+    add(
+      'OK',
+      '업데이트 설정',
+      `${u.mode === 'auto' ? '자동 설치' : '알림만'} · 미러 ${u.source ?? '?'} · ${u.keys.length > 0 ? `서명 확인(키 ${u.keys.map((k) => k.kid).join(', ')})` : '체크섬만'} · ${u.checkIntervalHours}시간마다${u.version ? ` · ${u.version}까지` : ''}`,
+    );
+    const install = installKind(process.argv[1] ?? '', process.platform);
+    add(
+      install.kind === 'user' || u.mode !== 'auto' ? 'OK' : 'WARN',
+      '설치 방식',
+      install.kind === 'user'
+        ? `사용자 설치(${install.dir}) - ${u.mode === 'auto' ? '새 버전을 흑곰을 끝낼 때 설치' : '알림만'}`
+        : install.kind === 'managed'
+          ? `관리자 설치(MSI 등, ${install.dir}) - 스스로 설치하지 않고 새 버전을 알리기만 함. 새 MSI를 배포하세요`
+          : '저장소에서 실행 중(개발) - 설치하지 않음',
+    );
     const check = await checkForUpdate(updateContext(runtime, { fetch: fetchImpl }));
-    add(check.status === 'error' ? 'WARN' : 'OK', '업데이트', checkText(check, cliVersion()));
+    add(
+      check.status === 'error' || check.listMissing ? 'WARN' : 'OK',
+      '업데이트',
+      checkText(check, cliVersion()),
+    );
   }
   const search = policy.web.search;
   if (!search) {
@@ -361,4 +383,18 @@ async function runtimeChecks(
     const error = isBlackbearError(err) ? err : toBlackbearError(err);
     add('FAIL', '서버 연결', describe(error));
   }
+}
+
+/** Why update checks are off, with what to do about it (ADR 0028). */
+export function updatesOffReason(runtime: Runtime): string {
+  const { admin } = runtime;
+  if (admin.source.status !== 'loaded') return '확인하지 않음 (관리자 정책이 없음)';
+  if (admin.policy?.updates.mode === 'off') return '확인하지 않음 (관리자 정책 updates.mode: off)';
+  if (!admin.source.signed) {
+    return '확인하지 않음 (서명되지 않은 정책: 미러 주소를 정책의 updates.source로 직접 적으세요)';
+  }
+  if (!admin.signingUpdates) {
+    return '확인하지 않음 - 이 PC의 policy-signing.json에 미러 주소(updates.source)가 없습니다. prepare-policy로 만든 새 policy-signing.json을 다시 설치하세요(한 줄 설치를 BLACKBEAR_POLICY_ONLY=1로, 또는 install-policy). 정책 서버에서 받는 것은 policy.json뿐이라 policy pull로는 바뀌지 않습니다';
+  }
+  return '확인하지 않음 (관리자 정책 updates)';
 }

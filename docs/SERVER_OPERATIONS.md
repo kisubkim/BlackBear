@@ -251,14 +251,11 @@ nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니�
 2. `make-mirror.cmd <폴더>` (Linux `./make-mirror.sh <폴더>`). 버전을 고르려면 두 번째 인자로 `0.8.4`처럼 줍니다.
    - 모든 파일을 `SHA256SUMS.txt`와 대조하고, 하나라도 다르면 아무것도 바꾸지 않습니다.
    - 새 버전 파일을 더하고(예전 버전은 남음), 체크섬을 합치고, `latest.txt`를 새 버전으로, `get.ps1`·`get.sh`에 `BB_PUBLIC_URL/mirror`와 정책 서버 주소 `BB_PUBLIC_URL/policy`를 넣습니다(6.3).
-3. **흑곰 자동 업데이트**(관리자 정책 `updates.keys`)를 쓰면 관리 PC에서 서명된 릴리스 목록을 만들어 미러에 올립니다.
-
-   ```sh
-   blackbear release sign <미러 폴더 사본> ./keys/corp-2026.private.pem corp-2026 2027-06-30
-   # → release.json 을 서버의 mirror 폴더에 복사
-   ```
-
-   개인 키는 관리 PC에만 둡니다. 미러 서버에서 서명하지 마세요.
+3. **흑곰 자동 업데이트**: 새 버전을 넣었으면 서명된 릴리스 목록(`release.json`)도 새로 만들어야 합니다. 없거나 예전 버전이면 PC는 새 버전을 알리기만 하고 설치하지 않습니다.
+   - 키가 관리 PC에만 있으면(권장): 관리 PC에서 `prepare-policy`를 실행하고, 서버에서 `publish-policy`를 실행합니다. `release.json`이 미러 폴더에 놓입니다.
+   - 서버에 키가 있고 한 번 `prepare-policy -Publish`를 했다면: 이 단계의 `make-mirror`가 자동으로 서명합니다.
+   - `make-mirror` 출력의 마지막 줄이 어느 쪽인지 알려 줍니다("서명했습니다" 또는 "release.json이 없습니다/예전 버전입니다").
+   - 파일 세 개(`latest.txt`·`SHA256SUMS.txt`·`release.json`)와 순서는 [텔레메트리·업데이트 설정 가이드 2.1](TELEMETRY_AND_UPDATES.md#21-파일-세-개와-순서-꼭-이-순서로)에 있습니다.
 
 4. `check-server.cmd -Hash`로 확인합니다.
 5. 되돌리기: `latest.txt`를 이전 버전으로 고치면 새로 설치하는 PC는 이전 버전을 받습니다(이미 설치한 PC는 다시 설치해야 되돌아감). 서명된 릴리스 목록을 쓰면 이전 버전으로 다시 서명해 올립니다.

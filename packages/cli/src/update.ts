@@ -51,12 +51,25 @@ export interface UpdateCheck {
   /** Expected SHA-256 by file name. */
   sums: ReadonlyMap<string, string>;
   error?: string;
+  /**
+   * The policy wants a signed list but the mirror has no release.json: the
+   * version was found by checksums, to tell about only (never installed).
+   */
+  listMissing?: boolean;
 }
 
 interface UpdateState {
   lastCheck?: string;
   latest?: string;
+  /** Whether `latest` came from a signed release list (automatic installs need it). */
+  signed?: boolean;
+  /** The last check that failed, and why (shown by doctor and /status). */
+  lastError?: string;
+  lastErrorAt?: string;
 }
+
+/** After a failed check the next start tries again after this long, not a whole interval. */
+const RETRY_AFTER_ERROR_MS = 10 * 60_000;
 
 const now = (ctx: UpdateContext): Date => (ctx.now ? ctx.now() : new Date());
 
@@ -64,10 +77,13 @@ export function readUpdateState(home: string): UpdateState {
   try {
     const raw = JSON.parse(readFileSync(join(home, STATE_FILE), 'utf8')) as unknown;
     if (typeof raw !== 'object' || raw === null) return {};
-    const { lastCheck, latest } = raw as Record<string, unknown>;
+    const { lastCheck, latest, signed, lastError, lastErrorAt } = raw as Record<string, unknown>;
     return {
       ...(typeof lastCheck === 'string' ? { lastCheck } : {}),
       ...(typeof latest === 'string' ? { latest } : {}),
+      ...(typeof signed === 'boolean' ? { signed } : {}),
+      ...(typeof lastError === 'string' ? { lastError } : {}),
+      ...(typeof lastErrorAt === 'string' ? { lastErrorAt } : {}),
     };
   } catch {
     return {};
@@ -86,7 +102,10 @@ function writeUpdateState(home: string, state: UpdateState): void {
 /** True when the last check is older than the admin's interval (or there was none). */
 export function checkDue(ctx: UpdateContext): boolean {
   if (ctx.policy.mode === 'off') return false;
-  const last = Date.parse(readUpdateState(ctx.home).lastCheck ?? '');
+  const state = readUpdateState(ctx.home);
+  const failed = Date.parse(state.lastErrorAt ?? '');
+  if (!Number.isNaN(failed)) return now(ctx).getTime() - failed >= RETRY_AFTER_ERROR_MS;
+  const last = Date.parse(state.lastCheck ?? '');
   if (Number.isNaN(last)) return true;
   return now(ctx).getTime() - last >= ctx.policy.checkIntervalHours * 3_600_000;
 }
@@ -156,16 +175,24 @@ export async function checkForUpdate(ctx: UpdateContext): Promise<UpdateCheck> {
     sums: NO_SUMS,
   };
   if (policy.mode === 'off') return off;
-  const signed = policy.keys.length > 0;
+  let signed = policy.keys.length > 0;
+  let listMissing = false;
   try {
     let latest: string;
     let sums: ReadonlyMap<string, string>;
+    let list: Buffer | null = null;
     if (signed) {
-      const raw = JSON.parse(
-        (await fetchFromMirror(ctx, RELEASE_FILE, MAX_LIST_BYTES, CHECK_TIMEOUT_MS)).toString(
-          'utf8',
-        ),
-      ) as unknown;
+      try {
+        list = await fetchFromMirror(ctx, RELEASE_FILE, MAX_LIST_BYTES, CHECK_TIMEOUT_MS);
+      } catch (error) {
+        // No signed list on the mirror: look by checksums, to tell about only.
+        if (!(error instanceof Error && /HTTP 404/.test(error.message))) throw error;
+        signed = false;
+        listMissing = true;
+      }
+    }
+    if (list) {
+      const raw = JSON.parse(list.toString('utf8')) as unknown;
       const verified = verifyReleaseList(raw, policy.keys, now(ctx));
       if (!verified.ok) {
         recordAudit(ctx.logger, {
@@ -195,8 +222,16 @@ export async function checkForUpdate(ctx: UpdateContext): Promise<UpdateCheck> {
       signed,
       ok: true,
     });
-    writeUpdateState(ctx.home, { lastCheck: now(ctx).toISOString(), latest });
-    return { status: target ? 'available' : 'none', latest, target, signed, sums };
+    // A good check clears the last error.
+    writeUpdateState(ctx.home, { lastCheck: now(ctx).toISOString(), latest, signed });
+    return {
+      status: target ? 'available' : 'none',
+      latest,
+      target,
+      signed,
+      sums,
+      ...(listMissing ? { listMissing } : {}),
+    };
   } catch (error) {
     recordAudit(ctx.logger, {
       type: 'update.checked',
@@ -205,8 +240,15 @@ export async function checkForUpdate(ctx: UpdateContext): Promise<UpdateCheck> {
       signed,
       ok: false,
     });
-    // A failed check still waits for the next interval, so an offline PC is not slowed down.
-    writeUpdateState(ctx.home, { ...readUpdateState(ctx.home), lastCheck: now(ctx).toISOString() });
+    // A failed check is retried after a short wait (not a whole interval), and its reason is kept.
+    const previous = readUpdateState(ctx.home);
+    writeUpdateState(ctx.home, {
+      ...(previous.lastCheck ? { lastCheck: previous.lastCheck } : {}),
+      ...(previous.latest ? { latest: previous.latest } : {}),
+      ...(previous.signed !== undefined ? { signed: previous.signed } : {}),
+      lastError: error instanceof Error ? error.message : String(error),
+      lastErrorAt: now(ctx).toISOString(),
+    });
     return {
       ...off,
       status: 'error',

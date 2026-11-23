@@ -43,15 +43,18 @@ export function updateContext(runtime: Runtime, deps: UpdateDeps = {}): UpdateCo
 /** One line on the result of a check, for the terminal and doctor. */
 export function checkText(check: UpdateCheck, current: string): string {
   const trust = check.signed ? '서명 확인됨' : '서명 없음, 체크섬만';
+  const missing = check.listMissing
+    ? ' - 미러에 서명된 목록(release.json)이 없어 자동 설치하지 않고 알리기만 합니다. 관리 PC에서 prepare-policy를 실행해 release.json을 올리세요'
+    : '';
   switch (check.status) {
     case 'off':
       return '업데이트 확인이 꺼져 있습니다(관리자 정책 updates).';
     case 'error':
       return `업데이트를 확인하지 못했습니다: ${check.error ?? '알 수 없는 오류'}`;
     case 'none':
-      return `최신 버전입니다 (${current}, 미러 ${check.latest ?? '?'} · ${trust})`;
+      return `최신 버전입니다 (${current}, 미러 ${check.latest ?? '?'} · ${trust})${missing}`;
     case 'available':
-      return `새 버전 ${check.target ?? '?'}이 있습니다 (지금 ${current} · ${trust})`;
+      return `새 버전 ${check.target ?? '?'}이 있습니다 (지금 ${current} · ${trust})${missing}`;
   }
 }
 
@@ -82,6 +85,8 @@ export async function updateInstall(runtime: Runtime, deps: UpdateDeps = {}): Pr
   if (check.status === 'off') return ExitCode.Denied;
   if (check.status === 'error') return ExitCode.Failure;
   if (check.status === 'none') return ExitCode.Ok;
+  // The policy names keys: an unsigned (checksum-only) version is told about, never installed.
+  if (check.listMissing) return ExitCode.Failure;
   const install = installKind(deps.entry ?? process.argv[1] ?? '', ctx.platform);
   if (install.kind === 'dev') {
     io.stdout.write('개발 실행(저장소)이라 설치하지 않습니다.\n');

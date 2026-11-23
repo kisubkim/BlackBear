@@ -192,6 +192,30 @@ export function signReleaseList({ folder, keysDir, kid: kidArg, expires, bb }) {
   return { kid, expires };
 }
 
+export const RELEASE_FILE = 'release.json';
+
+/**
+ * The mirror's latest.txt and SHA256SUMS.txt over HTTP (no redirects, 5 s),
+ * to sign the release list on the PC that has the key (ADR 0028).
+ */
+export async function mirrorLists(mirror, fetchImpl = globalThis.fetch) {
+  const get = async (name) => {
+    const response = await fetchImpl(`${mirror}/${name}`, {
+      redirect: 'manual',
+      signal: globalThis.AbortSignal.timeout(5_000),
+    });
+    if (response.status !== 200) throw new Error(`${name}: HTTP ${response.status}`);
+    return response.text();
+  };
+  try {
+    const latest = await get('latest.txt');
+    if (!/^\d{1,4}\.\d{1,4}\.\d{1,4}\s*$/.test(latest)) throw new Error('latest.txt 형식이 다름');
+    return { ok: true, latest, sums: await get('SHA256SUMS.txt') };
+  } catch (error) {
+    return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 /**
  * The mirror folder URL for update checks (ADR 0028): --mirror, "none" for no
  * checks, or by default the server kit's layout (<base>/policy/policy.json and
@@ -228,6 +252,7 @@ export async function prepare({
   mirror: mirrorArg,
   mirrorFolder,
   releaseState = RELEASE_SIGNING_STATE,
+  fetchMirror = globalThis.fetch,
   now = new Date(),
   lookup = serverVersion,
 }) {
@@ -380,7 +405,7 @@ export async function prepare({
     `   policy.json          서명된 정책 (버전 ${version})`,
     `   ${SIGNING}  공개 키 + 정책 서버 주소 ${url}`,
     mirror
-      ? `                         업데이트 확인 미러 ${mirror} (PC가 새 버전을 알림, 끄려면 --mirror none)`
+      ? `                         업데이트 확인 미러 ${mirror} (PC가 정책 키로 서명된 새 버전을 자동 설치, 끄려면 --mirror none)`
       : '                         업데이트 확인 없음(--mirror none)',
     ...(config
       ? ['   config.json          사용자 기본 설정 (처음 실행할 때 사용자 설정으로 복사)']
@@ -389,6 +414,34 @@ export async function prepare({
     '   개인 키는 이 폴더에 없습니다. 이 폴더는 그대로 배포해도 됩니다.',
   );
 
+  // 4b. The release list for automatic updates (ADR 0028), signed here where the
+  // key is: from the mirror's latest.txt and SHA256SUMS.txt fetched over HTTP.
+  // (A mirror folder on this PC is signed in place below instead.)
+  rmSync(join(out, RELEASE_FILE), { force: true });
+  if (mirror && !(mirrorFolder && hasMirror(mirrorFolder))) {
+    const got = await mirrorLists(mirror, fetchMirror);
+    if (got.ok) {
+      const tmp = mkdtempSync(join(tmpdir(), 'bb-release-'));
+      try {
+        writeFileSync(join(tmp, 'latest.txt'), got.latest);
+        writeFileSync(join(tmp, 'SHA256SUMS.txt'), got.sums);
+        signReleaseList({ folder: tmp, keysDir: keys, kid, expires: expiresAt, bb });
+        copyFileSync(join(tmp, RELEASE_FILE), join(out, RELEASE_FILE));
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+      lines.push(
+        `   ${RELEASE_FILE}         미러의 버전 ${got.latest.trim()}을 서명한 릴리스 목록 (publish-policy가 미러 폴더에 놓음, 만료 ${expiresAt})`,
+        '                        미러에 새 버전을 넣으면 이 PC에서 prepare-policy를 다시 실행하세요',
+      );
+    } else {
+      lines.push(
+        `   ${RELEASE_FILE} 없음: 미러(${mirror})의 목록을 받지 못했습니다(${got.reason}).`,
+        '                        PC는 새 버전을 알리기만 하고 자동 설치하지 않습니다. 미러를 만든 뒤 다시 실행하세요',
+      );
+    }
+  }
+
   if (publishTo) {
     const published = publish({
       source: join(out, 'policy.json'),
@@ -396,6 +449,8 @@ export async function prepare({
       signing: join(out, SIGNING),
       ...(config ? { config: join(out, 'config.json') } : {}),
       ...(skillsZip ? { skills: join(out, SKILLS_ZIP) } : {}),
+      ...(existsSync(join(out, RELEASE_FILE)) ? { release: join(out, RELEASE_FILE) } : {}),
+      ...(mirrorFolder ? { mirrorFolder } : {}),
       now,
     });
     lines.push('5. 정책 서버에 올림:', ...published.map((l) => `   ${l}`));

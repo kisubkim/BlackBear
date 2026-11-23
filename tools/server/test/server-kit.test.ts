@@ -311,8 +311,25 @@ describe('prepare-policy.mjs', () => {
       const out = join(dir, 'deploy');
       const url = 'https://files.corp.local/blackbear/policy/policy.json';
       const served = (version: number | null) => async () => ({ version, note: null });
+      // The mirror the admin PC reads to sign the release list (ADR 0028); none at first.
+      let mirrorFiles: Record<string, string> = {};
+      const mirrorFetch = (async (input: string | URL) => {
+        const name = String(input).split('/').pop() ?? '';
+        const body = mirrorFiles[name];
+        return new Response(body ?? '', { status: body === undefined ? 404 : 200 });
+      }) as typeof fetch;
 
-      const first = await prepare({ policy, keys, url, out, bb, lookup: served(0) });
+      const first = await prepare({
+        policy,
+        keys,
+        url,
+        out,
+        bb,
+        fetchMirror: mirrorFetch,
+        lookup: served(0),
+      });
+      // No mirror yet: no release list, and it says so.
+      expect(first.join('\n')).toContain('release.json 없음');
       expect(first.join('\n')).toContain('정책 버전: 1');
       const signed = readSigned(readFileSync(join(out, 'policy.json'), 'utf8'));
       expect(signed.version).toBe(1);
@@ -330,10 +347,19 @@ describe('prepare-policy.mjs', () => {
       expect(readdirSync(out).sort()).toEqual(['policy-signing.json', 'policy.json']);
 
       // Next time: above the server's version; an explicit version must be higher.
-      await prepare({ policy, keys, url, out, bb, lookup: served(4) });
+      await prepare({ policy, keys, url, out, bb, fetchMirror: mirrorFetch, lookup: served(4) });
       expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(5);
       await expect(
-        prepare({ policy, keys, url, out, bb, version: 5, lookup: served(4) }),
+        prepare({
+          policy,
+          keys,
+          url,
+          out,
+          bb,
+          version: 5,
+          fetchMirror: mirrorFetch,
+          lookup: served(4),
+        }),
       ).rejects.toThrow('커야 합니다');
 
       // Published straight to a policy server folder.
@@ -344,6 +370,7 @@ describe('prepare-policy.mjs', () => {
         url,
         out,
         bb,
+        fetchMirror: mirrorFetch,
         lookup: served(5),
         publishTo: server,
       });
@@ -361,6 +388,7 @@ describe('prepare-policy.mjs', () => {
         url,
         out,
         bb,
+        fetchMirror: mirrorFetch,
         lookup: served(6),
         publishTo: server,
       });
@@ -379,6 +407,7 @@ describe('prepare-policy.mjs', () => {
         url,
         out,
         bb,
+        fetchMirror: mirrorFetch,
         lookup: served(7),
         mirrorFolder: mirrorDir,
         releaseState: join(dir, 'state', 'release-signing.json'),
@@ -402,9 +431,13 @@ describe('prepare-policy.mjs', () => {
       expect(readFileSync(join(mirrorDir, 'release.json'), 'utf8')).not.toBe(
         JSON.stringify(release),
       );
+      // Without a key on the server: fine while the list matches the mirror, a warning once it is behind.
+      expect(autoSign(mirrorDir, { state: join(dir, 'nothing.json'), bb })).toContain('서명됨');
+      writeFileSync(join(mirrorDir, 'latest.txt'), '9.9.11\n');
       expect(autoSign(mirrorDir, { state: join(dir, 'nothing.json'), bb })).toContain(
-        'prepare-policy -Publish',
+        '예전 버전(9.9.10)',
       );
+      writeFileSync(join(mirrorDir, 'latest.txt'), '9.9.10\n');
       expect(readdirSync(out).sort()).toEqual([
         'config.json',
         'policy-signing.json',
@@ -413,9 +446,9 @@ describe('prepare-policy.mjs', () => {
       expect(readFileSync(join(server, 'config.json'), 'utf8')).toBe(userConfig);
       // An invalid one stops before anything is signed.
       writeFileSync(join(dir, 'config.json'), '{ "agent": { "mode": "flying" } }');
-      await expect(prepare({ policy, keys, url, out, bb, lookup: served(7) })).rejects.toThrow(
-        '기본 설정(config.json)이 유효하지 않습니다',
-      );
+      await expect(
+        prepare({ policy, keys, url, out, bb, fetchMirror: mirrorFetch, lookup: served(7) }),
+      ).rejects.toThrow('기본 설정(config.json)이 유효하지 않습니다');
       rmSync(join(dir, 'config.json'));
 
       // Company skills next to the policy go along as skills.zip (ADR 0029).
@@ -430,6 +463,7 @@ describe('prepare-policy.mjs', () => {
         url,
         out,
         bb,
+        fetchMirror: mirrorFetch,
         lookup: served(8),
         publishTo: server,
       });
@@ -437,17 +471,43 @@ describe('prepare-policy.mjs', () => {
       expect(readFileSync(join(out, 'skills.zip')).subarray(0, 2).toString()).toBe('PK');
       expect(existsSync(join(server, 'skills.zip'))).toBe(true);
       writeFileSync(join(dir, 'skills', 'review', 'SKILL.md'), '앞부분 없음');
-      await expect(prepare({ policy, keys, url, out, bb, lookup: served(9) })).rejects.toThrow(
-        'review:',
-      );
+      await expect(
+        prepare({ policy, keys, url, out, bb, fetchMirror: mirrorFetch, lookup: served(9) }),
+      ).rejects.toThrow('review:');
       rmSync(join(dir, 'skills'), { recursive: true });
+
+      // With a mirror out there, the admin PC signs its release list into the deploy
+      // folder, and publishing puts it into the mirror folder next to policy/ (ADR 0028).
+      mirrorFiles = {
+        'latest.txt': '9.9.10\n',
+        'SHA256SUMS.txt': `${'c'.repeat(64)}  Blackbear-9.9.10-win-x64.zip\n`,
+      };
+      mkdirSync(join(dir, 'www', 'mirror'), { recursive: true });
+      writeFileSync(join(dir, 'www', 'mirror', 'latest.txt'), '9.9.10\n');
+      const withList = await prepare({
+        policy,
+        keys,
+        url,
+        out,
+        bb,
+        fetchMirror: mirrorFetch,
+        lookup: served(9),
+        publishTo: server,
+      });
+      expect(withList.join('\n')).toContain('미러의 버전 9.9.10을 서명한 릴리스 목록');
+      expect(withList.join('\n')).toContain('릴리스 목록도 올렸습니다');
+      const placed = JSON.parse(readFileSync(join(dir, 'www', 'mirror', 'release.json'), 'utf8'));
+      expect(JSON.parse(Buffer.from(placed.payload, 'base64url').toString('utf8')).version).toBe(
+        '9.9.10',
+      );
+      mirrorFiles = {};
 
       // An invalid policy is not signed.
       writeFileSync(policy, '{"schemaVersion":3,"bogus":true}');
-      await expect(prepare({ policy, keys, url, out, bb, lookup: served(9) })).rejects.toThrow(
-        '유효하지 않습니다',
-      );
-      expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(9);
+      await expect(
+        prepare({ policy, keys, url, out, bb, fetchMirror: mirrorFetch, lookup: served(10) }),
+      ).rejects.toThrow('유효하지 않습니다');
+      expect(readSigned(readFileSync(join(out, 'policy.json'), 'utf8')).version).toBe(10);
       // A URL that is not the policy file.
       await expect(
         prepare({ policy, keys, url: 'https://files.corp.local/blackbear/policy/', out, bb }),

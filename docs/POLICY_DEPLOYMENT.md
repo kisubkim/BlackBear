@@ -127,6 +127,7 @@ prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys
    - `policy.json`: 서명된 정책
    - `policy-signing.json`: 공개 키 + 정책 서버 주소(`remote.url`, settings의 `BB_PUBLIC_URL/policy/policy.json`)
    - `policy-signing.json`에는 업데이트 확인 미러(`updates.source`, 기본 `BB_PUBLIC_URL/mirror`)도 들어갑니다. PC는 이 미러에서 정책 키로 서명된 새 버전을 흑곰을 끝낼 때 자동으로 설치합니다(`-Mirror none`이면 넣지 않음, [ADR 0028](ADR/0028-update-notice-default.md)). 따로 만들 키는 없습니다. `-Publish`면 그 서버 미러의 릴리스 목록(`release.json`)도 같은 키로 서명하고, 이후 `make-mirror`가 새 버전을 넣을 때마다 자동으로 다시 서명합니다
+   - `release.json`: 미러(정책 서버 옆 `mirror`)의 `latest.txt`·`SHA256SUMS.txt`를 받아 정책 키로 서명한 릴리스 목록. **자동 업데이트에 꼭 필요**하며, `publish-policy`가 미러 폴더에 놓습니다. 미러에 새 버전을 넣으면 다시 실행하세요([텔레메트리·업데이트 가이드 2.1](TELEMETRY_AND_UPDATES.md#21-파일-세-개와-순서-꼭-이-순서로))
    - `config.json`(정책 원본 옆에 있거나 `-Config`로 줬을 때): `blackbear config check`로 검사한 사용자 기본 설정. `-Publish`를 쓰면 정책 서버에도 올라가고, 한 줄 설치가 함께 설치합니다
 5. 만든 정책의 서명을 공개 키로 다시 확인합니다.
 
@@ -225,6 +226,22 @@ prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys -Publish
 4. 다른 PC는 흑곰을 시작할 때, 마지막 확인에서 `refreshMinutes`(기본 60분)가 지났으면 받아 갑니다. 흑곰은 시작할 때 정책을 읽으므로 **켜 둔 흑곰은 다시 시작해야** 적용됩니다.
 
 버전은 자동으로 올라가므로 직접 정하지 않아도 됩니다.
+
+### 8.1 흑곰 새 버전을 배포할 때마다 (순서가 중요)
+
+자동 업데이트는 미러의 서명된 릴리스 목록(`release.json`)이 있어야 설치합니다. 이 목록은 미러의 `latest.txt`·`SHA256SUMS.txt`를 보고 정책 개인 키로 만듭니다. 그래서 **미러를 먼저, 목록은 그다음**입니다.
+
+```text
+① 서버      make-mirror.cmd <릴리스 파일 폴더>              미러에 새 버전 + latest.txt·SHA256SUMS.txt
+② 관리 PC   prepare-policy.cmd <policy.json> <keys 폴더>    미러 주소에서 두 파일을 읽어 release.json 서명(deploy\)
+③ 서버      publish-policy.cmd <deploy>\policy.json <deploy>\policy-signing.json
+                                                            release.json을 mirror\ 에 놓음
+```
+
+- ②의 출력에 "release.json 미러의 버전 x를 서명", ③에 "릴리스 목록도 올렸습니다(버전 x)"가 나오면 끝입니다.
+- 순서를 바꾸면(②를 ① 전에 하면) 예전 버전의 목록이 됩니다. 그러면 PC는 새 버전을 알리기만 하고 설치하지 않습니다. ②③을 다시 하면 됩니다.
+- 정책을 바꾸지 않았어도 ②③을 합니다. 정책 버전이 하나 올라가는 것은 문제없습니다.
+- 서버에 키를 두는 방식과 자세한 내용은 [텔레메트리·업데이트 설정 가이드 2.1](TELEMETRY_AND_UPDATES.md#21-파일-세-개와-순서-꼭-이-순서로)에 있습니다.
 
 ---
 

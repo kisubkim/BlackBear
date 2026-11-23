@@ -21,6 +21,7 @@
  * copied. Older versions already in the folder are kept.
  */
 
+import { Buffer } from 'node:buffer';
 import { createHash } from 'node:crypto';
 import {
   copyFileSync,
@@ -198,6 +199,16 @@ function parse(argv) {
   return out;
 }
 
+/** The version a signed release.json lists, or null without one. */
+function releaseVersion(file) {
+  try {
+    const list = JSON.parse(readFileSync(file, 'utf8'));
+    return JSON.parse(Buffer.from(list.payload, 'base64url').toString('utf8')).version ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Signs the release list for automatic updates (ADR 0028) with the key
  * prepare-policy -Publish used on this server; says what to do when there is none.
@@ -205,7 +216,16 @@ function parse(argv) {
 export function autoSign(folder, { state = RELEASE_SIGNING_STATE, bb, now = new Date() } = {}) {
   const saved = readReleaseSigning(state);
   if (!saved) {
-    return '자동 업데이트용 릴리스 목록: 이 서버에서 prepare-policy -Publish 를 한 번 실행하면 그 키로 서명되고, 이후 버전을 넣을 때마다 자동으로 다시 서명합니다.';
+    // No key on this server: the list is signed on the admin PC (prepare-policy).
+    const latest = readFileSync(join(folder, 'latest.txt'), 'utf8').trim();
+    const listed = releaseVersion(join(folder, 'release.json'));
+    if (listed === latest)
+      return `자동 업데이트용 릴리스 목록(release.json): 버전 ${latest} 서명됨`;
+    return [
+      `주의: 자동 업데이트용 릴리스 목록(release.json)이 ${listed ? `예전 버전(${listed})입니다` : '없습니다'}. 그대로면 PC는 ${latest}을 알리기만 하고 자동 설치하지 않습니다.`,
+      '  관리 PC(개인 키가 있는 곳)에서 prepare-policy를 다시 실행해 배포 폴더를 publish-policy로 올리세요(release.json이 미러 폴더에 놓임).',
+      '  이 서버에 키가 있으면 여기서 prepare-policy -Publish를 한 번 실행하면, 이후 make-mirror가 버전을 넣을 때마다 자동으로 서명합니다.',
+    ].join('\n');
   }
   try {
     const expires = daysLater(now, saved.days ?? 180);
