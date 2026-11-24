@@ -7,6 +7,7 @@
  * with WiX 5 from the repository's dotnet tool manifest (ADR 0014).
  */
 
+import { Buffer } from 'node:buffer';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -30,6 +31,16 @@ if (!existsSync(join(stage, 'app', 'blackbear.mjs'))) {
   process.exit(1);
 }
 
+// The custom action's script (ADR 0032), as -EncodedCommand (UTF-16LE base64): no file to ship.
+const removeScript = readFileSync(
+  join(root, 'tools', 'build', 'msi', 'remove-machine-install.ps1'),
+  'utf8',
+)
+  .split(/\r?\n/)
+  .filter((line) => !line.startsWith('#'))
+  .join('\n');
+const removeCommand = Buffer.from(removeScript, 'utf16le').toString('base64');
+
 const run = (args) => execFileSync('dotnet', args, { cwd: root, stdio: 'inherit' });
 run(['tool', 'restore']);
 run([
@@ -42,6 +53,8 @@ run([
   'x64',
   '-d',
   `Version=${version}`,
+  '-d',
+  `RemoveMachineInstallCommand=${removeCommand}`,
   '-bindpath',
   `stage=${join(stage, 'app')}`,
   '-bindpath',

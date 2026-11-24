@@ -2,8 +2,10 @@
   Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 
   Blackbear MSI (ADR 0014, 0032). Built by tools/build/msi.mjs with WiX 5
-  (MS-RL; pinned in dotnet-tools.json). No custom actions: the MSI holds only
-  Blackbear's files and standard Windows Installer tables, no WiX binaries.
+  (MS-RL; pinned in dotnet-tools.json). The MSI holds Blackbear's files and
+  standard Windows Installer tables, no WiX binaries. Its one custom action runs
+  Windows PowerShell (remove-machine-install.ps1), only to move an older PC-wide
+  installation over (ADR 0032).
 
   Per user by default (ADR 0032): the same folder as the one-line install, no
   administrator rights, and Blackbear can update itself with the next MSI.
@@ -42,6 +44,32 @@
     <!-- A company policy (POLICYDIR) is for the whole PC: the install is then PC-wide, as before ADR 0032. -->
     <SetProperty Id="ALLUSERS" Value="1" Before="FindRelatedProducts" Sequence="both" Condition="POLICYDIR" />
     <Launch Condition="Privileged OR NOT POLICYDIR" Message="POLICYDIR (company policy) needs administrator rights: run msiexec as administrator." />
+
+    <!--
+      An older PC-wide installation (0.9.3 or older, C:\Program Files\Blackbear)
+      sits in the system PATH and would keep running instead of a per-user one.
+      Found by its file; [%ProgramW6432] is the real Program Files even per user.
+    -->
+    <Property Id="OLDMACHINE">
+      <DirectorySearch Id="OldMachineDir" Path="[%ProgramW6432]\Blackbear" Depth="0">
+        <FileSearch Id="OldMachineFile" Name="blackbear.mjs" />
+      </DirectorySearch>
+    </Property>
+    <!-- With a screen (double-click), it is removed first: a question, then administrator approval. -->
+    <SetProperty Id="_BBSCREEN" Value="1" Before="LaunchConditions" Sequence="ui" />
+    <SetProperty Id="BBPOWERSHELL" Value="[System64Folder]WindowsPowerShell\v1.0\powershell.exe" Before="RemoveMachineInstall" Sequence="ui" />
+    <CustomAction Id="RemoveMachineInstall" Property="BBPOWERSHELL" ExeCommand="-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand $(RemoveMachineInstallCommand)" Execute="immediate" Return="ignore" />
+    <!-- The execute sequence searches again; an emptied value means "removed unless found again". -->
+    <SetProperty Id="OLDMACHINE" Value="{}" After="RemoveMachineInstall" Sequence="ui" Condition="OLDMACHINE" />
+    <InstallUISequence>
+      <Custom Action="RemoveMachineInstall" After="CostFinalize" Condition="OLDMACHINE AND NOT (ALLUSERS = 1) AND NOT Installed" />
+    </InstallUISequence>
+    <!--
+      Still there (refused, failed, or a silent install): stop rather than put a
+      second copy beside it. _BBSCREEN is private, so it is set only in the UI
+      sequence, where the removal is still to come.
+    -->
+    <Launch Condition="NOT OLDMACHINE OR _BBSCREEN OR ALLUSERS = 1 OR Installed" Message="An older PC-wide Blackbear (C:\Program Files\Blackbear) is still installed and would run instead of this one. Remove it in Settings > Apps (administrator), or install with the one-line installer, then run this again." />
 
     <!-- Per user, Windows Installer puts this under %LOCALAPPDATA%\Programs. -->
     <StandardDirectory Id="ProgramFiles64Folder">

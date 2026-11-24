@@ -6,6 +6,18 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-24 · MSI가 예전 PC 전체 설치를 옮김 (ADR 0032 보완)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 두 번 눌러 MSI를 설치할 때 예전 PC 전체 설치가 있으면 확인하고 지우기(승인 창은 그 경우에만, 없으면 바로 설치).
+- 산출
+  - MSI가 `[%ProgramW6432]\Blackbear\blackbear.mjs`로 예전 설치를 찾음(AppSearch, 사용자 단위에서도 실제 Program Files)
+  - 화면 단계의 사용자 지정 동작(Windows PowerShell, `tools/build/msi/remove-machine-install.ps1`을 `-EncodedCommand`로): 안내 창 → 승인 창 → `msiexec /x`
+  - 실제 설치 직전에 다시 찾아 남아 있으면 설치하지 않고 안내(승인 거절, 실패, `/qn`)
+  - ADR 0014의 "사용자 지정 동작 없음"에 예외 하나(Binary 테이블은 없음)
+- 확인: 설치하지 않는 시험 MSI로 `[%ProgramW6432]` 경로 검색이 사용자 단위에서도 실제 Program Files를 찾는 것, `/qn`에서 예전 설치가 있으면 막히고 아무것도 설치되지 않는 것(1603). MSI 표의 순서·조건과 넣은 스크립트(디코드 후 구문 검사). 실제 제거 흐름은 수동 점검 목록에 둠.
+- 의존성 변경: 없음.
+
 ## 2026-11-24 · 0.9.4 릴리스
 
 - 사람의 결정: 커밋·병합하고 0.9.4 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).

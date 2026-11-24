@@ -36,7 +36,7 @@
 
 설치하면 `blackbear` 명령이 생깁니다. 다른 프로그램과 이름이 겹치지 않으면 짧은 이름 `bb`도 쓸 수 있습니다.
 
-0.9.4부터 Windows의 한 줄 설치와 MSI는 같은 곳(`%LOCALAPPDATA%\Programs\Blackbear`)에 설치됩니다. 예전 PC 전체 설치(`C:\Program Files\Blackbear`)가 있는 PC에서 한 줄 설치를 다시 하면, 관리자 승인을 한 번 받아 그것을 지우고 옮깁니다(설정·정책은 남음).
+0.9.4부터 Windows의 한 줄 설치와 MSI는 같은 곳(`%LOCALAPPDATA%\Programs\Blackbear`)에 설치됩니다. 예전 PC 전체 설치(`C:\Program Files\Blackbear`)가 있는 PC에서 한 줄 설치를 다시 하면, 관리자 승인을 한 번 받아 그것을 지우고 옮깁니다(설정·정책은 남음). 0.9.5부터는 MSI를 두 번 눌러 설치해도 같습니다: 안내 창과 승인 창이 한 번씩 뜨고, 예전 설치가 없는 PC에서는 아무 창 없이 바로 설치됩니다.
 
 ### 관리자 정책
 

@@ -21,7 +21,7 @@
 - **도구**: WiX Toolset **5.0.2**를 저장소의 dotnet 도구 목록(`dotnet-tools.json`)에 고정합니다.
   - WiX 6 이상은 공식 바이너리에 "Open Source Maintenance Fee" 계약이 붙습니다. 수익을 내는 사용자는 월 사용료를 내야 합니다.
   - 5.0.2는 MS-RL 라이선스만 적용되어 이 조건이 없습니다.
-- **사용자 정의 동작(custom action) 없음**: MSI에는 흑곰 파일과 Windows Installer 표준 테이블만 들어갑니다(`CustomAction`·`Binary` 테이블 없음).
+- **사용자 정의 동작(custom action) 없음**: MSI에는 흑곰 파일과 Windows Installer 표준 테이블만 들어갑니다(`CustomAction`·`Binary` 테이블 없음). 예외: 0.9.4부터 예전 PC 전체 설치를 지우는 동작 하나가 Windows PowerShell을 실행합니다([ADR 0032](0032-one-install-location.md)). `Binary` 테이블은 여전히 없습니다.
   - 그래서 WiX 바이너리를 우리 MSI로 배포하지 않으므로, MS-RL의 상호주의 조건이 MSI에 걸리지 않습니다.
 - **PC 전체 설치**(관리자 권한, `msiexec /i ... /qn`):
   - 프로그램은 `C:\Program Files\Blackbear`에 설치하고, 시스템 PATH **맨 끝**에 추가합니다(Environment 테이블).
