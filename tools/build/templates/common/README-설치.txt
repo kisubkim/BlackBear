@@ -19,8 +19,9 @@ Node.js 실행 파일(v{{NODE_VERSION}})이 함께 들어 있어 따로 설치�
    예시: examples/admin-policy.example.json
 
 3. 사용자 설정
-   설치 시 ~/.blackbear/config.json 이 없으면 examples/config.example.json(vLLM)으로 만듭니다.
-   provider.baseUrl 과 provider.model 을 사내 서버에 맞게 고치세요.
+   설치는 ~/.blackbear/config.json 을 만들지 않습니다. 처음 실행할 때 정책 옆에 회사 기본 설정
+   (config.json)이 있으면 그것으로 시작하고, 없으면 대화 화면에서 /server add 로 서버를 등록하라고 안내합니다.
+   직접 만들려면 examples/config.example.json(vLLM)을 복사해 provider.baseUrl 과 provider.model 을 고치세요.
    Ollama, llama.cpp 는 examples/config.ollama.example.json, config.llamacpp.example.json 참고.
 
 4. 확인

@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { seedUserConfig } from './seed-config.js';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import {
   Logger,
@@ -24,7 +24,6 @@ import {
   resolvePolicy,
   systemPolicyPath,
   userHomeDir,
-  UserConfigSchema,
 } from '@blackbear/policy';
 import type {
   AdminPolicyLoad,
@@ -94,29 +93,6 @@ function applyOverrides(config: UserConfig, options: RuntimeOptions): UserConfig
   const agent = { ...config.agent };
   if (options.mode !== undefined) agent.mode = options.mode;
   return { ...config, provider, logging, agent };
-}
-
-/**
- * First run (ADR 0027): with no user config yet, the admin's `config.json`
- * in the policy folder is copied to it. The file is plain (unsigned): a user
- * config can only narrow the policy, so it needs no protection.
- */
-function seedUserConfig(userPath: string, policyDir: string, notices: string[]): void {
-  const seed = join(policyDir, 'config.json');
-  if (existsSync(userPath) || !existsSync(seed) || resolve(seed) === resolve(userPath)) return;
-  try {
-    const text = readFileSync(seed, 'utf8').replace(/^\uFEFF/, '');
-    if (!UserConfigSchema.safeParse(JSON.parse(text)).success) {
-      notices.push(`관리자 기본 설정이 올바르지 않아 쓰지 않았습니다: ${seed}`);
-      return;
-    }
-    mkdirSync(dirname(userPath), { recursive: true });
-    // wx: never over a config that appeared meanwhile; owner-only where the OS has modes.
-    writeFileSync(userPath, text, { flag: 'wx', mode: 0o600 });
-    notices.push(`관리자 기본 설정으로 시작합니다: ${userPath}`);
-  } catch {
-    notices.push(`관리자 기본 설정을 복사하지 못했습니다: ${seed}`);
-  }
 }
 
 /**

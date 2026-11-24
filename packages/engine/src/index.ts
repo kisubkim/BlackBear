@@ -7,3 +7,4 @@ export * from './session.js';
 export * from './tasks.js';
 export * from './remote-policy.js';
 export * from './server.js';
+export * from './seed-config.js';

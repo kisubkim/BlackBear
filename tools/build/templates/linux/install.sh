@@ -3,7 +3,8 @@
 # Blackbear installer for Linux (per user, no root).
 #   - Copies the program to ~/.local/share/blackbear (or $BLACKBEAR_INSTALL_DIR).
 #   - Links ~/.local/bin/blackbear (or $BLACKBEAR_BIN_DIR), and "bb" only when no other bb exists.
-#   - Creates ~/.blackbear/config.json from the example if missing.
+#   - Leaves the user config alone: the first run starts from the admin's config.json
+#     next to the policy, or with the "/server add" guide (ADR 0027, 0031).
 # User data in ~/.blackbear (settings, sessions, logs) is never removed.
 set -eu
 
@@ -33,15 +34,12 @@ else
   ln -sf "$DIR/blackbear" "$BIN/bb"
 fi
 
-# Settings: created once from the example, never overwritten.
-CONF_DIR=$HOME/.blackbear
-if [ ! -f "$CONF_DIR/config.json" ]; then
-  mkdir -p "$CONF_DIR"
-  chmod 700 "$CONF_DIR"
-  cp "$SRC/examples/config.example.json" "$CONF_DIR/config.json"
-  echo "설정 파일을 만들었습니다: $CONF_DIR/config.json (provider.baseUrl과 model을 사내 서버에 맞게 고치세요)"
+# Settings: not created here. The first run copies the company config.json
+# next to the policy, or starts with the "/server add" guide (ADR 0031).
+if [ -f "$HOME/.blackbear/config.json" ]; then
+  echo "기존 설정 파일을 그대로 둡니다: $HOME/.blackbear/config.json"
 else
-  echo "기존 설정 파일을 그대로 둡니다: $CONF_DIR/config.json"
+  echo "설정 파일은 처음 실행할 때 만들어집니다(회사 기본 설정이 있으면 그것으로, 없으면 /server add 안내)."
 fi
 
 case ":$PATH:" in

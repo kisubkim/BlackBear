@@ -26,7 +26,7 @@ try {
   # 1. Install
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pkg.FullName 'install.ps1') -Dir $inst -NoPath | Out-Null
   if (-not (Test-Path (Join-Path $inst 'blackbear.mjs'))) { Fail 'program not installed' }
-  if (-not (Test-Path (Join-Path $env:USERPROFILE '.blackbear\config.json'))) { Fail 'config.json not created' }
+  if (Test-Path (Join-Path $env:USERPROFILE '.blackbear\config.json')) { Fail 'install created config.json' }
   if (-not (Test-Path (Join-Path $inst 'sbom.cdx.json'))) { Fail 'SBOM not installed' }
   if ($otherBb.Count -eq 0 -and -not (Test-Path (Join-Path $inst 'bb.cmd'))) { Fail 'bb not registered without a conflict' }
   Write-Host 'ok install'
@@ -56,6 +56,8 @@ try {
   Write-Host 'ok bb conflict'
 
   # 4. Uninstall (the folder itself goes a moment later), user data stays, user PATH unchanged.
+  New-Item -ItemType Directory -Force (Join-Path $env:USERPROFILE '.blackbear') | Out-Null
+  Set-Content -Encoding ascii (Join-Path $env:USERPROFILE '.blackbear\config.json') '{}'
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $inst 'uninstall.ps1') -Dir $inst | Out-Null
   Start-Sleep -Seconds 4
   if (Test-Path (Join-Path $inst 'blackbear.mjs')) { Fail 'program left' }

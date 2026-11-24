@@ -5,7 +5,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { NO_SERVER_GUIDE, createProvider, createSession, loadRuntime } from '@blackbear/engine';
+import {
+  EXAMPLE_CONFIG,
+  NO_SERVER_GUIDE,
+  createProvider,
+  createSession,
+  loadRuntime,
+} from '@blackbear/engine';
 import type { Io } from '@blackbear/engine';
 
 const SERVER = 'http://llm.example.internal:8000/v1';
@@ -99,6 +105,66 @@ describe('admin defaults (ADR 0027)', () => {
     expect(existsSync(join(h.home, 'config.json'))).toBe(false);
     expect(rt.notices[0]).toContain('올바르지 않아');
     expect(readFileSync(join(h.policyDir, 'config.json'), 'utf8')).toContain('flying');
+  });
+
+  it('keeps the shipped example and EXAMPLE_CONFIG the same', () => {
+    const shipped: unknown = JSON.parse(
+      readFileSync(join(__dirname, '..', '..', '..', 'examples', 'config.example.json'), 'utf8'),
+    );
+    expect(shipped).toEqual(EXAMPLE_CONFIG);
+  });
+
+  it("replaces an untouched installer example with the admin's config, keeping a backup", () => {
+    const seed = { provider: { server: 'vllm', baseUrl: SERVER, model: 'gpt-oss' } };
+    const h = setup({ seed, user: EXAMPLE_CONFIG });
+    const rt = h.load();
+    const userPath = join(h.home, 'config.json');
+    expect(JSON.parse(readFileSync(userPath, 'utf8'))).toEqual(seed);
+    expect(JSON.parse(readFileSync(`${userPath}.example-backup`, 'utf8'))).toEqual(EXAMPLE_CONFIG);
+    expect(rt.config.provider).toMatchObject({ baseUrl: SERVER, model: 'gpt-oss' });
+    expect(rt.notices[0]).toContain('관리자 기본 설정과 합쳤습니다');
+    // Done once: the next start leaves the file alone.
+    expect(h.load().notices).toEqual([]);
+  });
+
+  it("merges an edited example: the admin's server, the person's own values, the admin's other keys", () => {
+    const h = setup({
+      seed: {
+        provider: { server: 'vllm', baseUrl: SERVER, model: 'gpt-oss' },
+        agent: { mode: 'plan' },
+        ui: { markdown: false },
+      },
+      user: { ...EXAMPLE_CONFIG, agent: { mode: 'auto-edit' } },
+    });
+    const rt = h.load();
+    expect(rt.config.provider).toMatchObject({ baseUrl: SERVER, model: 'gpt-oss' });
+    expect(rt.config.agent.mode).toBe('auto-edit');
+    expect(rt.config.ui.markdown).toBe(false);
+    expect(rt.config.restrictions.approval.read).toBe('ask');
+  });
+
+  it('drops the example server without an admin config, so the admin default applies', () => {
+    const h = setup({
+      defaults: { provider: { server: 'vllm', baseUrl: SERVER, model: 'gpt-oss' } },
+      user: EXAMPLE_CONFIG,
+    });
+    const rt = h.load();
+    expect(rt.config.provider).toMatchObject({ baseUrl: SERVER, model: 'gpt-oss' });
+    expect(rt.notices[0]).toContain('LLM 서버(http://10.0.0.5:8000/v1)를 지웠습니다');
+    const saved = JSON.parse(readFileSync(join(h.home, 'config.json'), 'utf8')) as {
+      provider: Record<string, unknown>;
+    };
+    expect(saved.provider['baseUrl']).toBeUndefined();
+    expect(saved.provider['timeoutMs']).toBe(60000);
+  });
+
+  it("leaves a config with the person's own server alone", () => {
+    const user = { ...EXAMPLE_CONFIG, provider: { ...EXAMPLE_CONFIG.provider, baseUrl: SERVER } };
+    const h = setup({ seed: { provider: { baseUrl: SERVER, model: 'gpt-oss' } }, user });
+    const rt = h.load();
+    expect(rt.config.provider.model).toBe(EXAMPLE_CONFIG.provider.model);
+    expect(rt.notices).toEqual([]);
+    expect(existsSync(join(h.home, 'config.json.example-backup'))).toBe(false);
   });
   it('starts without any server on the interactive path, and says to add one', async () => {
     const h = setup();

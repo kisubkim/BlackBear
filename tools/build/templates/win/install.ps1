@@ -3,7 +3,8 @@
 #   - Copies the program to %LOCALAPPDATA%\Programs\Blackbear (or -Dir).
 #   - Adds that folder to the user PATH.
 #   - Registers the short command "bb" only when no other "bb" exists.
-#   - Creates %USERPROFILE%\.blackbear\config.json from the example if missing.
+#   - Leaves the user config alone: the first run starts from the admin's config.json
+#     next to the policy, or with the "/server add" guide (ADR 0027, 0031).
 # User data in %USERPROFILE%\.blackbear (settings, sessions, logs) is never removed.
 
 param(
@@ -55,15 +56,13 @@ if ($others.Count -gt 0) {
   Write-Host "이미 다른 bb 명령이 있어($($others[0].Source)) bb는 등록하지 않았습니다. blackbear 로 실행하세요." -ForegroundColor Yellow
 }
 
-# Settings: created once from the example, never overwritten.
-$userDir = Join-Path $env:USERPROFILE '.blackbear'
-$config = Join-Path $userDir 'config.json'
-if (-not (Test-Path $config)) {
-  New-Item -ItemType Directory -Force $userDir | Out-Null
-  Copy-Item (Join-Path $src 'examples\config.example.json') $config
-  Write-Host "설정 파일을 만들었습니다: $config (provider.baseUrl과 model을 사내 서버에 맞게 고치세요)"
-} else {
+# Settings: not created here. The first run copies the company config.json
+# next to the policy, or starts with the "/server add" guide (ADR 0031).
+$config = Join-Path $env:USERPROFILE '.blackbear\config.json'
+if (Test-Path $config) {
   Write-Host "기존 설정 파일을 그대로 둡니다: $config"
+} else {
+  Write-Host '설정 파일은 처음 실행할 때 만들어집니다(회사 기본 설정이 있으면 그것으로, 없으면 /server add 안내).'
 }
 
 # A PC-wide (MSI) installation is in the system PATH, which comes before the user PATH.

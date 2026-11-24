@@ -22,7 +22,7 @@ PKG=$(find "$WORK" -maxdepth 1 -type d -name 'Blackbear-*' | head -n 1)
 "$PKG/install.sh" > "$WORK/install.log"
 [ -x "$BLACKBEAR_BIN_DIR/blackbear" ] || fail "blackbear link missing"
 [ -L "$BLACKBEAR_BIN_DIR/bb" ] || fail "bb not registered without a conflict"
-[ -f "$HOME/.blackbear/config.json" ] || fail "config.json not created"
+[ ! -f "$HOME/.blackbear/config.json" ] || fail "install created config.json"
 [ -f "$BLACKBEAR_INSTALL_DIR/sbom.cdx.json" ] || fail "SBOM not installed"
 [ -f "$BLACKBEAR_INSTALL_DIR/docs/USER_GUIDE.md" ] || fail "user guide not installed"
 echo "ok install"
@@ -50,6 +50,7 @@ grep -q '이미 다른 bb 명령이 있어' "$WORK/install2.log" || fail "no con
 echo "ok bb conflict"
 
 # 4. Uninstall: program and links go, user data stays.
+mkdir -p "$HOME/.blackbear" && echo '{}' > "$HOME/.blackbear/config.json"
 "$BLACKBEAR_INSTALL_DIR/uninstall.sh" > /dev/null
 [ ! -e "$BLACKBEAR_INSTALL_DIR" ] || fail "install dir left"
 [ ! -e "$BLACKBEAR_BIN_DIR/blackbear" ] || fail "blackbear link left"

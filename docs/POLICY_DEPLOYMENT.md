@@ -75,7 +75,7 @@ C:\BlackbearAdmin\
 }
 ```
 
-**사용자 기본 설정(선택)**: 정책 원본 옆에 `config.json`(예: `examples/config.company-default.example.json`)을 두면, 정책과 함께 **평문으로** 배포됩니다. 흑곰을 처음 실행하는 사용자에게 자기 설정 파일이 없으면, 이 파일을 복사해 시작합니다. 사용자 설정은 정책을 좁히기만 하므로 서명하지 않습니다. 서버 주소는 이 파일보다 정책의 `defaults.provider`에 두는 것이 좋습니다. 그래야 나중에 정책만 바꿔 서버를 옮길 수 있습니다.
+**사용자 기본 설정(선택)**: 정책 원본 옆에 `config.json`(예: `examples/config.company-default.example.json`)을 두면, 정책과 함께 **평문으로** 배포됩니다. 흑곰을 처음 실행하는 사용자에게 자기 설정 파일이 없으면, 이 파일을 복사해 시작합니다. 0.9.2까지의 zip 설치가 만들어 둔 예시 설정(`10.0.0.5` 서버)이 있으면, 0.9.3부터는 시작할 때 이 파일과 합칩니다. 이전 파일은 `config.json.example-backup`으로 남습니다([ADR 0031](ADR/0031-installer-example-config.md)). 사용자 설정은 정책을 좁히기만 하므로 서명하지 않습니다. 서버 주소는 이 파일보다 정책의 `defaults.provider`에 두는 것이 좋습니다. 그래야 나중에 정책만 바꿔 서버를 옮길 수 있습니다.
 
 ```bat
 blackbear config check C:\BlackbearAdmin\config.json
