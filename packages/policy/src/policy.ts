@@ -142,6 +142,8 @@ export interface PolicySource {
   path: string;
   /** True when the admin path came from the developer override env var. */
   override?: boolean;
+  /** The person's own policy in personal mode (ADR 0033), not a company's. */
+  personal?: boolean;
   /** Schema version of the loaded file (older versions are converted to the current one). */
   schemaVersion?: 1 | 2 | 3;
   /** Set for a signed policy that passed verification (ADR 0012). */

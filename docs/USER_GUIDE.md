@@ -25,16 +25,18 @@
 
 ### 설치
 
-| 환경                  | 방법                                                                                                     |
-| --------------------- | -------------------------------------------------------------------------------------------------------- |
-| Windows (한 줄)       | PowerShell에서 `irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 \| iex`    |
-| Windows (MSI, 관리자) | `msiexec /i Blackbear-<버전>-x64.msi` (회사 배포 도구로 설치되는 경우가 많습니다)                        |
-| Windows x64           | 배포 zip을 풀고 `install.cmd` 실행(관리자 권한 불필요). Node.js가 들어 있어 따로 설치하지 않아도 됩니다. |
-| Linux (한 줄)         | `curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh \| sh`              |
-| Linux x64             | tar.gz를 풀고 `./install.sh` (glibc 2.28 이상)                                                           |
-| 개발용                | 저장소에서 `npm install && npm run build` 후 `node packages/cli/dist/bin.js`                             |
+| 환경            | 방법                                                                                                      |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| Windows (한 줄) | PowerShell에서 `irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 \| iex`     |
+| Windows (MSI)   | MSI를 두 번 눌러 설치(관리자 권한 불필요, 한 줄 설치와 같은 곳). 회사 배포 도구는 PC 전체로 설치하기도 함 |
+| Windows x64     | 배포 zip을 풀고 `install.cmd` 실행(관리자 권한 불필요). Node.js가 들어 있어 따로 설치하지 않아도 됩니다.  |
+| Linux (한 줄)   | `curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh \| sh`               |
+| Linux x64       | tar.gz를 풀고 `./install.sh` (glibc 2.28 이상)                                                            |
+| 개발용          | 저장소에서 `npm install && npm run build` 후 `node packages/cli/dist/bin.js`                              |
 
 설치하면 `blackbear` 명령이 생깁니다. 다른 프로그램과 이름이 겹치지 않으면 짧은 이름 `bb`도 쓸 수 있습니다.
+
+0.9.4부터 Windows의 한 줄 설치와 MSI는 같은 곳(`%LOCALAPPDATA%\Programs\Blackbear`)에 설치됩니다. 예전 PC 전체 설치(`C:\Program Files\Blackbear`)가 있는 PC에서 한 줄 설치를 다시 하면, 관리자 승인을 한 번 받아 그것을 지우고 옮깁니다(설정·정책은 남음).
 
 ### 관리자 정책
 
@@ -46,6 +48,24 @@
 | Linux   | `/etc/blackbear/policy.json`           |
 
 관리자는 압축 안의 `install-policy.cmd`(Windows, 관리자 권한) 또는 `sudo ./install-policy.sh`(Linux)로 정책을 배포합니다. 이 방법으로 두면 사용자가 정책을 바꿀 수 없고 `doctor`에 "관리형"으로 나옵니다. 시험용으로는 시스템 정책이 없는 PC에서 환경 변수 `BLACKBEAR_ADMIN_POLICY=<정책 파일 경로>`로 지정할 수 있습니다. 정책 형식은 [README](../README.md#1-관리자-정책)를 참고하세요.
+
+### 개인 모드 (회사 정책이 없는 PC)
+
+회사 밖에서 혼자 쓰는 PC처럼 관리자 정책이 아예 없으면, 사용자가 정책을 정해 쓸 수 있습니다([ADR 0033](ADR/0033-personal-mode.md)). **그 정책의 책임은 사용자에게 있습니다.**
+
+- 켜기: `blackbear personal on` 또는 대화 화면의 `/personal on`. 흑곰을 다시 시작하면 적용되고, 상태줄에 "개인 모드"가 늘 보입니다.
+- 시작 설정: 읽기·편집·git 도구, 커밋은 승인, 명령 실행 꺼짐. `/server add`로 넣은 서버는 개인 정책의 허용 목록에 더해집니다.
+- 더 넓히려면 `~/.blackbear/personal-policy.json`을 고칩니다(형식은 관리자 정책과 같음).
+- 끄기: `/personal off`(파일은 `.off`로 남아 다시 켜면 그대로 씀). 상태: `/personal`.
+- 회사 정책, 회사 공개 키(`policy-signing.json`), 차단 파일(`no-personal-mode`)이 정책 폴더에 있으면 쓸 수 없습니다. 회사 PC는 회사 정책을 따릅니다.
+
+### 설정 백업과 복원
+
+원격으로 정책·설정이 바뀌기 전에 지금 상태를 남겨 둘 수 있습니다([ADR 0034](ADR/0034-backup-restore.md)).
+
+- `/backup` 또는 `blackbear backup`: 사용자 설정(`config.json`, 개인 정책, 정책 상태)과 정책 폴더(`policy.json`, `policy-signing.json`, `config.json`, `skills.zip`)를 `~/.blackbear/backups/`에 파일 하나로 남깁니다.
+- `/backup list`: 백업 목록(최근 것부터 번호).
+- `/restore <번호|파일>`: 되돌립니다. 지금 상태를 먼저 새로 백업하므로 복원도 되돌릴 수 있습니다. 정책 폴더는 관리자 권한이 필요해, 권한이 없으면 파일을 따로 두고 관리자 명령을 알려 줍니다. 흑곰을 다시 시작하면 적용됩니다.
 
 ### 서버 연결과 점검
 
@@ -143,6 +163,8 @@ blackbear                                # 대화 화면 실행
 | `/diagram [번호]`                                           | 답변의 Mermaid 그림을 브라우저에서 보기 (1 = 마지막 그림)                                                                         |
 | `/copy [번호\|code]`                                        | 마지막(또는 N번째 전) 답변 원문이나 마지막 코드 블록을 클립보드에 복사                                                            |
 | `/alerts`                                                   | 알림 목록(F2와 같음)                                                                                                              |
+| `/personal [on\|off]`                                       | 개인 모드(회사 정책이 없는 PC에서 사용자가 정책을 정함)                                                                           |
+| `/backup [list]` · `/restore <번호\|파일>`                  | 사용자 설정·정책 폴더 백업, 백업 목록 · 되돌리기                                                                                  |
 | `/exit`                                                     | 종료                                                                                                                              |
 
 ---
@@ -350,7 +372,8 @@ blackbear                                # 대화 화면 실행
 - 성능 수치는 기본으로 PC 밖으로 나가지 않습니다. 관리자가 사내 수집기를 정했을 때만 이름·수·시간만 보냅니다(질문·코드는 보내지 않음).
 - `blackbear doctor`: 정책, 서버 연결, 명령 실행 격리, 세션 DB, 로그, 수집기, 검색 서비스를 점검합니다. 실패가 있으면 종료 코드 1입니다.
 - 로그: `~/.blackbear/logs/blackbear-날짜.log`. 질문·코드·비밀값은 기록하지 않습니다. 보존 기간(기본 30일)이 지나면 지워집니다.
-- **새 버전**: 관리자가 업데이트 확인을 켠 경우, 새 버전이 있으면 알림(F2)에 "새 버전 … · 터미널에서 blackbear update"가 뜹니다. 흑곰 창을 모두 닫고 터미널에서 `blackbear update`를 실행하면 받아서 확인한 뒤 설치합니다(`blackbear update check`는 확인만). 알림을 끄려면 사용자 설정 `updates.notify: false`.
+- **새 버전**: 관리자가 업데이트 확인을 켠 경우, 새 버전이 있으면 알림(F2)에 "새 버전 … · 터미널에서 blackbear update"가 뜹니다. 흑곰 창을 모두 닫고 터미널에서 `blackbear update`를 실행하면 받아서 확인한 뒤 설치합니다(`blackbear update check`는 확인만).
+- **업데이트 방식 바꾸기**: `/config update notify`는 관리자가 자동 설치를 켜도 이 PC는 알리기만 합니다. `/config update quiet`는 알림도 숨깁니다(확인은 계속). `/config update default`는 관리자 설정대로입니다. 관리자 설정보다 넓힐 수는 없습니다. 개인 모드에서는 `/config update notify <미러 주소>`처럼 직접 정합니다.
 
 ---
 
@@ -379,9 +402,9 @@ blackbear                                # 대화 화면 실행
 
 | 증상                                 | 확인할 것                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "관리자 정책이 없어 기본 거부"       | 정책 파일 위치, 또는 시험용 `BLACKBEAR_ADMIN_POLICY`                                                                                                                                                                                                                                                                          |
+| "관리자 정책이 없어 기본 거부"       | 정책 파일 위치, 시험용 `BLACKBEAR_ADMIN_POLICY`, 회사 밖 개인 PC라면 `/personal on`                                                                                                                                                                                                                                           |
 | 서버에 연결되지 않음                 | `blackbear doctor`의 서버 연결 항목, 정책의 허용 엔드포인트, 방화벽                                                                                                                                                                                                                                                           |
-| 새로 설치했는데 버전이 그대로        | PC 전체 설치(MSI, `C:\Program Files\Blackbear`)가 있으면 그쪽이 사용자 설치보다 먼저 실행됩니다. `where blackbear`로 확인하고, 새 버전은 MSI로 설치하세요(사내 미러의 한 줄 설치는 0.8.6부터 MSI를 알아서 올림)                                                                                                               |
+| 새로 설치했는데 버전이 그대로        | PC 전체 설치(`C:\Program Files\Blackbear`)가 있으면 그쪽이 사용자 설치보다 먼저 실행됩니다. `where blackbear`로 확인하세요. 0.9.4부터 한 줄 설치는 관리자 승인을 받아 PC 전체 설치를 지우고 사용자 설치로 옮깁니다                                                                                                            |
 | https 서버에서 인증서 오류           | 흑곰은 운영체제의 인증서 저장소(Windows 인증서 저장소, Linux 시스템 CA)를 믿습니다. 사내 CA 인증서가 그 저장소에 있는지 IT에 확인하세요. 저장소에 넣지 않고 하나만 더하려면 `NODE_EXTRA_CA_CERTS=<CA 파일>`, 운영체제 저장소를 쓰지 않으려면 `BLACKBEAR_SYSTEM_CA=0`                                                          |
 | 모델이 파일을 못 읽음                | 서버의 도구 호출 설정(vLLM `--enable-auto-tool-choice`), 사용자 설정 `provider.toolCalling: true`                                                                                                                                                                                                                             |
 | 파일이 "민감 파일"로 거부됨          | 정상 동작입니다. 내장·관리자 목록의 파일은 설정으로 풀 수 없습니다                                                                                                                                                                                                                                                            |

@@ -297,8 +297,18 @@ export interface TerminalSetupPort {
   apply(): Promise<TerminalSetupPlan>;
 }
 
+/** Personal mode and backups (ADR 0033, 0034); each returns the text to show or throws. */
+export interface MaintenancePort {
+  personal(action: 'on' | 'off' | 'status'): string;
+  backup(): string;
+  backups(): string;
+  restore(which: string): string;
+}
+
 export interface AppContext {
   agent: Agent;
+  /** `/personal`, `/backup`, `/restore`; null where they are not offered. */
+  maintenance: MaintenancePort | null;
   sandbox: SandboxPort | null;
   /** Shift+Enter setup of the terminal (`/terminal-setup`); null where not offered. */
   terminalSetup: TerminalSetupPort | null;
@@ -1782,6 +1792,64 @@ const terminalSetup: SlashCommand<AppContext> = {
   },
 };
 
+/** Runs a maintenance step and prints its result or why it failed. */
+function maintain(ctx: AppContext, io: CommandIo, step: (port: MaintenancePort) => string): void {
+  const port = ctx.maintenance;
+  if (!port) {
+    io.print('info', '이 실행에서는 쓸 수 없습니다.');
+    return;
+  }
+  try {
+    io.print('info', step(port));
+  } catch (err) {
+    io.print('error', err instanceof Error ? err.message : String(err));
+  }
+}
+
+const personal: SlashCommand<AppContext> = {
+  name: 'personal',
+  args: '[on|off]',
+  description: '개인 모드: 회사 정책이 없는 PC에서 사용자가 정책을 정함(책임도 사용자)',
+  runsBare: true,
+  complete: (prefix) =>
+    [
+      { value: 'on', label: 'on', description: '개인 모드 켜기(다시 시작하면 적용)' },
+      { value: 'off', label: 'off', description: '개인 모드 끄기(정책 파일은 남김)' },
+    ].filter((i) => i.value.startsWith(prefix)),
+  run: (args, ctx, io) => {
+    const a = args.trim();
+    if (a !== '' && a !== 'on' && a !== 'off' && a !== 'status') {
+      io.print('error', '사용법: /personal [on|off]');
+      return;
+    }
+    maintain(ctx, io, (port) => port.personal(a === '' ? 'status' : a));
+  },
+};
+
+const backup: SlashCommand<AppContext> = {
+  name: 'backup',
+  args: '[list]',
+  description: '사용자 설정·정책 폴더 백업 (list: 백업 목록)',
+  runsBare: true,
+  complete: (prefix) =>
+    [{ value: 'list', label: 'list', description: '백업 목록' }].filter((i) =>
+      i.value.startsWith(prefix),
+    ),
+  run: (args, ctx, io) =>
+    maintain(ctx, io, (port) => (args.trim() === 'list' ? port.backups() : port.backup())),
+};
+
+const restore: SlashCommand<AppContext> = {
+  name: 'restore',
+  args: '<번호|파일>',
+  description: '백업한 설정·정책으로 되돌리기(지금 상태는 먼저 백업)',
+  runsBare: true,
+  run: (args, ctx, io) => {
+    const which = args.trim();
+    maintain(ctx, io, (port) => (which === '' ? port.backups() : port.restore(which)));
+  },
+};
+
 const exit: SlashCommand<AppContext> = {
   name: 'exit',
   aliases: ['quit'],
@@ -1814,6 +1882,9 @@ const registry = new CommandRegistry<AppContext>([
   alerts,
   skill,
   terminalSetup,
+  personal,
+  backup,
+  restore,
   exit,
 ]);
 

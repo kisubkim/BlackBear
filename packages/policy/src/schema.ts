@@ -584,9 +584,15 @@ export const UserConfigSchema = z
       })
       .strict()
       .default({}),
-    /** The new-version notice when the admin turned update checks on; a user may only turn it off. */
+    /**
+     * The new-version notice when the admin turned update checks on; a user may
+     * only turn it off, or lower automatic installs to notices (ADR 0032).
+     */
     updates: z
-      .object({ notify: z.boolean().default(true) })
+      .object({
+        notify: z.boolean().default(true),
+        mode: z.enum(['auto', 'notify']).optional(),
+      })
       .strict()
       .default({}),
     restrictions: z

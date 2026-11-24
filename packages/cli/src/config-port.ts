@@ -11,6 +11,7 @@ import {
   MODE_LABEL,
   formatEndpoint,
   resolvePolicy,
+  setPersonalUpdates,
   updateUserConfigFile,
 } from '@blackbear/policy';
 import type { AgentMode, UserConfig } from '@blackbear/policy';
@@ -38,6 +39,70 @@ function wholeNumber(value: string, min: number, max: number, what: string): num
     refuse(`${what}은(는) ${min}~${max} 사이의 정수여야 합니다(받은 값: ${value}).`);
   }
   return n;
+}
+
+const UPDATE_TEXT: Readonly<Record<string, string>> = {
+  auto: '자동 설치',
+  notify: '알림만',
+  quiet: '알리지 않음(확인은 계속)',
+  off: '끔',
+};
+
+/** What the person chose for updates: auto (as the admin set), notify or quiet. */
+function myUpdateChoice(config: UserConfig): 'auto' | 'notify' | 'quiet' {
+  if (!config.updates.notify) return 'quiet';
+  return config.updates.mode === 'notify' ? 'notify' : 'auto';
+}
+
+/**
+ * Updates (ADR 0032): under a company policy the person may lower automatic
+ * installs to notices or hide the notices (checks go on); in personal mode
+ * (ADR 0033) they decide checks themselves in their own policy.
+ */
+function updateSetting(runtime: Runtime): ConfigSetting {
+  const { policy, config, admin } = runtime;
+  const u = policy.updates;
+  if (admin.source.personal === true) {
+    const own = admin.policy?.updates;
+    const mode = own?.mode ?? 'off';
+    return {
+      key: 'update',
+      label: '업데이트(개인 모드)',
+      mine: `${UPDATE_TEXT[mode] ?? mode}${own?.source ? ` · 미러 ${own.source}` : ''}`,
+      admin: '개인 정책에서 사용자가 정함',
+      effective: u.mode === 'off' ? '끔' : `${UPDATE_TEXT[u.mode]} · ${u.source ?? '?'}`,
+      applies: '다음 실행부터',
+      values: 'off | notify [미러 주소] | auto(공개 키가 개인 정책에 있을 때)',
+      input: {
+        value: mode,
+        choices: (['off', 'notify', 'auto'] as const).map((m) => ({
+          value: m,
+          label: UPDATE_TEXT[m] ?? m,
+        })),
+      },
+    };
+  }
+  const choice = myUpdateChoice(config);
+  const adminText =
+    u.mode === 'off' && config.updates.mode !== 'notify'
+      ? '꺼짐(관리자 정책)'
+      : `관리자: ${admin.policy?.updates.mode === 'notify' ? '알림만' : '자동 설치'} · 사용자는 알림만으로 낮추거나 알림을 끌 수 있음`;
+  return {
+    key: 'update',
+    label: '프로그램 업데이트',
+    mine: UPDATE_TEXT[choice] ?? choice,
+    admin: adminText,
+    effective: u.mode === 'off' ? '꺼짐' : `${UPDATE_TEXT[u.mode]}${u.notify ? '' : ', 알림 숨김'}`,
+    applies: '다음 실행부터',
+    values: 'auto | notify | quiet | default',
+    input: {
+      value: choice,
+      choices: (['auto', 'notify', 'quiet'] as const).map((m) => ({
+        value: m,
+        label: UPDATE_TEXT[m] ?? m,
+      })),
+    },
+  };
 }
 
 /**
@@ -96,6 +161,7 @@ export function configSettings(runtime: Runtime, agent?: Agent): ConfigSetting[]
         choices: policy.modes.map((m) => ({ value: m, label: MODE_LABEL[m] })),
       },
     },
+    updateSetting(runtime),
     {
       key: 'retention',
       label: '대화 보관 기간',
@@ -285,11 +351,55 @@ export function setConfig(runtime: Runtime, agent: Agent, key: string, value: st
       runtime.logger.info('config.changed', { data: { key, reset } });
       return `대화 보관 기간을 ${Math.min(days, policy.session.maxRetentionDays)}일로 정했습니다(다음 실행 때 오래된 대화를 지움).`;
     }
+    case 'update':
+      return setUpdate(runtime, value);
     default:
       return refuse(
-        `바꿀 수 없는 항목입니다: ${key} (바꿀 수 있는 것: iterations, timeout, mode, retention)`,
+        `바꿀 수 없는 항목입니다: ${key} (바꿀 수 있는 것: iterations, timeout, mode, update, retention)`,
       );
   }
+}
+
+/** `/config update ...`: saved for the next start. */
+function setUpdate(runtime: Runtime, value: string): string {
+  const [choice = '', source] = value.trim().split(/\s+/);
+  if (runtime.admin.source.personal === true) {
+    if (choice !== 'off' && choice !== 'notify' && choice !== 'auto') {
+      refuse(
+        `개인 모드의 업데이트는 off, notify [미러 주소], auto 중 하나입니다(받은 값: ${value}).`,
+      );
+    }
+    if (source !== undefined && !/^https?:\/\//i.test(source)) {
+      refuse(`미러 주소는 http(s) 주소여야 합니다: ${source}`);
+    }
+    if (choice !== 'off' && source === undefined && !runtime.admin.policy?.updates.source) {
+      refuse('미러 주소가 필요합니다: /config update notify https://<미러 폴더>');
+    }
+    try {
+      setPersonalUpdates(runtime.admin.source.path, { mode: choice, source });
+    } catch (error) {
+      refuse(error instanceof Error ? error.message : String(error));
+    }
+    runtime.logger.info('config.changed', { data: { key: 'update', personal: true } });
+    return `개인 정책의 업데이트를 ${UPDATE_TEXT[choice] ?? choice}${source ? `(미러 ${source})` : ''}으로 정했습니다. 다음 실행부터 적용됩니다.`;
+  }
+  if (!['auto', 'notify', 'quiet', 'default'].includes(choice) || source !== undefined) {
+    refuse(`업데이트는 auto, notify, quiet, default 중 하나입니다(받은 값: ${value}).`);
+  }
+  updateUserConfigFile(runtime.user.source.path, (raw) => {
+    const updates = { ...((raw['updates'] ?? {}) as Record<string, unknown>) };
+    delete updates['mode'];
+    delete updates['notify'];
+    if (choice === 'notify') updates['mode'] = 'notify';
+    if (choice === 'quiet') {
+      updates['mode'] = 'notify';
+      updates['notify'] = false;
+    }
+    raw['updates'] = updates;
+  });
+  runtime.logger.info('config.changed', { data: { key: 'update', reset: choice === 'default' } });
+  const shown = choice === 'default' ? 'auto' : choice;
+  return `프로그램 업데이트를 ${UPDATE_TEXT[shown] ?? shown}으로 정했습니다(관리자 정책보다 넓어지지 않음). 다음 실행부터 적용됩니다.`;
 }
 
 export function createConfigPort(runtime: Runtime, agent: Agent): ConfigPort {

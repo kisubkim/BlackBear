@@ -2,9 +2,11 @@
 # One-line installer for Windows (per user, no administrator rights):
 #   irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 | iex
 #   irm https://files.corp.local/blackbear/get.ps1 | iex   (company mirror, see "npm run mirror")
-# Downloads the release zip, checks it against SHA256SUMS.txt, and runs its install.ps1.
-# On a PC with the PC-wide (MSI) installation, which always runs before a per-user
-# copy, it upgrades that installation with the MSI instead (administrator approval).
+# Downloads the release MSI, checks it against SHA256SUMS.txt, and installs it per user
+# into %LOCALAPPDATA%\Programs\Blackbear: the same place as a double-clicked MSI (ADR 0032).
+# A download folder without the MSI (older mirrors) gets the zip and its install.ps1.
+# An older install elsewhere is moved over: a PC-wide (Program Files) one is removed
+# first (administrator approval), a per-user zip install is replaced. Settings stay.
 #
 # Settings (environment variables, all optional):
 #   BLACKBEAR_VERSION        e.g. 0.3.0 (default: newest release)
@@ -13,6 +15,7 @@
 #                            A copy made by "npm run mirror" already points at its mirror.
 #   BLACKBEAR_INSTALL_DIR    install folder (default %LOCALAPPDATA%\Programs\Blackbear)
 #   BLACKBEAR_NO_PATH=1      do not change the user PATH
+#   BLACKBEAR_PACKAGE=zip    install with the zip's install.ps1 instead of the MSI
 #   BLACKBEAR_POLICY_BASE    policy server folder URL holding the signed policy.json and
 #                            policy-signing.json. A copy made by the server kit's
 #                            make-mirror already points at it. The policy applies to every
@@ -39,49 +42,80 @@ function Get-InstalledVersion([string]$Dir) {
   return ''
 }
 
-# Upgrades the PC-wide (MSI) installation in $Dir to $version with the MSI from
-# the same download folder, checked against SHA256SUMS.txt. Needs administrator
-# approval. Returns $true when $Dir now runs $version (or a newer one).
-function Update-MachineInstall([string]$Dir, [string]$Work, [string]$Sums) {
-  $current = Get-InstalledVersion $Dir
-  if ($current -and ([version]$current -ge [version]$version)) {
-    Write-Host "이 PC에는 PC 전체 설치(MSI) Blackbear $current 이 있습니다($Dir). 새로 설치할 것이 없습니다."
-    return $true
+# Downloads $Name from the download folder into $Work and checks it against
+# SHA256SUMS.txt. Returns its path, or '' when the folder does not list it.
+function Get-CheckedFile([string]$Name, [string]$Work, [string]$Sums) {
+  $line = Get-Content $Sums | Where-Object { $_ -match "  $([regex]::Escape($Name))$" } | Select-Object -First 1
+  if (-not $line) { return '' }
+  $file = Join-Path $Work $Name
+  Invoke-WebRequest "$base/$Name" -OutFile $file -UseBasicParsing
+  if ($line.Split(' ')[0] -ne (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()) {
+    throw "체크섬이 맞지 않습니다($Name). 내려받은 파일을 쓰지 않았습니다."
   }
-  Write-Host "이 PC에는 PC 전체 설치(MSI) Blackbear $(if ($current) { $current } else { '(버전 모름)' }) 이 있습니다($Dir)."
-  Write-Host "PC 전체 설치가 사용자 설치보다 먼저 실행되므로, MSI로 $version 을 설치합니다."
-  $msiName = "Blackbear-$version-x64.msi"
-  $msi = Join-Path $Work $msiName
-  $line = Get-Content $Sums | Where-Object { $_ -match "  $([regex]::Escape($msiName))$" } | Select-Object -First 1
-  if (-not $line) {
-    Write-Host "내려받을 곳에 $msiName 이 없습니다(SHA256SUMS.txt)." -ForegroundColor Yellow
+  return $file
+}
+
+# Blackbear windows still running from $Dir (their files cannot be replaced).
+function Get-RunningFrom([string]$Dir) {
+  return @(Get-Process node -ErrorAction SilentlyContinue | Where-Object {
+    $_.Path -and $_.Path.StartsWith($Dir + '\', [StringComparison]::OrdinalIgnoreCase) })
+}
+
+# Removes the PC-wide (MSI, Program Files) installation, which would otherwise run
+# before the per-user one (system PATH first). Needs administrator approval. The
+# company policy in C:\ProgramData\Blackbear stays. Returns $true when it is gone.
+function Remove-MachineInstall([string]$Dir) {
+  $entry = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
+    Where-Object { $_.DisplayName -eq 'Blackbear' -and $_.PSChildName -match '^\{[0-9A-Fa-f-]+\}$' } | Select-Object -First 1
+  if (-not $entry) {
+    Write-Host "PC 전체 설치($Dir)의 제거 정보를 찾지 못했습니다." -ForegroundColor Yellow
     return $false
   }
-  try {
-    Invoke-WebRequest "$base/$msiName" -OutFile $msi -UseBasicParsing
-  } catch {
-    Write-Host "$msiName 을 받지 못했습니다: $($_.Exception.Message)" -ForegroundColor Yellow
-    return $false
-  }
-  if ($line.Split(' ')[0] -ne (Get-FileHash -Algorithm SHA256 $msi).Hash.ToLower()) {
-    throw "체크섬이 맞지 않습니다($msiName). 내려받은 파일을 쓰지 않았습니다."
-  }
-  $msiArgs = "/i `"$msi`" /qb /norestart"
+  Write-Host "이 PC에는 PC 전체 설치(Program Files) Blackbear가 있습니다($Dir)."
+  Write-Host '설치 위치를 사용자 폴더로 하나로 맞추려고 이것을 먼저 제거합니다(회사 정책·설정은 남김).'
+  $msiArgs = "/x $($entry.PSChildName) /qb /norestart"
   $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
   try {
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
       $p = Start-Process msiexec -ArgumentList $msiArgs -Wait -PassThru
     } else {
-      Write-Host 'PC 전체 설치를 바꾸려면 관리자 승인이 필요합니다. Windows 승인 창에서 "예"를 누르세요.'
+      Write-Host 'PC 전체 설치를 지우려면 관리자 승인이 필요합니다. Windows 승인 창에서 "예"를 누르세요.'
       $p = Start-Process msiexec -ArgumentList $msiArgs -Verb RunAs -Wait -PassThru
     }
   } catch {
     Write-Host '관리자 승인을 받지 못했습니다.' -ForegroundColor Yellow
     return $false
   }
-  # 3010: installed, a restart is needed to finish.
+  if (($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) -or (Test-Path -LiteralPath (Join-Path $Dir 'blackbear.mjs'))) {
+    Write-Host "PC 전체 설치를 지우지 못했습니다(msiexec exit $($p.ExitCode))." -ForegroundColor Yellow
+    return $false
+  }
+  Write-Host 'PC 전체 설치를 지웠습니다.'
+  return $true
+}
+
+# Replaces a per-user zip installation (install.ps1) in $Dir before the MSI goes
+# there: its PATH entry and files are removed now; settings in .blackbear stay.
+function Remove-ZipInstall([string]$Dir) {
+  $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+  $parts = @(($userPath -split ';') | Where-Object { $_ -ne '' })
+  if ($parts -contains $Dir) {
+    [Environment]::SetEnvironmentVariable('Path', (($parts | Where-Object { $_ -ne $Dir }) -join ';'), 'User')
+  }
+  Remove-Item -Recurse -Force -LiteralPath $Dir
+  Write-Host "이전 사용자 설치(zip)를 MSI 설치로 바꿉니다: $Dir"
+}
+
+# Installs (or upgrades) the per-user MSI into $Dir. Returns $true when $Dir runs $version.
+function Install-UserMsi([string]$Msi, [string]$Dir) {
+  $log = Join-Path (Split-Path $Msi) 'msi.log'
+  $msiArgs = "/i `"$Msi`" /qb /norestart MSIINSTALLPERUSER=1 ALLUSERS=2 INSTALLFOLDER=`"$Dir`" /l*v `"$log`""
+  if ($env:BLACKBEAR_NO_PATH -eq '1') { $msiArgs += ' NOPATH=1' }
+  $p = Start-Process msiexec -ArgumentList $msiArgs -Wait -PassThru
+  # 3010: installed, Windows wants a restart for something else.
   if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) {
-    Write-Host "MSI 설치가 실패했습니다(msiexec exit $($p.ExitCode))." -ForegroundColor Yellow
+    Write-Host "MSI 설치가 실패했습니다(msiexec exit $($p.ExitCode)). 기록: $log" -ForegroundColor Yellow
+    Copy-Item -Force $log (Join-Path ([IO.Path]::GetTempPath()) 'blackbear-msi.log') -ErrorAction SilentlyContinue
     return $false
   }
   $now = Get-InstalledVersion $Dir
@@ -89,7 +123,7 @@ function Update-MachineInstall([string]$Dir, [string]$Work, [string]$Sums) {
     Write-Host "MSI 설치 뒤에도 버전이 $now 입니다." -ForegroundColor Yellow
     return $false
   }
-  Write-Host "PC 전체 설치(MSI)를 Blackbear $version 으로 올렸습니다." -ForegroundColor Green
+  Write-Host "Blackbear $version 을 설치했습니다: $Dir" -ForegroundColor Green
   return $true
 }
 
@@ -220,27 +254,29 @@ try {
     return
   }
   $retry = if ($mirror -or $env:BLACKBEAR_DOWNLOAD_BASE) { "$base/get.ps1" } else { "https://raw.githubusercontent.com/$repo/main/install/get.ps1" }
-  # A PC-wide (MSI) installation sits in the system PATH, which Windows puts
-  # before the user PATH: a per-user copy would never run. Upgrade it instead.
+  $userDir = if ($env:BLACKBEAR_INSTALL_DIR) { $env:BLACKBEAR_INSTALL_DIR.TrimEnd('\') } else { Join-Path $env:LOCALAPPDATA 'Programs\Blackbear' }
+  $running = Get-RunningFrom $userDir
+  if ($running.Count -gt 0) { throw "흑곰 창 $($running.Count)개가 $userDir 에서 실행 중입니다. 모두 닫고 다시 실행하세요." }
+  # One place for every install (ADR 0032): a PC-wide (MSI) installation sits in
+  # the system PATH, which Windows puts before the user PATH, so it goes first.
   $machineDir = Join-Path $env:ProgramFiles 'Blackbear'
+  # A chosen folder (BLACKBEAR_INSTALL_DIR: tests, special setups) leaves it alone.
   if (-not $env:BLACKBEAR_INSTALL_DIR -and (Test-Path -LiteralPath (Join-Path $machineDir 'blackbear.mjs'))) {
-    if (-not (Update-MachineInstall -Dir $machineDir -Work $work -Sums (Join-Path $work 'SHA256SUMS.txt'))) {
+    if (-not (Remove-MachineInstall -Dir $machineDir)) {
       Write-Host ''
-      Write-Host "PC 전체 설치(MSI)가 있는 PC는 사용자 설치를 해도 MSI 쪽이 먼저 실행되므로, 사용자 설치는 하지 않았습니다." -ForegroundColor Yellow
-      Write-Host "관리자에게 요청하세요. 관리자 PowerShell에서: irm $retry | iex  (또는 새 MSI를 배포)" -ForegroundColor Yellow
-      throw "PC 전체 설치(MSI)를 $version 으로 올리지 못했습니다."
+      Write-Host 'PC 전체 설치가 남아 있으면 사용자 설치를 해도 그쪽이 먼저 실행되므로, 설치하지 않았습니다.' -ForegroundColor Yellow
+      Write-Host "관리자 승인을 받을 수 있을 때 다시 실행하세요: irm $retry | iex" -ForegroundColor Yellow
+      throw 'PC 전체 설치(Program Files)를 지우지 못했습니다.'
     }
-    # A per-user copy next to it never runs (system PATH first); remove it so
-    # "which one am I running" has one answer. Its uninstaller keeps user data.
-    $userCopy = Join-Path $env:LOCALAPPDATA 'Programs\Blackbear'
-    if ((Test-Path -LiteralPath (Join-Path $userCopy 'blackbear.mjs')) -and (Test-Path -LiteralPath (Join-Path $userCopy 'uninstall.ps1'))) {
-      Write-Host "쓰이지 않는 사용자 설치를 지웁니다: $userCopy (설정·세션·로그는 남김)"
-      & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $userCopy 'uninstall.ps1') | Out-Host
-      if ($LASTEXITCODE -ne 0) { Write-Host "사용자 설치를 지우지 못했습니다. 흑곰을 모두 닫고 $userCopy\uninstall.cmd 를 실행하세요." -ForegroundColor Yellow }
-    }
+  }
+  $msi = if ($env:BLACKBEAR_PACKAGE -eq 'zip') { '' } else { Get-CheckedFile -Name "Blackbear-$version-x64.msi" -Work $work -Sums (Join-Path $work 'SHA256SUMS.txt') }
+  if ($msi) {
+    $isZipInstall = (Test-Path -LiteralPath (Join-Path $userDir 'uninstall.ps1')) -and -not (Test-Path -LiteralPath (Join-Path $userDir 'installed-by-msi.txt'))
+    if ($isZipInstall) { Remove-ZipInstall -Dir $userDir }
+    if (-not (Install-UserMsi -Msi $msi -Dir $userDir)) { throw "설치 실패" }
   } else {
-    $installArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $pkg 'install.ps1'))
-    if ($env:BLACKBEAR_INSTALL_DIR) { $installArgs += @('-Dir', $env:BLACKBEAR_INSTALL_DIR) }
+    # Older download folders have no MSI: the zip's own per-user installer.
+    $installArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $pkg 'install.ps1'), '-Dir', $userDir)
     if ($env:BLACKBEAR_NO_PATH -eq '1') { $installArgs += '-NoPath' }
     & powershell @installArgs
     if ($LASTEXITCODE -ne 0) { throw "설치 실패 (exit $LASTEXITCODE)" }
@@ -249,6 +285,7 @@ try {
     Write-Host ''
     Write-Host '프로그램은 설치했지만 회사 정책은 아직 없습니다. 정책이 없으면 흑곰은 모든 기능을 막는 기본 거부로 동작합니다.' -ForegroundColor Yellow
     Write-Host "관리자에게 요청하세요. 관리자 PowerShell에서: `$env:BLACKBEAR_POLICY_ONLY='1'; irm $retry | iex" -ForegroundColor Yellow
+    Write-Host '회사 밖에서 혼자 쓰는 PC라면: blackbear personal on (개인 모드, 사용자가 정책을 정하고 책임짐)' -ForegroundColor Yellow
   }
 } finally {
   Set-Location ([IO.Path]::GetTempPath())

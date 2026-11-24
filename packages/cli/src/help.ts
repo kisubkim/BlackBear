@@ -39,6 +39,9 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
   blackbear audit verify          감사 로그 해시 체인 검사(빠지거나 바뀐 기록 찾기)
   blackbear update [check]         새 버전 확인·설치(관리자 정책 updates가 켜져 있을 때)
   blackbear release sign <미러 폴더> <개인키> <키 ID> <만료일>   미러의 릴리스 목록 서명(release.json)
+  blackbear personal [on|off]      개인 모드(회사 정책이 없는 PC에서 사용자가 정하는 정책)
+  blackbear backup [파일|list]     사용자 설정·정책 폴더 백업, 백업 목록
+  blackbear restore <번호|파일>    백업한 설정·정책으로 되돌리기
   blackbear help <명령>            명령별 도움말
 
 ${GLOBAL}
@@ -93,8 +96,26 @@ blackbear update check
 
 관리자 정책 updates가 켜져 있을 때 사내 미러(updates.source)에서 새 버전을 확인합니다.
 check는 확인만 하고, update는 받아서 확인(서명된 release.json 또는 체크섬)한 뒤
-흑곰이 끝나면 사용자 설치 폴더에 설치합니다. 지금보다 높은 버전만 설치합니다.
-MSI(관리자) 설치는 관리자 배포로 업데이트되므로 설치하지 않습니다.`,
+흑곰이 끝나면 사용자 설치 폴더에 설치합니다(MSI로 설치했으면 새 MSI로). 지금보다 높은 버전만 설치합니다.
+PC 전체 설치(Program Files)는 관리자 배포로 업데이트되므로 설치하지 않습니다.
+자동 설치를 알림만으로 낮추려면 /config update notify, 알림도 끄려면 /config update quiet.`,
+  personal: `blackbear personal [status]
+blackbear personal on
+blackbear personal off
+
+회사 정책이 없는 PC(회사 밖에서 혼자 쓰는 PC)에서 사용자가 정책을 정해 쓰는 개인 모드입니다(ADR 0033).
+on은 ~/.blackbear/personal-policy.json을 안전한 시작 설정(읽기·편집·git, 커밋 승인, 명령 실행 꺼짐)으로 만듭니다.
+형식은 관리자 정책과 같고, /server add로 넣은 서버는 허용 목록에 더해집니다. 책임은 사용자에게 있습니다.
+회사 정책, 회사 공개 키(policy-signing.json), 차단 파일(no-personal-mode)이 정책 폴더에 있으면 쓸 수 없습니다.
+off는 파일을 personal-policy.json.off로 남겨 두고, 다시 on 하면 그대로 씁니다.`,
+  backup: `blackbear backup [파일]
+blackbear backup list
+blackbear restore <번호|파일>
+
+사용자 설정(config.json, 개인 정책, 정책 상태)과 정책 폴더(policy.json, policy-signing.json, config.json,
+skills.zip)를 파일 하나로 백업합니다. 기본 위치: ~/.blackbear/backups (ADR 0034).
+restore는 지금 상태를 먼저 백업한 뒤 되돌립니다. 정책 폴더는 관리자 권한이 필요해, 권한이 없으면
+파일을 따로 두고 관리자 명령을 알려 줍니다. API 키 값은 설정에 없으므로 백업에도 없습니다.`,
   release: `blackbear release sign <미러 폴더> <개인키.pem> <키 ID> <만료일 YYYY-MM-DD>
 
 npm run mirror로 만든 미러 폴더의 latest.txt·SHA256SUMS.txt로 서명된 릴리스 목록(release.json)을 씁니다.

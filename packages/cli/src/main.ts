@@ -20,6 +20,7 @@ import { refreshRemotePolicy, remoteResultText } from '@blackbear/engine';
 import { modelList } from './commands/model-list.js';
 import { configCheck, configShow, policyCheck, policyPrompt, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
+import { backupListText, createBackup, personalMode, restoreBackup } from './maintenance.js';
 import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
 import type { SessionOptions } from '@blackbear/engine';
 
@@ -37,6 +38,19 @@ export interface MainDeps extends RuntimeDeps, UpdateDeps {
 }
 
 /** CLI entry point. Never throws: every failure becomes a message on stderr and an exit code. */
+/** Runs a personal-mode or backup step and prints its result or why it failed. */
+function maintenance(runtime: Runtime, step: (rt: Runtime) => string): number {
+  try {
+    runtime.io.stdout.write(`${step(runtime)}
+`);
+    return ExitCode.Ok;
+  } catch (error) {
+    runtime.io.stderr.write(`${error instanceof Error ? error.message : String(error)}
+`);
+    return ExitCode.Failure;
+  }
+}
+
 export async function main(argv: readonly string[], io: Io, deps: MainDeps = {}): Promise<number> {
   const parsed = parseCli(argv);
   if (!parsed.ok) {
@@ -102,6 +116,14 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         return policyCheck(runtime, command.file, options.json);
       case 'policy-prompt':
         return policyPrompt(runtime, command.file, options.json);
+      case 'personal':
+        return maintenance(runtime, (rt) => personalMode(rt, command.action));
+      case 'backup':
+        return maintenance(runtime, (rt) => createBackup(rt, command.file));
+      case 'backup-list':
+        return maintenance(runtime, (rt) => backupListText(rt));
+      case 'restore':
+        return maintenance(runtime, (rt) => restoreBackup(rt, command.which));
       case 'model-list':
         return await modelList(runtime, options.json, deps);
       case 'sessions-list':

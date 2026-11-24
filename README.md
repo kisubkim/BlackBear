@@ -47,15 +47,17 @@
 
 ## 설치
 
-| 방법                 | 명령                                                                                        | 대상                              |
-| -------------------- | ------------------------------------------------------------------------------------------- | --------------------------------- |
-| 한 줄 설치 (Windows) | `irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 \| iex`      | 사용자 단위, 관리자 권한 불필요   |
-| 한 줄 설치 (Linux)   | `curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh \| sh` | 사용자 단위                       |
-| MSI (Windows)        | `msiexec /i Blackbear-<버전>-x64.msi /qn [POLICYDIR=<정책 폴더>]`                           | PC 전체(관리자), 사내 배포 도구용 |
-| 압축 파일            | 아래 "배포 파일로 설치"                                                                     | 사용자 단위                       |
+| 방법                 | 명령                                                                                                 | 대상                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| 한 줄 설치 (Windows) | `irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 \| iex`               | 사용자 단위, 관리자 권한 불필요                                |
+| 한 줄 설치 (Linux)   | `curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh \| sh`          | 사용자 단위                                                    |
+| MSI (Windows)        | 두 번 눌러 설치, 또는 `msiexec /i Blackbear-<버전>-x64.msi /qn [ALLUSERS=1] [POLICYDIR=<정책 폴더>]` | 기본 사용자 단위, `ALLUSERS=1`·`POLICYDIR`이면 PC 전체(관리자) |
+| 압축 파일            | 아래 "배포 파일로 설치"                                                                              | 사용자 단위                                                    |
 
 - 한 줄 설치는 체크섬(`SHA256SUMS.txt`)이 맞을 때만 설치합니다. 사내 미러: `npm run mirror -- https://files.corp.local/blackbear`가 만든 폴더(`dist/mirror`)를 사내 웹 서버에 올리면, 사용자는 `irm https://files.corp.local/blackbear/get.ps1 | iex`(Linux: `curl -fsSL .../get.sh | sh`) 한 줄로 그 미러에서 설치합니다. 미러의 설치 스크립트에는 미러 주소가 들어 있어 환경 변수가 필요 없습니다.
-- MSI는 `C:\Program Files\Blackbear`에 설치하고 시스템 PATH에 추가합니다. `POLICYDIR`의 정책은 관리자만 쓸 수 있는 `C:\ProgramData\Blackbear`로 복사합니다([ADR 0014](docs/ADR/0014-msi-and-one-line-install.md)).
+- MSI는 기본으로 한 줄 설치와 같은 `%LOCALAPPDATA%\Programs\Blackbear`에 사용자 단위로 설치하고, 흑곰이 새 MSI로 스스로 업데이트합니다. `ALLUSERS=1`이나 `POLICYDIR`이 있으면 `C:\Program Files\Blackbear`에 PC 전체로 설치하고, `POLICYDIR`의 정책은 관리자만 쓸 수 있는 `C:\ProgramData\Blackbear`로 복사합니다([ADR 0014](docs/ADR/0014-msi-and-one-line-install.md), [ADR 0032](docs/ADR/0032-one-install-location.md)).
+- **개인 모드**: 회사 정책이 아예 없는 PC(회사 밖 개인 PC)는 `blackbear personal on`으로 사용자가 정하는 정책을 씁니다. 책임은 사용자에게 있고, 상태줄에 "개인 모드"가 보입니다. 회사는 정책 폴더의 `no-personal-mode` 파일로 막을 수 있습니다([ADR 0033](docs/ADR/0033-personal-mode.md)).
+- **백업·복원**: `blackbear backup`, `blackbear restore <번호|파일>`(TUI `/backup`, `/restore`)로 사용자 설정과 정책 폴더를 백업하고 되돌립니다([ADR 0034](docs/ADR/0034-backup-restore.md)).
 - **업데이트**: 관리자 정책 `updates`(기본 꺼짐)가 사내 미러를 지정하면 시작할 때 새 버전을 알리고, `blackbear update`로 받아 서명(`release.json`)·체크섬을 확인한 뒤 설치합니다(사용자 설치만, MSI는 관리자 배포로). `blackbear update check`는 확인만 합니다([ADR 0015](docs/ADR/0015-updates.md)).
 - **정책 서버**: `policy-signing.json`에 `remote.url`을 넣으면 시작할 때(간격이 지났을 때, 최대 3초) 서명된 정책을 받아 검사한 뒤 정책 폴더의 파일보다 버전이 높으면 그것을 씁니다. `blackbear policy pull`로 지금 받습니다([ADR 0016](docs/ADR/0016-remote-policy.md)).
 - 설치 후 새 터미널에서 `blackbear` 또는 `bb`로 실행합니다. 서버 설정부터 확인까지의 전체 순서는 [배포 가이드](docs/DEPLOYMENT_GUIDE.md)를 보세요.

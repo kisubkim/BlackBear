@@ -96,8 +96,25 @@ describe('update policy (ADR 0015)', () => {
       updates: { notify: false },
     });
     expect(quiet.updates).toMatchObject({ mode: 'notify', notify: false });
-    // There is no user setting that turns checks on or changes the mirror.
-    expect(() => policyFrom({ schemaVersion: 3 }, { updates: { mode: 'auto' } })).toThrow();
+    // A user setting never turns checks on, raises notices to installs, or changes the mirror.
+    expect(policyFrom({ schemaVersion: 3 }, { updates: { mode: 'auto' } }).updates.mode).toBe(
+      'off',
+    );
+    expect(
+      policyFrom(admin({ mode: 'notify', source: SOURCE }), { updates: { mode: 'auto' } }).updates
+        .mode,
+    ).toBe('notify');
+    expect(() => policyFrom({ schemaVersion: 3 }, { updates: { source: SOURCE } })).toThrow();
+  });
+
+  it('lets the user lower automatic installs to notices (ADR 0032)', () => {
+    const key = { kid: 'corp', publicKey: 'A'.repeat(43) };
+    const auto = admin({ mode: 'auto', source: SOURCE, keys: [key] });
+    expect(policyFrom(auto).updates.mode).toBe('auto');
+    expect(policyFrom(auto, { updates: { mode: 'notify' } }).updates).toMatchObject({
+      mode: 'notify',
+      source: SOURCE,
+    });
   });
 
   it('follows requireTls and denied hosts', () => {

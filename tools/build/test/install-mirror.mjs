@@ -57,6 +57,8 @@ try {
   Object.assign(env, {
     BLACKBEAR_INSTALL_DIR: dir,
     BLACKBEAR_NO_PATH: '1',
+    // The zip installer: an MSI would register a product for the real user of this PC.
+    BLACKBEAR_PACKAGE: 'zip',
     USERPROFILE: join(work, 'profile'),
     BLACKBEAR_HOME: join(work, 'profile', '.blackbear'),
   });

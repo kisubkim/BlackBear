@@ -319,6 +319,11 @@ for (const entry of win.filter((e) => !perUser.has(e.path))) {
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, entry.data);
 }
+// Marks an MSI installation, so the updater uses the MSI (installKind in packages/cli/src/update.ts).
+writeFileSync(
+  join(stage, 'app', 'installed-by-msi.txt'),
+  windowsText('Installed by the Blackbear MSI. Updates come as a new MSI.\n'),
+);
 mkdirSync(join(stage, 'bb'), { recursive: true });
 writeFileSync(
   join(stage, 'bb', 'bb.cmd'),

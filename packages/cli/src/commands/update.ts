@@ -16,6 +16,7 @@ import {
   knownUpdate,
   parseSums,
   applyUpdate,
+  selfUpdating,
 } from '../update.js';
 import type { UpdateCheck, UpdateContext } from '../update.js';
 import type { RunInstaller } from '@blackbear/tools';
@@ -98,8 +99,9 @@ export async function updateInstall(runtime: Runtime, deps: UpdateDeps = {}): Pr
     );
     return ExitCode.Ok;
   }
+  if (!selfUpdating(install)) return ExitCode.Ok;
   io.stdout.write(`${check.target ?? ''} 받는 중...\n`);
-  const prepared = await downloadUpdate(ctx, check);
+  const prepared = await downloadUpdate(ctx, check, install.kind === 'msi-user');
   if (!prepared.ok) {
     io.stderr.write(`업데이트하지 않았습니다: ${prepared.reason}\n`);
     return ExitCode.Failure;
@@ -107,7 +109,7 @@ export async function updateInstall(runtime: Runtime, deps: UpdateDeps = {}): Pr
   io.stdout.write(
     `${prepared.value.version}을 받아 확인했습니다(${check.signed ? '서명·체크섬' : '체크섬'}). 설치하는 중...\n`,
   );
-  const applied = await applyUpdate(ctx, prepared.value, install.dir, deps.run);
+  const applied = await applyUpdate(ctx, prepared.value, install, deps.run);
   io.stdout.write(`${applyText(applied, prepared.value.version, ctx.home)}\n`);
   return applied.ok ? ExitCode.Ok : ExitCode.Failure;
 }
@@ -124,7 +126,7 @@ export async function installOnExit(
 ): Promise<void> {
   if (ctx.policy.mode !== 'auto') return;
   const install = installKind(deps.entry ?? process.argv[1] ?? '', ctx.platform);
-  if (install.kind !== 'user') return;
+  if (!selfUpdating(install)) return;
   const check =
     found?.status === 'available'
       ? found
@@ -134,12 +136,12 @@ export async function installOnExit(
   if (check?.status !== 'available' || !check.signed) return;
   const { io } = runtime;
   io.stderr.write(`흑곰 ${check.target ?? ''} 업데이트를 받는 중...\n`);
-  const prepared = await downloadUpdate(ctx, check);
+  const prepared = await downloadUpdate(ctx, check, install.kind === 'msi-user');
   if (!prepared.ok) {
     io.stderr.write(`업데이트하지 않았습니다: ${prepared.reason}\n`);
     return;
   }
-  const applied = await applyUpdate(ctx, prepared.value, install.dir, deps.run);
+  const applied = await applyUpdate(ctx, prepared.value, install, deps.run);
   io.stderr.write(`${applyText(applied, prepared.value.version, ctx.home)}\n`);
 }
 

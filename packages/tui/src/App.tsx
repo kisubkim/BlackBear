@@ -42,6 +42,7 @@ import type {
   ConfigPort,
   SandboxPort,
   TerminalSetupPort,
+  MaintenancePort,
   EffortPort,
   DiagramPort,
   ServerPort,
@@ -192,6 +193,10 @@ export interface AppProps {
   sandbox?: SandboxPort | null;
   /** Shift+Enter setup of the terminal (`/terminal-setup`). */
   terminalSetup?: TerminalSetupPort | null;
+  /** Running in personal mode (ADR 0033): shown on the status line. */
+  personal?: boolean;
+  /** Personal mode and backups (`/personal`, `/backup`, `/restore`). */
+  maintenance?: MaintenancePort | null;
   /** Background tasks (`/task`, ADR 0025); null where they are not offered. */
   tasks?: TaskPort | null;
   /** User settings and the admin policy (`/config`). */
@@ -1542,6 +1547,7 @@ export function App(props: AppProps) {
       },
       sandbox: props.sandbox ?? null,
       terminalSetup: props.terminalSetup ?? null,
+      maintenance: props.maintenance ?? null,
       tasks: props.tasks ?? null,
       config: props.config ?? null,
       saveMode: props.saveMode ?? null,
@@ -1576,6 +1582,7 @@ export function App(props: AppProps) {
       showEffortEdit,
       props.sandbox,
       props.terminalSetup,
+      props.maintenance,
       props.tasks,
       props.saveMode,
       modelChoices,
@@ -2632,10 +2639,12 @@ export function App(props: AppProps) {
   const sep = ' · ';
   // Commands run without isolation: say so next to the mode, always.
   const unisolated = agent.exec?.level === 'L0' ? '격리 없음' : '';
+  // The person's own policy, not a company's (ADR 0033): always in sight.
+  const personalMark = props.personal === true ? '개인 모드' : '';
   // Web search on for this session (ADR 0009): the model may search and open pages.
   const webOn = agent.webSearch === 'on' ? WEB_MARK : '';
   const leftFixed = textWidth(
-    `${MODE_LABEL[mode]}${webOn ? ` ${webOn}` : ''}${unisolated ? `${sep}${unisolated}` : ''}${sep}${modelText} ${levelText}`,
+    `${MODE_LABEL[mode]}${webOn ? ` ${webOn}` : ''}${unisolated ? `${sep}${unisolated}` : ''}${personalMark ? `${sep}${personalMark}` : ''}${sep}${modelText} ${levelText}`,
   );
   // Right end: alerts (when any), then the context fill level at the very end.
   const alertGap = '  ';
@@ -2864,6 +2873,8 @@ export function App(props: AppProps) {
             {unisolated}
           </Text>
         ) : null}
+        {personalMark ? <Text dimColor>{sep}</Text> : null}
+        {personalMark ? <Text color="yellow">{personalMark}</Text> : null}
         <Text dimColor>{sep}</Text>
         <Text color="cyan">{modelText}</Text>
         <Text color="cyan" dimColor={agent.reasoningEffort === undefined}>

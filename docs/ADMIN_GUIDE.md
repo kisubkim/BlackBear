@@ -415,14 +415,15 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 
 ## 5. 처음 배포하기
 
-| 방법                         | 프로그램                                                                     | 정책                                                                          |
-| ---------------------------- | ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| **MSI (권장)**               | `msiexec /i Blackbear-<버전>-x64.msi /qn POLICYDIR=\\서버\blackbear\policy\` | `POLICYDIR`의 `policy*.json`을 `C:\ProgramData\Blackbear`로 복사(관리형 권한) |
-| 배포 도구 (Intune·SCCM·GPO)  | 위 MSI 명령을 그대로 등록                                                    | 같음                                                                          |
-| 사용자 설치 (zip·한 줄 설치) | 사용자 폴더에 설치, 관리자 권한 불필요                                       | 관리자가 `install-policy.cmd policy.json policy-signing.json` 실행            |
-| Linux                        | tar.gz의 `install.sh` 또는 한 줄 설치                                        | `sudo ./install-policy.sh policy.json policy-signing.json` (`/etc/blackbear`) |
+| 방법                                                         | 프로그램                                                                                                                      | 정책                                                                                                                                                                       |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **MSI, PC 전체**                                             | `msiexec /i Blackbear-<버전>-x64.msi /qn POLICYDIR=\\서버\blackbear\policy\`                                                  | `POLICYDIR`의 `policy*.json`을 `C:\ProgramData\Blackbear`로 복사(관리형 권한). `POLICYDIR`이나 `ALLUSERS=1`이 있으면 PC 전체 설치(`Program Files`), 업데이트는 새 MSI 배포 |
+| 배포 도구 (Intune·SCCM·GPO)                                  | 위 MSI 명령을 그대로 등록                                                                                                     | 같음                                                                                                                                                                       |
+| **사용자 설치 (권장)**: 한 줄 설치, MSI 두 번 눌러 설치, zip | `%LOCALAPPDATA%\Programs\Blackbear`, 관리자 권한 불필요, 흑곰이 스스로 업데이트([ADR 0032](ADR/0032-one-install-location.md)) | 관리자가 `install-policy.cmd policy.json policy-signing.json` 실행, 또는 한 줄 설치의 정책 서버                                                                            |
+| Linux                                                        | tar.gz의 `install.sh` 또는 한 줄 설치                                                                                         | `sudo ./install-policy.sh policy.json policy-signing.json` (`/etc/blackbear`)                                                                                              |
 
 - `POLICYDIR` 폴더에는 배포할 두 파일(`policy.json`, `policy-signing.json`)만 두세요. 서명 전 원본도 이름이 `policy`로 시작하면 함께 복사됩니다.
+- **개인 모드**([ADR 0033](ADR/0033-personal-mode.md)): 정책 폴더에 회사 정책도, 공개 키(`policy-signing.json`)도 없는 PC에서는 사용자가 `blackbear personal on`으로 자기 정책을 켤 수 있습니다. 정책이나 공개 키가 있으면 쓸 수 없습니다. 정책을 깔기 전에도 막으려면 정책 폴더(`C:\ProgramData\Blackbear`, `/etc/blackbear`)에 빈 파일 `no-personal-mode`를 두세요(관리자만 쓸 수 있는 폴더).
 - 설치 직후 한 PC에서 `blackbear doctor`로 "관리형", "서명 확인됨"을 확인한 뒤 전체로 넓히세요.
 
 자세한 명령은 [배포 가이드 7장](DEPLOYMENT_GUIDE.md#7-pc-설치와-정책-배포)에 있습니다.
@@ -504,11 +505,11 @@ Register-ScheduledTask -TaskName 'Blackbear policy sync' -Action $action -Trigge
 
 ### 7.1 지금 되는 방법
 
-| 설치 방식   | 업데이트 방법                                                                                                                              |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| MSI         | 새 버전 MSI를 같은 방식(배포 도구 또는 `msiexec /i ... /qn`)으로 배포. 이전 버전은 자동으로 교체되고, 낮은 버전으로 되돌리는 설치는 거부됨 |
-| 사용자 설치 | 한 줄 설치를 다시 실행(사내 미러의 `latest.txt`가 가리키는 버전을 받아 체크섬 확인 뒤 설치)                                                |
-| Linux       | 한 줄 설치 재실행 또는 구성 관리 도구로 tar.gz 배포                                                                                        |
+| 설치 방식    | 업데이트 방법                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| MSI, PC 전체 | 새 버전 MSI를 같은 방식(배포 도구 또는 `msiexec /i ... /qn`)으로 배포. 이전 버전은 자동으로 교체되고, 낮은 버전으로 되돌리는 설치는 거부됨 |
+| 사용자 설치  | 정책 `updates`가 켜져 있으면 흑곰이 스스로(사용자 MSI는 새 MSI로). 또는 한 줄 설치를 다시 실행(사내 미러의 `latest.txt`가 가리키는 버전)   |
+| Linux        | 한 줄 설치 재실행 또는 구성 관리 도구로 tar.gz 배포                                                                                        |
 
 **사내 미러 만들기**: 운영 서버 키트(릴리스의 `server-kit.zip`)의 `make-mirror`로 릴리스 파일에서 바로 만들 수 있습니다. 서버 실행, https, IIS·nginx, 자동 시작은 [운영 서버 가이드](SERVER_OPERATIONS.md)를 따르세요. 개발 PC(저장소)에서는 다음처럼 미러 폴더를 만들어 웹 서버 한 폴더(예: `https://files.corp.local/blackbear/`)에 그대로 올립니다.
 

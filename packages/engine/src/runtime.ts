@@ -15,6 +15,8 @@ import {
 import { windowsPolicyTrust } from '@blackbear/tools';
 import {
   ENDPOINT_REASON_TEXT,
+  PERSONAL_POLICY_FILE,
+  personalModeBlocked,
   defaultUserConfigPath,
   evaluateEndpoint,
   isModelAllowed,
@@ -67,6 +69,8 @@ export interface Runtime {
   version: string;
   /** What was set up for the person at start (ADR 0027), for the screen. */
   notices: string[];
+  /** The company policy location of this PC (personal mode and backups look there). */
+  systemPolicyPath: string;
 }
 
 export interface RuntimeDeps {
@@ -148,10 +152,20 @@ export function loadRuntime(options: RuntimeOptions, io: Io, deps: RuntimeDeps =
         : {}),
     statePath: join(userHomeDir(io.env), 'policy-state.json'),
     remoteCachePath: join(userHomeDir(io.env), 'policy-remote.json'),
+    // Personal mode (ADR 0033): only where no company policy is or is being set up.
+    personalPath: join(userHomeDir(io.env), PERSONAL_POLICY_FILE),
     env: io.env,
     ...(deps.systemPolicyPath === undefined ? {} : { systemPath: deps.systemPolicyPath }),
   });
+  const systemPath = deps.systemPolicyPath ?? systemPolicyPath(process.platform, io.env);
   const notices: string[] = [];
+  if (admin.source.personal === true) {
+    notices.push(
+      `개인 모드: 회사 정책 없이 이 PC 사용자가 정한 정책(${admin.source.path})으로 동작합니다. 책임은 사용자에게 있습니다.`,
+    );
+  } else if (admin.source.status === 'absent' && personalModeBlocked(systemPath) === null) {
+    notices.push(PERSONAL_MODE_HINT);
+  }
   const userPath = options.config ? resolve(io.cwd, options.config) : defaultUserConfigPath(io.env);
   // First run: the admin's plain config.json next to the policy is the starting point.
   if (admin.source.override !== true) {
@@ -229,6 +243,7 @@ export function loadRuntime(options: RuntimeOptions, io: Io, deps: RuntimeDeps =
     io,
     version: deps.version ?? '0.0.0',
     notices,
+    systemPolicyPath: systemPath,
   };
 }
 
@@ -240,6 +255,10 @@ export interface ProviderSetup {
   /** No LLM server configured yet (interactive start only): `provider` refuses every call. */
   noServer?: boolean;
 }
+
+/** Shown at start on a PC without any company policy, where personal mode is possible (ADR 0033). */
+export const PERSONAL_MODE_HINT =
+  '회사 정책이 없어 모든 기능이 막힌 기본 거부 상태입니다. 회사 밖에서 혼자 쓰는 PC라면 /personal on (또는 blackbear personal on)으로 개인 모드를 켜세요. 개인 모드에서는 사용자가 정책을 정하고 그 책임도 사용자에게 있습니다.';
 
 /** What to do first when no LLM server is set (shown at the start of the screen). */
 export const NO_SERVER_GUIDE =

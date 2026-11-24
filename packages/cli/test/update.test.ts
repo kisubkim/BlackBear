@@ -18,6 +18,8 @@ import {
   checkDue,
   checkForUpdate,
   downloadUpdate,
+  MSI_MARKER,
+  applyUpdate,
   installKind,
   knownUpdate,
   packageName,
@@ -278,5 +280,55 @@ describe('install kind', () => {
     writeFileSync(join(home, 'uninstall.sh'), '');
     expect(installKind(join(home, 'blackbear.mjs'), 'linux')).toEqual({ kind: 'user', dir: home });
     expect(cliVersion()).toMatch(/^\d+\.\d+\.\d+$/);
+  });
+
+  it('tells a per-user MSI from a PC-wide one by the folder (ADR 0032)', () => {
+    const programFiles = join(home, 'Program Files');
+    const machine = join(programFiles, 'Blackbear');
+    const user = join(home, 'Local', 'Programs', 'Blackbear');
+    for (const dir of [machine, user]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, MSI_MARKER), '');
+    }
+    const env = { ProgramFiles: programFiles };
+    // The test runs on POSIX too: the check uses Windows separators.
+    const win = (dir: string) => `${dir.replace(/\//g, '\\')}\\blackbear.mjs`;
+    const kind = (dir: string) =>
+      installKind(process.platform === 'win32' ? join(dir, 'blackbear.mjs') : win(dir), 'win32', {
+        ProgramFiles: process.platform === 'win32' ? env.ProgramFiles : programFiles,
+      });
+    if (process.platform === 'win32') {
+      expect(kind(machine)).toEqual({ kind: 'managed', dir: machine });
+      expect(kind(user)).toEqual({ kind: 'msi-user', dir: user });
+    }
+    expect(packageName('1.2.3', 'win32', true)).toBe('Blackbear-1.2.3-x64.msi');
+    expect(packageName('1.2.3', 'win32')).toBe('Blackbear-1.2.3-win-x64.zip');
+  });
+
+  it('upgrades a per-user MSI installation with the next MSI, into the same folder', async () => {
+    const { ctx } = context();
+    const dir = join(home, 'Programs', 'Blackbear');
+    mkdirSync(join(dir, 'bb'), { recursive: true });
+    const staging = join(home, 'updates', NEXT);
+    mkdirSync(staging, { recursive: true });
+    const started: string[][] = [];
+    const result = await applyUpdate(
+      { ...ctx, platform: 'win32' },
+      { version: NEXT, file: join(staging, 'Blackbear-9.0.0-x64.msi'), staging },
+      { kind: 'msi-user', dir },
+      (file, args) => {
+        started.push([file, ...args]);
+        return Promise.resolve({ code: 0, output: 'OK\n' });
+      },
+    );
+    expect(result).toEqual({ ok: true });
+    const args = started[0] ?? [];
+    expect(args[args.indexOf('-File') + 1]).toBe(join(staging, 'apply-msi.ps1'));
+    expect(args[args.indexOf('-Dir') + 1]).toBe(dir);
+    // No bb/bb.cmd in the folder: BB=0 keeps it left out.
+    expect(args[args.indexOf('-Bb') + 1]).toBe('0');
+    const script = readFileSync(join(staging, 'apply-msi.ps1'), 'utf8');
+    expect(script).toContain('MSIINSTALLPERUSER=1');
+    expect(script).toContain('Move-Item -LiteralPath $old -Destination $Dir');
   });
 });

@@ -20,6 +20,11 @@ $marker = 'blackbear.mjs'
 Write-Host "Blackbear 설치 위치: $Dir"
 
 # Only a previous Blackbear installation (or an empty folder) is replaced.
+# A folder the MSI installed stays the MSI's (ADR 0032): it updates with the next MSI.
+if (Test-Path (Join-Path $Dir 'installed-by-msi.txt')) {
+  Write-Host "오류: $Dir 는 MSI로 설치된 흑곰입니다. 새 MSI로 업데이트하거나, 제거한 뒤 이 설치를 실행하세요." -ForegroundColor Red
+  exit 1
+}
 if (Test-Path $Dir) {
   $hasMarker = Test-Path (Join-Path $Dir $marker)
   $isEmpty = -not (Get-ChildItem -Force $Dir | Select-Object -First 1)

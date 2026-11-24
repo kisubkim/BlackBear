@@ -258,27 +258,64 @@ export async function checkForUpdate(ctx: UpdateContext): Promise<UpdateCheck> {
   }
 }
 
-/** The release package for this platform, or null where there is none. */
-export function packageName(version: string, platform: NodeJS.Platform): string | null {
-  if (platform === 'win32') return `Blackbear-${version}-win-x64.zip`;
+/**
+ * The release package for this platform, or null where there is none: the
+ * MSI for a per-user MSI installation (ADR 0032), else the zip or tarball.
+ */
+export function packageName(
+  version: string,
+  platform: NodeJS.Platform,
+  msi = false,
+): string | null {
+  if (platform === 'win32') {
+    return msi ? `Blackbear-${version}-x64.msi` : `Blackbear-${version}-win-x64.zip`;
+  }
   if (platform === 'linux') return `Blackbear-${version}-linux-x64.tar.gz`;
   return null;
 }
 
 export type InstallKind =
-  { kind: 'user'; dir: string } | { kind: 'managed'; dir: string } | { kind: 'dev' };
+  | { kind: 'user'; dir: string }
+  | { kind: 'msi-user'; dir: string }
+  | { kind: 'managed'; dir: string }
+  | { kind: 'dev' };
+
+/** Left by the MSI in its install folder (tools/build/package.mjs). */
+export const MSI_MARKER = 'installed-by-msi.txt';
+
+const underFolder = (dir: string, folder: string | undefined): boolean =>
+  folder !== undefined &&
+  folder !== '' &&
+  dir.toLowerCase().startsWith(`${folder.replace(/[\\/]+$/, '').toLowerCase()}\\`);
 
 /**
  * How the running Blackbear was installed, from the script it runs
- * (`process.argv[1]`): a per-user install carries its own uninstaller; the
- * MSI (Program Files) does not, and only an administrator can replace it.
+ * (`process.argv[1]`):
+ * - `user`: the zip or tarball installer, which leaves its own uninstaller;
+ * - `msi-user`: the MSI per user (ADR 0032), updated with the next MSI;
+ * - `managed`: the MSI for the whole PC (Program Files), which only an
+ *   administrator can replace, or any other install without an uninstaller.
  */
-export function installKind(entry: string, platform: NodeJS.Platform): InstallKind {
+export function installKind(
+  entry: string,
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv = process.env,
+): InstallKind {
   if (basename(entry) !== 'blackbear.mjs') return { kind: 'dev' };
   const dir = dirname(entry);
+  if (platform === 'win32' && existsSync(join(dir, MSI_MARKER))) {
+    const machine = underFolder(dir, env['ProgramFiles']) || underFolder(dir, env['ProgramW6432']);
+    return machine ? { kind: 'managed', dir } : { kind: 'msi-user', dir };
+  }
   const uninstaller = platform === 'win32' ? 'uninstall.ps1' : 'uninstall.sh';
   return existsSync(join(dir, uninstaller)) ? { kind: 'user', dir } : { kind: 'managed', dir };
 }
+
+/** Whether Blackbear can install a new version itself (zip/tarball or per-user MSI). */
+export const selfUpdating = (
+  install: InstallKind,
+): install is { kind: 'user'; dir: string } | { kind: 'msi-user'; dir: string } =>
+  install.kind === 'user' || install.kind === 'msi-user';
 
 export interface PreparedUpdate {
   version: string;
@@ -290,9 +327,10 @@ export interface PreparedUpdate {
 export async function downloadUpdate(
   ctx: UpdateContext,
   check: UpdateCheck,
+  msi = false,
 ): Promise<{ ok: true; value: PreparedUpdate } | { ok: false; reason: string }> {
   const version = check.target;
-  const name = version ? packageName(version, ctx.platform) : null;
+  const name = version ? packageName(version, ctx.platform, msi) : null;
   if (!version || !name) return { ok: false, reason: '이 PC용 배포 파일이 없습니다' };
   const expected = check.sums.get(name);
   if (!expected) {
@@ -352,6 +390,38 @@ Remove-Item -Recurse -Force -LiteralPath $old -ErrorAction SilentlyContinue
 Write-Output 'OK'
 `;
 
+/**
+ * Windows, per-user MSI (ADR 0032): like APPLY_PS1, the folder is moved aside
+ * first, so no file is in use; the new MSI then upgrades the installation per
+ * user (no administrator) into the same folder. On failure the old folder is
+ * put back. Prints OK, BUSY <count> or FAILED <code> as its last line.
+ */
+export const APPLY_MSI_PS1 = `param([string]$Msi, [string]$Dir, [string]$Staging, [int]$Self, [string]$Bb)
+$ErrorActionPreference = 'Stop'
+$others = @(Get-Process node -ErrorAction SilentlyContinue | Where-Object {
+  $_.Id -ne $Self -and $_.Path -and $_.Path.StartsWith($Dir + '\\', [StringComparison]::OrdinalIgnoreCase) })
+if ($others.Count -gt 0) { Write-Output "BUSY $($others.Count)"; exit 3 }
+$parent = Split-Path -Parent $Dir
+Get-ChildItem -Directory -Force $parent -Filter '.blackbear-old-*' -ErrorAction SilentlyContinue |
+  Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+$old = Join-Path $parent ('.blackbear-old-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+Move-Item -LiteralPath $Dir -Destination $old
+$log = Join-Path $Staging 'msi.log'
+$msiArgs = '/i "' + $Msi + '" /qn /norestart MSIINSTALLPERUSER=1 ALLUSERS=2 INSTALLFOLDER="' + $Dir + '" BB=' + $Bb + ' /l*v "' + $log + '"'
+$p = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru -WindowStyle Hidden
+$code = $p.ExitCode
+# 3010: installed, Windows wants a restart for something else.
+if (($code -ne 0 -and $code -ne 3010) -or -not (Test-Path -LiteralPath (Join-Path $Dir 'blackbear.mjs'))) {
+  if (Test-Path -LiteralPath $Dir) { Remove-Item -Recurse -Force -LiteralPath $Dir }
+  Move-Item -LiteralPath $old -Destination $Dir
+  Write-Output "FAILED $code"
+  exit 1
+}
+Remove-Item -Force -LiteralPath $Msi
+Remove-Item -Recurse -Force -LiteralPath $old -ErrorAction SilentlyContinue
+Write-Output 'OK'
+`;
+
 /** Linux: files in use can be replaced; the package's installer runs as is. */
 export const APPLY_SH = `set -eu
 DIR=$1 FILE=$2 STAGING=$3
@@ -372,15 +442,45 @@ const INSTALL_TIMEOUT_MS = 5 * 60_000;
 export type ApplyResult =
   { ok: true } | { ok: false; reason: 'busy'; others: number } | { ok: false; reason: 'failed' };
 
-/** Installs a downloaded, checked package into the per-user folder `dir`, now. */
+/**
+ * Installs a downloaded, checked package into the per-user folder `dir`, now:
+ * with the next MSI for a per-user MSI installation, else with the package's
+ * own installer.
+ */
 export async function applyUpdate(
   ctx: UpdateContext,
   prepared: PreparedUpdate,
-  dir: string,
+  install: { kind: 'user' | 'msi-user'; dir: string },
   run: RunInstaller = runInstaller,
 ): Promise<ApplyResult> {
+  const { dir } = install;
   let result: { code: number | null; output: string };
-  if (ctx.platform === 'win32') {
+  if (install.kind === 'msi-user') {
+    const script = join(prepared.staging, 'apply-msi.ps1');
+    writeFileSync(script, `${String.fromCharCode(0xfeff)}${APPLY_MSI_PS1}`);
+    result = await run(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        script,
+        '-Msi',
+        prepared.file,
+        '-Dir',
+        dir,
+        '-Staging',
+        prepared.staging,
+        '-Self',
+        String(process.pid),
+        '-Bb',
+        // The MSI does not remember BB=0 across an upgrade.
+        existsSync(join(dir, 'bb', 'bb.cmd')) ? '1' : '0',
+      ],
+      INSTALL_TIMEOUT_MS,
+    );
+  } else if (ctx.platform === 'win32') {
     const script = join(prepared.staging, 'apply.ps1');
     // A BOM, so Windows PowerShell reads the script as UTF-8.
     writeFileSync(script, `${String.fromCharCode(0xfeff)}${APPLY_PS1}`);

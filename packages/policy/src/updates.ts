@@ -89,7 +89,8 @@ export const UPDATES_OFF: UpdatePolicy = {
 
 export function resolveUpdates(
   admin: UpdatesAdmin,
-  user: { notify: boolean },
+  /** The person's choice: a notice only (never more than the admin's), and whether to show it. */
+  user: { notify: boolean; mode?: 'auto' | 'notify' | undefined },
   network: { requireTls: boolean; deniedHosts: readonly string[] },
   notes: PolicyNote[],
   /**
@@ -122,7 +123,8 @@ export function resolveUpdates(
     return UPDATES_OFF;
   }
   return {
-    mode,
+    // A person may lower automatic installs to notices, never raise them.
+    mode: mode === 'auto' && user.mode === 'notify' ? 'notify' : mode,
     source: source.replace(/\/+$/, ''),
     // Without keys of its own, the policy's keys check the release list.
     keys: admin.keys.length > 0 ? admin.keys : mode === 'auto' && signing ? signing.keys : [],

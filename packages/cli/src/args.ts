@@ -47,6 +47,10 @@ export type Command =
   | { name: 'audit-verify' }
   | { name: 'update'; checkOnly: boolean }
   | { name: 'release-sign'; args: string[] }
+  | { name: 'personal'; action: 'on' | 'off' | 'status' }
+  | { name: 'backup'; file?: string }
+  | { name: 'backup-list' }
+  | { name: 'restore'; which: string }
   | { name: 'ask'; prompt: string }
   | { name: 'serve' }
   | { name: 'sessions-list' }
@@ -68,6 +72,8 @@ export const COMMAND_TOPICS = [
   'audit',
   'update',
   'release',
+  'personal',
+  'backup',
   'ask',
   'serve',
   'sessions',
@@ -214,6 +220,20 @@ export function parseCli(argv: readonly string[]): ParseResult {
       if (sub === undefined) return ok({ name: 'update', checkOnly: false });
       if (sub === 'check') return noExtra(2, { name: 'update', checkOnly: true });
       return fail(`알 수 없는 update 하위 명령: ${sub} (check)`);
+    case 'personal':
+      if (sub === undefined || sub === 'status')
+        return noExtra(2, { name: 'personal', action: 'status' });
+      if (sub === 'on' || sub === 'off') return noExtra(2, { name: 'personal', action: sub });
+      return fail(`알 수 없는 personal 하위 명령: ${sub} (on, off, status)`);
+    case 'backup':
+      if (sub === 'list') return noExtra(2, { name: 'backup-list' });
+      return noExtra(2, { name: 'backup', ...(sub ? { file: sub } : {}) });
+    case 'restore':
+      if (sub === undefined)
+        return fail(
+          '되돌릴 백업이 필요합니다: blackbear restore <번호|파일> (목록: blackbear backup list)',
+        );
+      return noExtra(2, { name: 'restore', which: sub });
     case 'release':
       if (sub === 'sign') return noExtra(6, { name: 'release-sign', args: rest });
       return fail(

@@ -142,11 +142,24 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 
 ## 7. PC 설치와 정책 배포
 
-### Windows, 관리 배포 (권장)
+### 설치 위치 (0.9.4부터, [ADR 0032](ADR/0032-one-install-location.md))
+
+| 방식                                         | 위치                                | 업데이트                          |
+| -------------------------------------------- | ----------------------------------- | --------------------------------- |
+| 한 줄 설치, MSI 두 번 눌러 설치(사용자 단위) | `%LOCALAPPDATA%\Programs\Blackbear` | 흑곰이 새 MSI로 스스로(자동 설치) |
+| MSI + `ALLUSERS=1` 또는 `POLICYDIR`(PC 전체) | `C:\Program Files\Blackbear`        | 알리기만, 새 MSI를 배포           |
+
+- 권장: 사용자 단위로 설치하고, 정책은 관리자가 따로 깝니다(`install-policy.cmd` 또는 한 줄 설치의 정책 서버). 그래야 자동 업데이트가 됩니다.
+- PC 전체 설치는 사용자가 프로그램을 바꾸지 못하게 해야 하거나, 배포 도구가 SYSTEM 계정으로 설치할 때 씁니다(SYSTEM으로 사용자 단위 설치를 하면 SYSTEM 계정에 설치됨).
+- 예전 PC 전체 설치가 있는 PC에서 한 줄 설치를 다시 하면, 관리자 승인을 받아 그것을 지우고 사용자 설치로 옮깁니다(정책·설정은 남음).
+
+### Windows, 관리 배포 (PC 전체)
 
 ```powershell
-# 관리자 권한. 배포 도구(SCCM·Intune)에서도 같은 명령
+# 관리자 권한. 배포 도구(SCCM·Intune)에서도 같은 명령. POLICYDIR을 주면 PC 전체 설치가 됩니다.
 msiexec /i Blackbear-0.3.0-x64.msi /qn POLICYDIR=\\fileserver\blackbear\policy\
+# 정책 없이 프로그램만 PC 전체로
+msiexec /i Blackbear-0.3.0-x64.msi /qn ALLUSERS=1
 ```
 
 - 프로그램은 `C:\Program Files\Blackbear`에 설치되고 시스템 PATH 끝에 추가됩니다.

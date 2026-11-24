@@ -3,7 +3,7 @@
 
 import { remotePolicyConfig } from '@blackbear/policy';
 import { refreshRemotePolicy, remoteResultText, remoteTimesText } from '@blackbear/engine';
-import { checkForUpdate, installKind } from '../update.js';
+import { checkForUpdate, installKind, selfUpdating } from '../update.js';
 import { checkText, updateContext } from './update.js';
 import { existsSync, readdirSync } from 'node:fs';
 import { isBlackbearError, toBlackbearError } from '@blackbear/shared';
@@ -18,7 +18,7 @@ import type { Io } from '@blackbear/engine';
 import { createProvider, loadRuntime, otlpHeaders } from '@blackbear/engine';
 import type { Runtime, RuntimeDeps } from '@blackbear/engine';
 import type { GlobalOptions } from '../args.js';
-import { SensitivePathMatcher, policyRisks } from '@blackbear/policy';
+import { SensitivePathMatcher, personalModeBlocked, policyRisks } from '@blackbear/policy';
 import type { LlmServer } from '@blackbear/policy';
 import { createExecRunner, searchServiceLabel } from '@blackbear/tools';
 
@@ -207,12 +207,12 @@ async function outboundChecks(
     );
     const install = installKind(process.argv[1] ?? '', process.platform);
     add(
-      install.kind === 'user' || u.mode !== 'auto' ? 'OK' : 'WARN',
+      selfUpdating(install) || u.mode !== 'auto' ? 'OK' : 'WARN',
       '설치 방식',
-      install.kind === 'user'
-        ? `사용자 설치(${install.dir}) - ${u.mode === 'auto' ? '새 버전을 흑곰을 끝낼 때 설치' : '알림만'}`
+      selfUpdating(install)
+        ? `${install.kind === 'msi-user' ? '사용자 설치(MSI)' : '사용자 설치'}(${install.dir}) - ${u.mode === 'auto' ? '새 버전을 흑곰을 끝낼 때 설치' : '알림만'}`
         : install.kind === 'managed'
-          ? `관리자 설치(MSI 등, ${install.dir}) - 스스로 설치하지 않고 새 버전을 알리기만 함. 새 MSI를 배포하세요`
+          ? `PC 전체 설치(MSI 등, ${install.dir}) - 스스로 설치하지 않고 새 버전을 알리기만 함. 새 MSI를 배포하거나 사용자 설치로 옮기세요(docs/DEPLOYMENT_GUIDE.md)`
           : '저장소에서 실행 중(개발) - 설치하지 않음',
     );
     const check = await checkForUpdate(updateContext(runtime, { fetch: fetchImpl }));
@@ -271,13 +271,13 @@ async function runtimeChecks(
     add(
       'OK',
       '관리자 정책',
-      `${admin.source.path}${admin.source.override ? ' (개발용 오버라이드)' : ''}`,
+      `${admin.source.path}${admin.source.override ? ' (개발용 오버라이드)' : ''}${admin.source.personal ? ' (개인 모드: 사용자가 정한 정책, 책임은 사용자에게)' : ''}`,
     );
   } else if (admin.source.status === 'absent') {
     add(
       'WARN',
       '관리자 정책',
-      `없음 (${admin.source.path}) - 기본 거부: 모든 엔드포인트·도구 차단`,
+      `없음 (${admin.source.path}) - 기본 거부: 모든 엔드포인트·도구 차단${personalModeBlocked(admin.source.path) === null ? '. 회사 밖에서 혼자 쓰는 PC라면 blackbear personal on' : ''}`,
     );
   } else {
     add(
@@ -286,7 +286,8 @@ async function runtimeChecks(
       `유효하지 않음 (${admin.source.path}) - 기본 거부로 동작. ${admin.issues.map((i) => `${i.path}: ${i.message}`).join('; ')}`,
     );
   }
-  if (admin.trust) {
+  // A personal policy is the person's own file on purpose (ADR 0033).
+  if (admin.trust && admin.source.personal !== true) {
     add(
       admin.trust.level === 'managed' ? 'OK' : 'WARN',
       '정책 위치 권한',

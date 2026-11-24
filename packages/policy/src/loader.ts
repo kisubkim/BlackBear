@@ -15,6 +15,7 @@ import { dirname, join, resolve } from 'node:path';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { UserConfigSchema, describeIssues } from './schema.js';
 import { parseAdminPolicy } from './policy-file.js';
+import { personalModeBlocked } from './personal.js';
 import type { AdminPolicy, SchemaIssue, UserConfig } from './schema.js';
 import type { PolicySource } from './policy.js';
 import {
@@ -97,16 +98,22 @@ export interface AdminPolicyLoadOptions {
   statePath?: string;
   /** Copy fetched from the policy server (ADR 0016); used when it is valid and newer. */
   remoteCachePath?: string;
+  /**
+   * The person's own policy (personal mode, ADR 0033): used only without a
+   * system policy, an override, or a sign that a company manages the PC.
+   */
+  personalPath?: string;
   now?: Date;
 }
 
 /** Where the admin policy is read from: the system location, or the developer override. */
 export function adminPolicyLocation(
-  options: Pick<AdminPolicyLoadOptions, 'env' | 'systemPath'> = {},
+  options: Pick<AdminPolicyLoadOptions, 'env' | 'systemPath' | 'personalPath'> = {},
 ): {
   path: string;
   override: boolean;
   overrideIgnored: boolean;
+  personal?: boolean;
 } {
   const env = options.env ?? process.env;
   const systemPath = options.systemPath ?? systemPolicyPath(process.platform, env);
@@ -119,6 +126,10 @@ export function adminPolicyLocation(
     };
   }
   if (overridePath) return { path: resolve(overridePath), override: true, overrideIgnored: false };
+  const personal = options.personalPath;
+  if (personal && existsSync(personal) && personalModeBlocked(systemPath) === null) {
+    return { path: personal, override: false, overrideIgnored: false, personal: true };
+  }
   return { path: systemPath, override: false, overrideIgnored: false };
 }
 
@@ -176,7 +187,7 @@ function writeSeen(path: string | undefined, seen: Record<string, number>): void
  * Invalid policies are reported, never thrown, so the caller can fail closed.
  */
 export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPolicyLoad {
-  const { path, override, overrideIgnored } = adminPolicyLocation(options);
+  const { path, override, overrideIgnored, personal = false } = adminPolicyLocation(options);
 
   if (!existsSync(path)) {
     return {
@@ -187,22 +198,25 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
     };
   }
   const signingPath = join(dirname(path), SIGNING_FILE);
-  const signing = existsSync(signingPath);
+  // A personal policy is the person's own: never signed, never checked against company keys.
+  const signing = !personal && existsSync(signingPath);
   const check = options.trust ?? (process.platform === 'win32' ? () => UNCHECKED : posixTrust);
   const checked = check(signing ? [path, signingPath] : [path]);
   // The developer override is never managed, whatever its file permissions.
-  const trust: PolicyTrust = override
-    ? {
-        level: 'unmanaged',
-        reasons: [`${ADMIN_POLICY_OVERRIDE_ENV}로 지정한 개발용 정책`, ...checked.reasons],
-      }
-    : checked;
+  const trust: PolicyTrust = personal
+    ? { level: 'unmanaged', reasons: ['개인 모드: 이 PC 사용자가 정한 정책(ADR 0033)'] }
+    : override
+      ? {
+          level: 'unmanaged',
+          reasons: [`${ADMIN_POLICY_OVERRIDE_ENV}로 지정한 개발용 정책`, ...checked.reasons],
+        }
+      : checked;
   const invalid = (
     message: string,
     where: string,
     failure?: SignatureFailure,
   ): AdminPolicyLoad => ({
-    source: { status: 'invalid', path, override },
+    source: { status: 'invalid', path, override, ...(personal ? { personal } : {}) },
     policy: null,
     issues: [{ path: where, message }],
     overrideIgnored,
@@ -268,7 +282,7 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
   const parsed = parseAdminPolicy(raw);
   if (!parsed.success) {
     return {
-      source: { status: 'invalid', path, override },
+      source: { status: 'invalid', path, override, ...(personal ? { personal } : {}) },
       policy: null,
       issues: describeIssues(parsed.error),
       overrideIgnored,
@@ -280,6 +294,7 @@ export function loadAdminPolicy(options: AdminPolicyLoadOptions = {}): AdminPoli
       status: 'loaded',
       path,
       override,
+      ...(personal ? { personal } : {}),
       schemaVersion: parsed.sourceVersion,
       ...(signed ? { signed } : {}),
     },

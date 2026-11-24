@@ -20,7 +20,15 @@ import type { ProviderSetup, Runtime, RuntimeDeps } from '@blackbear/engine';
 import { TaskQueue, createSession } from '@blackbear/engine';
 import { serialApprovals } from '@blackbear/core';
 import { installOnExit, updateContext } from './commands/update.js';
-import { checkDue, checkForUpdate, installKind, knownUpdate, readUpdateState } from './update.js';
+import { backupListText, createBackup, personalMode, restoreBackup } from './maintenance.js';
+import {
+  checkDue,
+  checkForUpdate,
+  installKind,
+  knownUpdate,
+  readUpdateState,
+  selfUpdating,
+} from './update.js';
 import type { UpdateCheck } from './update.js';
 import type { Session, SessionOptions } from '@blackbear/engine';
 import { createModelPort } from './model-port.js';
@@ -136,7 +144,7 @@ function statusRows(runtime: Runtime, session: Session): TableRow[] {
     { label: '허용 엔드포인트', value: endpoints.length === 0 ? '없음' : endpoints.join('\n') },
     {
       label: '관리자 정책',
-      value: `${admin.status === 'loaded' ? '적용' : admin.status === 'absent' ? '없음(기본 거부)' : '무효(기본 거부)'}${admin.override ? ' · 개발용 경로' : ''}\n${trustText(runtime.admin).split('\n')[0] ?? ''}\n${signatureText(runtime.admin).text}`,
+      value: `${admin.status === 'loaded' ? (admin.personal ? '개인 모드(사용자가 정한 정책)' : '적용') : admin.status === 'absent' ? '없음(기본 거부)' : '무효(기본 거부)'}${admin.override ? ' · 개발용 경로' : ''}\n${trustText(runtime.admin).split('\n')[0] ?? ''}\n${signatureText(runtime.admin).text}`,
     },
     {
       label: '세션',
@@ -336,7 +344,7 @@ export async function runInteractive(
     const selfUpdates =
       updates.policy.mode === 'auto' &&
       signed &&
-      installKind(process.argv[1] ?? '', process.platform).kind === 'user';
+      selfUpdating(installKind(process.argv[1] ?? '', process.platform));
     updateNotice.set(
       selfUpdates ? `새 버전 ${version} 준비됨 · 다시 시작하면 적용` : `새 버전 ${version} 있음`,
     );
@@ -374,6 +382,13 @@ export async function runInteractive(
         save: (spec) => connections.setEfforts(session.agent.model, spec),
       }}
       sandbox={createSandboxPort(runtime, session.agent)}
+      personal={runtime.admin.source.personal === true}
+      maintenance={{
+        personal: (action) => personalMode(runtime, action),
+        backup: () => createBackup(runtime),
+        backups: () => backupListText(runtime),
+        restore: (which) => restoreBackup(runtime, which),
+      }}
       terminalSetup={createTerminalSetupPort({
         env: runtime.io.env,
         platform: process.platform,

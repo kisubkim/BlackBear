@@ -19,3 +19,4 @@ export * from './trust.js';
 export * from './remote.js';
 export * from './updates.js';
 export * from './risks.js';
+export * from './personal.js';

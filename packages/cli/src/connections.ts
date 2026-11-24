@@ -8,11 +8,13 @@ import type { Agent } from '@blackbear/core';
 import {
   CONNECTION_NAME,
   ENDPOINT_REASON_TEXT,
+  addPersonalEndpoint,
   evaluateEndpoint,
+  parseEndpoint,
   isModelAllowed,
   updateUserConfigFile,
 } from '@blackbear/policy';
-import type { ConnectionConfig, LlmServer, UserConfig } from '@blackbear/policy';
+import type { ConnectionConfig, EndpointDecision, LlmServer, UserConfig } from '@blackbear/policy';
 import { OpenAICompatibleProvider } from '@blackbear/providers';
 import type { ModelInfo, ToolCallingProbe } from '@blackbear/providers';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
@@ -102,6 +104,23 @@ export class ConnectionManager {
   }
 
   /** A provider for an address that is checked against the policy before every request. */
+  /**
+   * Adds `baseUrl` to the personal policy file and to the policy in effect now,
+   * the same as the file would give at the next start.
+   */
+  private allowInPersonalPolicy(baseUrl: string): EndpointDecision {
+    addPersonalEndpoint(this.runtime.admin.source.path, baseUrl);
+    const parsed = parseEndpoint(baseUrl);
+    if (parsed.ok) {
+      const network = this.runtime.policy.network;
+      this.runtime.policy = {
+        ...this.runtime.policy,
+        network: { ...network, allowedEndpoints: [...network.allowedEndpoints, parsed.endpoint] },
+      };
+    }
+    return evaluateEndpoint(baseUrl, this.runtime.policy.network);
+  }
+
   private probeProvider(baseUrl: string, apiKeyEnv: string | undefined): OpenAICompatibleProvider {
     const { config, io } = this.runtime;
     return new OpenAICompatibleProvider({
@@ -143,7 +162,15 @@ export class ConnectionManager {
         '연결 이름은 글자·숫자·.-_ 40자 이내(공백 없음)입니다.',
       );
     }
-    const decision = evaluateEndpoint(baseUrl, this.runtime.policy.network);
+    let decision = evaluateEndpoint(baseUrl, this.runtime.policy.network);
+    // Personal mode (ADR 0033): the person's own policy takes the server they add.
+    if (
+      !decision.allowed &&
+      decision.reason === 'not_allowlisted' &&
+      this.runtime.admin.source.personal === true
+    ) {
+      decision = this.allowInPersonalPolicy(baseUrl);
+    }
     if (!decision.allowed) {
       throw new BlackbearError(
         ErrorCode.PolicyEndpointDenied,

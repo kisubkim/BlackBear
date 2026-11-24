@@ -157,7 +157,12 @@ export type SecurityAuditEvent =
   | { type: 'update.checked'; current: string; latest: string | null; signed: boolean; ok: boolean }
   | { type: 'update.verified'; version: string; signed: boolean; kid?: string }
   | { type: 'update.rejected'; version: string | null; reason: string }
-  | { type: 'update.installed'; version: string; kind: 'windows' | 'linux'; ok: boolean };
+  | { type: 'update.installed'; version: string; kind: 'windows' | 'linux'; ok: boolean }
+  /** Personal mode turned on or off by the person (ADR 0033). */
+  | { type: 'personal.changed'; on: boolean }
+  /** Settings and policy backed up or restored (ADR 0034): counts only, never contents. */
+  | { type: 'backup.created'; files: number }
+  | { type: 'backup.restored'; files: number; policyFiles: number };
 
 /** Why a prepared write was not carried out. */
 export type FileWriteRejectReason = 'approval' | 'conflict' | 'failed';
@@ -200,6 +205,9 @@ const LEVEL: Record<SecurityAuditType, WritableLevel> = {
   'update.verified': 'info',
   'update.rejected': 'warn',
   'update.installed': 'info',
+  'personal.changed': 'warn',
+  'backup.created': 'info',
+  'backup.restored': 'warn',
 };
 
 export function recordAudit(logger: Logger, event: SecurityAuditEvent, opId?: string): void {

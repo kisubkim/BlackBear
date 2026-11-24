@@ -6,6 +6,21 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-24 · 설치 위치 하나로, 개인 모드, 백업·복원 (ADR 0032~0034)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 한 줄 설치와 MSI의 설치 위치를 사용자 폴더로 통일. 사용자는 업데이트를 자동→알림까지만 낮출 수 있음. 관리자 정책이 아예 없는 PC(사외 개인)는 사용자가 정책을 정하고 책임짐(직접 켜기, 상태줄 표시, 회사가 막을 수 있음). 사용자 설정과 회사 정책 폴더의 백업·복원.
+- 산출
+  - MSI: 기본 사용자 단위(`perUserOrMachine`, `%LOCALAPPDATA%\Programs\Blackbear`, 사용자 PATH), `ALLUSERS=1`·`POLICYDIR`이면 PC 전체. `installed-by-msi.txt` 표시 파일, `NOPATH=1`
+  - 업데이트: 사용자 MSI 설치는 새 MSI로 스스로(폴더를 옮겨 두고 설치, 실패하면 되돌림). `doctor` 설치 방식 줄
+  - `get.ps1`: 사용자 MSI로 설치, PC 전체 설치는 관리자 승인으로 먼저 지움, 같은 폴더 zip 설치는 바꿈, MSI 없는 미러는 zip(`BLACKBEAR_PACKAGE=zip`). `install.ps1`은 MSI 폴더에 쓰지 않음
+  - 사용자 설정 `updates.mode: "notify"`, `/config update auto|notify|quiet|default`
+  - 개인 모드: `~/.blackbear/personal-policy.json`, `blackbear personal on|off|status`, `/personal`, 시작 안내, 상태줄 "개인 모드", `/server add`가 허용 목록에 더함, 개인 정책의 업데이트 설정, 감사 `personal.changed`. 회사 정책·공개 키·`no-personal-mode`가 있으면 쓰지 않음
+  - 백업·복원: `blackbear backup [파일|list]`, `blackbear restore <번호|파일>`, `/backup`, `/restore`. 복원 전 자동 백업, 형식 확인, 정책 폴더는 권한이 없으면 따로 두고 관리자 명령 안내. 감사 `backup.created/restored`
+- 확인: 단위 테스트(policy 개인 모드 5, cli 개인 모드·업데이트·백업 6, 업데이트 MSI 2, 정책 업데이트 1), MSI 빌드와 표(속성·조건·순서) 확인. 사용자 MSI의 실제 설치·업데이트는 수동 점검 목록에 둠(개발 PC 사용자에 제품을 등록하지 않으려고).
+- 발견해 고친 것: 같은 초에 만든 백업이 같은 파일 이름이 되어, 복원 직전 백업이 되돌릴 백업을 덮어쓸 수 있었음.
+- 의존성 변경: 없음.
+
 ## 2026-11-24 · 0.9.3 릴리스
 
 - 사람의 결정: 커밋·병합하고 0.9.3 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).
