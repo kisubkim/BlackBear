@@ -2,7 +2,7 @@
   "name": "blackbear",
   "displayName": "Blackbear (흑곰)",
   "description": "사내 로컬 LLM 코딩 에이전트 흑곰을 VS Code에서 씁니다. PC에 설치된 흑곰과 관리자 정책을 그대로 사용합니다.",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "publisher": "blackbear",
   "private": true,
   "license": "UNLICENSED",
