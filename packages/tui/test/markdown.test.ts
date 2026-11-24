@@ -52,13 +52,17 @@ describe('renderMarkdown', () => {
     ]);
   });
 
-  it('shows code blocks with a bar and the language, keeping indentation', () => {
-    expect(plain('```ts\nif (a) {\n  b();\n}\n```')).toEqual([
-      '│ ts',
-      '│ if (a) {',
-      '│   b();',
-      '│ }',
+  it('shows code blocks on a band with the language, nothing added at the left', () => {
+    // Copied rows are exactly the code (the band's trailing spaces are trimmed on copy).
+    expect(plain('```ts\nif (a) {\n  b();\n}\n```', 20).map((r) => r.trimEnd())).toEqual([
+      'ts',
+      'if (a) {',
+      '  b();',
+      '}',
     ]);
+    const rows = renderMarkdown('```\ndir\n```', 20);
+    expect(stripAnsi(rows[0] ?? '')).toBe(`dir${' '.repeat(17)}`);
+    expect(rows[0]).toContain('[48;5;236');
   });
 
   it('renders quotes, rules and links', () => {
@@ -112,7 +116,11 @@ describe('renderMarkdown', () => {
   it('leaves unfinished markup of a streaming answer as plain text', () => {
     expect(plain('**굵게 쓰는 중')).toEqual(['**굵게 쓰는 중']);
     // An unclosed code fence is already a code block.
-    expect(plain('설명\n```py\nprint(1)')).toEqual(['설명', '│ py', '│ print(1)']);
+    expect(plain('설명\n```py\nprint(1)').map((r) => r.trimEnd())).toEqual([
+      '설명',
+      'py',
+      'print(1)',
+    ]);
   });
 
   it('shows HTML-like text as typed', () => {

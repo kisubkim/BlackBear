@@ -184,8 +184,17 @@ function block(token: Token, width: number): string[] | null {
   }
 }
 
+/**
+ * A code row on a grey band the width of the answer. No bar or indent at the
+ * left: a command selected on screen (or with the terminal's own selection)
+ * copies as it is. The text color is set too, so a light theme stays readable.
+ */
+function codeRow(text: string, width: number): string {
+  const pad = ' '.repeat(Math.max(0, width - textWidth(text)));
+  return `${ESC}[48;5;236;38;5;252m${text}${pad}${ESC}[39;49m`;
+}
+
 function codeBlock(code: Tokens.Code, width: number): string[] {
-  const bar = dim('│');
   const rows: string[] = [];
   // Mermaid is drawn as a diagram when it can be; the exact picture is one /diagram away.
   if (code.lang?.trim().toLowerCase() === 'mermaid') {
@@ -197,14 +206,13 @@ function codeBlock(code: Tokens.Code, width: number): string[] {
       ];
     }
     rows.push(
-      `${bar} ${dim('mermaid · 글자로 그릴 수 없어 원문을 보여 줍니다 · /diagram 으로 브라우저에서 보기')}`,
+      dim('mermaid · 글자로 그릴 수 없어 원문을 보여 줍니다 · /diagram 으로 브라우저에서 보기'),
     );
-  } else if (code.lang) rows.push(`${bar} ${dim(code.lang)}`);
+  } else if (code.lang) rows.push(dim(code.lang));
+  const inner = Math.max(1, width);
   for (const line of code.text.split('\n')) {
     // Code keeps its own spacing: wrapped rows are not re-aligned.
-    for (const row of wrapLikeInk(line, Math.max(1, width - 2)).split('\n')) {
-      rows.push(`${bar} ${row}`);
-    }
+    for (const row of wrapLikeInk(line, inner).split('\n')) rows.push(codeRow(row, inner));
   }
   return rows;
 }
