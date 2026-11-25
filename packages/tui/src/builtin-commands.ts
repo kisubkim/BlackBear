@@ -4,7 +4,7 @@
 import { initPrompt, savePrompt, sessionRecordPath } from '@blackbear/core';
 import type { Agent, ContextUsage } from '@blackbear/core';
 import { PROJECT_INSTRUCTIONS_FILE, PROJECT_STATUS_FILE } from '@blackbear/tools';
-import type { McpServerStatus, ProjectFiles } from '@blackbear/tools';
+import type { McpPromptInfo, McpServerStatus, ProjectFiles } from '@blackbear/tools';
 import type { AgentMode, Isolation } from '@blackbear/policy';
 import { AGENT_MODES, MODE_LABEL, isAgentMode, isResearch, modeRank } from '@blackbear/policy';
 import { DEFAULT_EFFORTS, EFFORT_LEVELS, effortAllowed, parseEffort } from '@blackbear/providers';
@@ -309,8 +309,8 @@ export interface AppContext {
   agent: Agent;
   /** `/personal`, `/backup`, `/restore`; null where they are not offered. */
   maintenance: MaintenancePort | null;
-  /** MCP servers of the policy and their tools (`/mcp`, ADR 0035). */
-  mcpServers: readonly McpServerStatus[];
+  /** MCP servers of the session (`/mcp`, ADR 0035, 0037); null where none are offered. */
+  mcp: McpPort | null;
   sandbox: SandboxPort | null;
   /** Shift+Enter setup of the terminal (`/terminal-setup`); null where not offered. */
   terminalSetup: TerminalSetupPort | null;
@@ -1859,38 +1859,153 @@ const MCP_CATEGORY_TEXT: Readonly<Record<string, string>> = {
   network: '웹과 같게',
 };
 
+/** MCP servers of the session (`/mcp`, ADR 0035, 0037). */
+export interface McpPort {
+  status(): McpServerStatus[];
+  /** Connects again: one server, or every one that is not connected. */
+  reconnect(name?: string): Promise<McpServerStatus[]>;
+  prompts(
+    signal: AbortSignal,
+    server?: string,
+  ): Promise<{ server: string; prompts: McpPromptInfo[]; error: string | null }[]>;
+  promptText(
+    server: string,
+    prompt: string,
+    args: Record<string, string>,
+    signal: AbortSignal,
+  ): Promise<string>;
+}
+
+function mcpTable(io: CommandIo, servers: readonly McpServerStatus[]): void {
+  io.table(
+    'MCP 서버',
+    servers.map((s) => ({
+      label: s.name,
+      value: [
+        `${s.kind === 'stdio' ? '이 PC의 프로세스(격리 없음): ' : ''}${s.url}${s.description ? ` · ${s.description}` : ''}`,
+        `승인: ${MCP_CATEGORY_TEXT[s.category] ?? s.category} (모드대로)`,
+        s.error
+          ? `연결 안 됨: ${s.error} (/mcp reconnect ${s.name})`
+          : s.tools.length > 0
+            ? `도구 ${s.tools.length}개: ${s.tools.join(', ')}`
+            : '도구 없음',
+        ...(s.error === null && (s.resources || s.prompts)
+          ? [
+              [
+                s.resources ? '자료(resources): 모델이 읽을 수 있음' : '',
+                s.prompts ? `프롬프트: /mcp prompts ${s.name}` : '',
+              ]
+                .filter(Boolean)
+                .join(' · '),
+            ]
+          : []),
+      ].join('\n'),
+    })),
+  );
+}
+
+/** "a=1 b='두 단어'" → { a: "1", b: "두 단어" }. */
+export function parsePromptArgs(text: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  const re = /([A-Za-z_][\w-]*)=("([^"]*)"|'([^']*)'|(\S+))/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text)) !== null) {
+    out[m[1] ?? ''] = m[3] ?? m[4] ?? m[5] ?? '';
+  }
+  return out;
+}
+
+const MCP_USAGE = [
+  '/mcp                       서버·도구 목록',
+  '/mcp reconnect [서버]      다시 연결(없으면 연결 안 된 서버 모두)',
+  '/mcp prompts [서버]        서버의 프롬프트 목록',
+  '/mcp prompt <서버> <이름> [인자=값 ...]   프롬프트를 받아 질문으로 보냄',
+].join('\n');
+
 const mcp: SlashCommand<AppContext> = {
   name: 'mcp',
-  description: 'MCP 서버와 도구 목록(관리자 정책 mcp.servers)',
+  args: '[reconnect|prompts|prompt]',
+  description: 'MCP 서버·도구 목록, 다시 연결, 서버의 프롬프트(관리자 정책 mcp.servers)',
   runsBare: true,
-  run: (_args, ctx, io) => {
-    const servers = ctx.mcpServers;
-    if (servers.length === 0) {
+  complete: (prefix) =>
+    [
+      { value: 'reconnect', label: 'reconnect', description: '연결 안 된 서버에 다시 연결' },
+      { value: 'prompts', label: 'prompts', description: '서버의 프롬프트 목록' },
+      { value: 'prompt ', label: 'prompt', description: '프롬프트를 받아 질문으로 보내기' },
+    ].filter((i) => i.value.startsWith(prefix)),
+  run: async (args, ctx, io) => {
+    const port = ctx.mcp;
+    if (!port || port.status().length === 0) {
       io.print(
         'info',
         '쓸 수 있는 MCP 서버가 없습니다. 관리자 정책의 mcp.servers에 서버가 있어야 합니다.',
       );
       return;
     }
-    io.table(
-      'MCP 서버',
-      servers.map((s) => ({
-        label: s.name,
-        value: [
-          `${s.url}${s.description ? ` · ${s.description}` : ''}`,
-          `승인: ${MCP_CATEGORY_TEXT[s.category] ?? s.category} (모드대로)`,
-          s.error
-            ? `연결 안 됨: ${s.error}`
-            : s.tools.length > 0
-              ? `도구 ${s.tools.length}개: ${s.tools.join(', ')}`
-              : '도구 없음',
-        ].join('\n'),
-      })),
-    );
-    io.print(
-      'info',
-      '모델에는 mcp__<서버>__<도구> 이름으로 보입니다. 서버 연결은 흑곰을 시작할 때 합니다.',
-    );
+    const [sub, ...rest] = args.trim().split(/\s+/).filter(Boolean);
+    try {
+      if (sub === undefined) {
+        mcpTable(io, port.status());
+        io.print('info', `모델에는 mcp__<서버>__<도구> 이름으로 보입니다.\n${MCP_USAGE}`);
+        return;
+      }
+      if (sub === 'reconnect') {
+        const status = await io.task('MCP 서버에 다시 연결하는 중', () => port.reconnect(rest[0]));
+        mcpTable(io, status);
+        return;
+      }
+      if (sub === 'prompts') {
+        const lists = await io.task('MCP 프롬프트 목록을 받는 중', (signal) =>
+          port.prompts(signal, rest[0]),
+        );
+        if (lists.length === 0) {
+          io.print('info', '프롬프트를 주는 서버가 없습니다.');
+          return;
+        }
+        io.table(
+          'MCP 프롬프트',
+          lists.flatMap((l) =>
+            l.error
+              ? [{ label: l.server, value: `받지 못함: ${l.error}` }]
+              : l.prompts.length === 0
+                ? [{ label: l.server, value: '없음' }]
+                : l.prompts.map((p) => ({
+                    label: `${l.server} ${p.name}`,
+                    value: [
+                      p.description,
+                      p.arguments.length > 0
+                        ? `인자: ${p.arguments.map((a) => `${a.name}${a.required ? '(필수)' : ''}`).join(', ')}`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join('\n'),
+                  })),
+          ),
+        );
+        io.print('info', '쓰기: /mcp prompt <서버> <이름> [인자=값 ...]');
+        return;
+      }
+      if (sub === 'prompt') {
+        const [server, name] = rest;
+        if (!server || !name) {
+          io.print('error', `사용법: ${MCP_USAGE.split('\n')[3] ?? ''}`);
+          return;
+        }
+        const given = parsePromptArgs(rest.slice(2).join(' '));
+        const text = await io.task(`MCP 프롬프트 ${name}을(를) 받는 중`, (signal) =>
+          port.promptText(server, name, given, signal),
+        );
+        if (text === '') {
+          io.print('info', '프롬프트가 비어 있습니다.');
+          return;
+        }
+        await io.ask(text, `/mcp prompt ${server} ${name}`);
+        return;
+      }
+      io.print('error', `알 수 없는 하위 명령입니다: ${sub}\n${MCP_USAGE}`);
+    } catch (err) {
+      io.print('error', err instanceof Error ? err.message : String(err));
+    }
   },
 };
 

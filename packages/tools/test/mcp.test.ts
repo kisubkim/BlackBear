@@ -5,7 +5,14 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { McpServerPolicy } from '@blackbear/policy';
-import { McpClient, connectMcpServers, parseSseMessages, resultText } from '@blackbear/tools';
+import { McpClient, McpManager, parseSseMessages, resultText } from '@blackbear/tools';
+
+/** Connects like a session and hands back the tools and status (HTTP servers need no closing). */
+async function connectMcpServers(servers: McpServerPolicy[], deps: { waitMs?: number } = {}) {
+  const manager = new McpManager(servers, deps);
+  const status = await manager.connectAll(null);
+  return { tools: manager.tools(), status };
+}
 import type { ToolContext } from '@blackbear/tools';
 
 /** A small Streamable HTTP MCP server: JSON or event-stream answers, sessions, a token. */
@@ -128,6 +135,7 @@ beforeEach(() => {
 const policy = (over: Partial<McpServerPolicy> = {}): McpServerPolicy => ({
   name: 'jira',
   url: `${base}/mcp`,
+  stdio: null,
   category: 'execute',
   tools: null,
   apiKeyEnv: null,

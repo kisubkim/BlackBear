@@ -40,6 +40,7 @@ const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
   blackbear update [check]         새 버전 확인·설치(관리자 정책 updates가 켜져 있을 때)
   blackbear release sign <미러 폴더> <개인키> <키 ID> <만료일>   미러의 릴리스 목록 서명(release.json)
   blackbear personal [on|off]      개인 모드(회사 정책이 없는 PC에서 사용자가 정하는 정책)
+  blackbear mcp hash <파일>...     stdio MCP 서버 파일의 SHA-256(정책 mcp.servers.<이름>.files용)
   blackbear backup [파일|list]     사용자 설정·정책 폴더 백업, 백업 목록
   blackbear restore <번호|파일>    백업한 설정·정책으로 되돌리기
   blackbear help <명령>            명령별 도움말

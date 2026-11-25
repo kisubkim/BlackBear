@@ -129,6 +129,11 @@ export class ToolRegistry {
     this.tools.set(tool.spec.name, tool);
   }
 
+  /** Takes a tool out again (MCP servers connected anew, ADR 0037). */
+  unregister(name: string): void {
+    this.tools.delete(name);
+  }
+
   get(name: string): Tool | undefined {
     return this.tools.get(name);
   }

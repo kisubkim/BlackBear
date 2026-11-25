@@ -66,7 +66,7 @@ describe('MCP servers in a session (ADR 0035)', () => {
     });
     const session = await createSession(rt, createProvider(rt), { ephemeral: true });
     try {
-      expect(session.mcp.map((s) => [s.name, s.tools, s.error === null])).toEqual([
+      expect(session.mcp.status().map((s) => [s.name, s.tools, s.error === null])).toEqual([
         ['down', [], false],
         ['lookup', ['lookup'], true],
       ]);

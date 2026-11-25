@@ -21,6 +21,7 @@ import { modelList } from './commands/model-list.js';
 import { configCheck, configShow, policyCheck, policyPrompt, policyShow } from './commands/show.js';
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
 import { backupListText, createBackup, personalMode, restoreBackup } from './maintenance.js';
+import { mcpHash } from './commands/mcp.js';
 import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
 import type { SessionOptions } from '@blackbear/engine';
 
@@ -78,6 +79,8 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         return await doctor(options, io, deps);
       case 'policy-keygen':
         return policyKeygen(io, command.folder, command.kid);
+      case 'mcp-hash':
+        return mcpHash(io, command.files);
       case 'policy-sign':
         return policySign(io, command.args);
       case 'release-sign':

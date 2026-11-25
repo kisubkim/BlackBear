@@ -583,6 +583,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       user.config.mcp,
       { requireTls: policy.network.model.requireTls, deniedHosts },
       notes,
+      input.platform ?? process.platform,
     ),
     defaultProvider,
     skills: { sources: skillSources, disabled: user.config.skills.disabled },

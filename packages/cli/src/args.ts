@@ -48,6 +48,7 @@ export type Command =
   | { name: 'update'; checkOnly: boolean }
   | { name: 'release-sign'; args: string[] }
   | { name: 'personal'; action: 'on' | 'off' | 'status' }
+  | { name: 'mcp-hash'; files: string[] }
   | { name: 'backup'; file?: string }
   | { name: 'backup-list' }
   | { name: 'restore'; which: string }
@@ -73,6 +74,7 @@ export const COMMAND_TOPICS = [
   'update',
   'release',
   'personal',
+  'mcp',
   'backup',
   'ask',
   'serve',
@@ -220,6 +222,17 @@ export function parseCli(argv: readonly string[]): ParseResult {
       if (sub === undefined) return ok({ name: 'update', checkOnly: false });
       if (sub === 'check') return noExtra(2, { name: 'update', checkOnly: true });
       return fail(`알 수 없는 update 하위 명령: ${sub} (check)`);
+    case 'mcp':
+      if (sub === 'hash') {
+        if (rest.length === 0)
+          return fail('해시를 낼 파일이 필요합니다: blackbear mcp hash <파일>...');
+        return ok({ name: 'mcp-hash', files: rest });
+      }
+      return fail(
+        sub === undefined
+          ? 'mcp 하위 명령이 필요합니다: hash'
+          : `알 수 없는 mcp 하위 명령: ${sub} (hash)`,
+      );
     case 'personal':
       if (sub === undefined || sub === 'status')
         return noExtra(2, { name: 'personal', action: 'status' });

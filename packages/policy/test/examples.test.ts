@@ -47,11 +47,15 @@ describe('telemetry and update examples (docs/TELEMETRY_AND_UPDATES.md)', () => 
   it('list MCP servers, the user leaving one out (docs/MCP.md)', () => {
     const raw = example('admin-policy.mcp.example.json');
     expect(parseAdminPolicy(raw).success).toBe(true);
-    expect(policyFrom(raw).mcp.servers.map((s) => [s.name, s.category])).toEqual([
+    expect(policyFrom(raw, {}, 'linux').mcp.servers.map((s) => [s.name, s.category])).toEqual([
       ['docs', 'read'],
       ['jira', 'execute'],
     ]);
-    const narrowed = policyFrom(raw, example('config.mcp.example.json'));
+    // The local (stdio) server is for Windows PCs only.
+    const win = policyFrom(raw, {}, 'win32').mcp.servers;
+    expect(win.map((s) => s.name)).toEqual(['docs', 'jira', 'local-wiki']);
+    expect(win[2]?.stdio?.envFrom).toEqual({ WIKI_TOKEN: 'WIKI_TOKEN' });
+    const narrowed = policyFrom(raw, example('config.mcp.example.json'), 'linux');
     expect(narrowed.mcp.servers.map((s) => s.name)).toEqual(['docs']);
   });
 });

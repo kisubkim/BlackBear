@@ -14,7 +14,7 @@ import {
 import { Telemetry } from '@blackbear/telemetry';
 import { SensitivePathMatcher, isResearch, userHomeDir } from '@blackbear/policy';
 import type { ApprovalPort } from '@blackbear/policy';
-import type { McpServerStatus, UserQuestionPort } from '@blackbear/tools';
+import type { UserQuestionPort } from '@blackbear/tools';
 import { SessionStore } from '@blackbear/session';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
@@ -22,7 +22,7 @@ import {
   ChangeJournal,
   ToolRegistry,
   builtinTools,
-  connectMcpServers,
+  McpManager,
   createExecRunner,
   createWebAccess,
   COMPANY_SKILLS_ZIP,
@@ -263,8 +263,10 @@ export interface Session {
   resumed?: LoadedSession;
   /** Numbers of this session (always kept locally; sent only to an admin-named collector). */
   telemetry: Telemetry;
-  /** MCP servers of the policy and what each gave (ADR 0035); empty when none. */
-  mcp: McpServerStatus[];
+  /** MCP servers of the policy (ADR 0035, 0037): status, reconnect, prompts; closed with the session. */
+  mcp: McpManager;
+  /** The session's tools (MCP tools change on reconnect). */
+  tools: ToolRegistry;
   close(): void;
 }
 
@@ -281,12 +283,14 @@ export async function createSession(
   const workspace = options.workspaceRoot ?? runtime.io.cwd;
   // MCP servers the admin listed (ADR 0035): their tools join Blackbear's own.
   const registry = new ToolRegistry(builtinTools());
-  const mcp = await connectMcpServers(policy.mcp.servers, {
+  const mcp = new McpManager(policy.mcp.servers, {
     env: runtime.io.env,
     version: runtime.version,
   });
-  for (const tool of mcp.tools) registry.register(tool);
-  for (const s of mcp.status) {
+  // Processes of stdio servers end with Blackbear, whatever the way out.
+  const endMcp = () => mcp.close();
+  if (policy.mcp.servers.length > 0) process.once('exit', endMcp);
+  for (const s of await mcp.connectAll(registry)) {
     if (s.error) logger.warn('mcp.unreachable', { data: { server: s.name } });
     else logger.info('mcp.connected', { data: { server: s.name, tools: s.tools.length } });
   }
@@ -365,8 +369,12 @@ export async function createSession(
       model,
       recorder: null,
       telemetry,
-      mcp: mcp.status,
-      close: () => undefined,
+      mcp,
+      tools: registry,
+      close: () => {
+        mcp.close();
+        process.off('exit', endMcp);
+      },
     };
   }
 
@@ -397,8 +405,13 @@ export async function createSession(
     model,
     recorder,
     telemetry,
-    mcp: mcp.status,
+    mcp,
+    tools: registry,
     ...(resumed ? { resumed } : {}),
-    close: () => store.close(),
+    close: () => {
+      mcp.close();
+      process.off('exit', endMcp);
+      store.close();
+    },
   };
 }

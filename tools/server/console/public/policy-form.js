@@ -14,6 +14,7 @@ import {
   h,
 } from './common.js';
 import { fieldKit } from './form-kit.js';
+import { mcpEditor } from './mcp-form.js';
 
 const MODES = Object.keys(MODE_LABEL);
 const modeOptions = MODES.map((m) => [m, MODE_LABEL[m]]);
@@ -306,6 +307,7 @@ export function renderPolicyForm(container, target, changed) {
         '모델 프로필(modelProfiles)에 있어야 합니다',
       ),
     ),
+    section('MCP 서버 (mcp.servers)', mcpEditor(target, changed)),
     h(
       'p',
       { class: 'muted' },

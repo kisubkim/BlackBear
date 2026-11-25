@@ -6,6 +6,20 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-25 · MCP 2단계 (ADR 0037), https 설정 가이드
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 서버 https 설정을 모르는 사람도 따라 할 수 있게 Windows·Linux 단계별로 쓰기. MCP 2단계: stdio 서버는 관리자 고정 명령 + 파일 해시 확인(격리 없음), 운영 콘솔 MCP 칸, 자료·프롬프트, 다시 연결.
+- 산출
+  - `docs/HTTPS_SETUP.md`: 인증서 요청(certreq INF, openssl CSR), 자체 서명, IIS·nginx·흑곰 자체 서버·운영 콘솔에 붙이기, 주소 바꾼 뒤 미러·정책 다시 만들기, PC 신뢰(certutil, 그룹 정책, update-ca-certificates), 확인, 갱신, 문제 해결
+  - 정책 `mcp.servers.<이름>`: `command`(절대 경로, .cmd·.bat 거부)·`args`·`cwd`·`files`(SHA-256, command 포함 필수)·`env`·`envFrom`·`platforms`, url과 command 중 하나
+  - 전송 분리(`mcp-transport.ts` HTTP, `exec/mcp-stdio.ts` stdio): 셸 없이, 최소 환경 변수, 줄 단위 JSON, stderr 버림, 서버 요청은 ping만 답함, 시작마다 해시 확인, 끝날 때 프로세스 정리
+  - `McpManager`: 동시 연결, `/mcp reconnect`(도구 교체, `ToolRegistry.unregister`), 자료 도구 `resources_list`·`resource_read`(read 범주), `/mcp prompts`·`/mcp prompt <서버> <이름> 인자=값`
+  - `blackbear mcp hash <파일>...`, `doctor`는 연결 뒤 닫음(stdio 프로세스가 남지 않게), 운영 콘솔 정책 양식의 MCP 칸(`mcp-form.js`)
+- 확인: 단위 테스트(stdio 4 실제 자식 프로세스, 정책 3, CLI 2, 예시 갱신), 헤드리스 Edge로 콘솔 MCP 칸 입력 → JSON·검사 통과(스크린숏 `docs/images/console/admin-mcp.png`). 실제 모델: 로컬 Ollama gemma4:12b가 시험 stdio 서버의 검색 도구 → 자료 읽기를 이어 불러 답함, 끝난 뒤 서버 프로세스가 남지 않음.
+- 발견해 고친 것: `doctor`가 쓰던 연결 함수가 stdio 프로세스를 닫지 않아 지움.
+- 의존성 변경: 없음.
+
 ## 2026-11-25 · 운영 콘솔의 텔레메트리 수집 (ADR 0036)
 
 - 수행: Claude Code (Claude Opus 5.5)

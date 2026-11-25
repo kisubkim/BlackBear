@@ -163,7 +163,7 @@ blackbear                                # 대화 화면 실행
 | `/diagram [번호]`                                           | 답변의 Mermaid 그림을 브라우저에서 보기 (1 = 마지막 그림)                                                                         |
 | `/copy [번호\|code]`                                        | 마지막(또는 N번째 전) 답변 원문이나 마지막 코드 블록을 클립보드에 복사                                                            |
 | `/alerts`                                                   | 알림 목록(F2와 같음)                                                                                                              |
-| `/mcp`                                                      | 관리자 정책의 MCP 서버와 도구 목록, 연결 안 된 이유([MCP.md](MCP.md))                                                             |
+| `/mcp [reconnect\|prompts\|prompt]`                         | 관리자 정책의 MCP 서버와 도구 목록, 다시 연결, 서버의 프롬프트 쓰기([MCP.md](MCP.md))                                             |
 | `/personal [on\|off]`                                       | 개인 모드(회사 정책이 없는 PC에서 사용자가 정책을 정함)                                                                           |
 | `/backup [list]` · `/restore <번호\|파일>`                  | 사용자 설정·정책 폴더 백업, 백업 목록 · 되돌리기                                                                                  |
 | `/exit`                                                     | 종료                                                                                                                              |

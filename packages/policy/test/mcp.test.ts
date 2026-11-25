@@ -95,3 +95,75 @@ describe('MCP servers in the policy (ADR 0035)', () => {
     expect(mcpServerOf('read_file')).toBeNull();
   });
 });
+
+describe('stdio MCP servers in the policy (ADR 0037)', () => {
+  const NODE = 'C:\\Program Files\\nodejs\\node.exe';
+  const SCRIPT = 'C:\\mcp\\jira\\server.js';
+  const H = 'a'.repeat(64);
+  const stdio = (over: object = {}) => ({
+    command: NODE,
+    args: [SCRIPT],
+    files: [
+      { path: NODE, sha256: H },
+      { path: SCRIPT, sha256: 'B'.repeat(64) },
+    ],
+    envFrom: { JIRA_TOKEN: 'JIRA_TOKEN' },
+    ...over,
+  });
+
+  it('takes the admin’s command with its file hashes', () => {
+    const p = policyFrom(admin({ jira: stdio() }), {}, 'win32');
+    expect(p.mcp.servers[0]).toMatchObject({
+      name: 'jira',
+      url: null,
+      category: 'execute',
+      stdio: {
+        command: NODE,
+        args: [SCRIPT],
+        cwd: null,
+        envFrom: { JIRA_TOKEN: 'JIRA_TOKEN' },
+      },
+    });
+    // Hashes are compared in lower case.
+    expect(p.mcp.servers[0]?.stdio?.files[1]?.sha256).toBe('b'.repeat(64));
+  });
+
+  it('refuses commands it cannot check or that go through a shell', () => {
+    const bad = (server: object) => () => policyFrom(admin({ jira: server }));
+    expect(bad(stdio({ command: 'node' }))).toThrow(); // not absolute
+    expect(
+      bad(
+        stdio({
+          command: 'C:\\tools\\npx.cmd',
+          files: [{ path: 'C:\\tools\\npx.cmd', sha256: H }],
+        }),
+      ),
+    ).toThrow('.cmd');
+    expect(bad(stdio({ files: [{ path: SCRIPT, sha256: H }] }))).toThrow('command 파일');
+    expect(bad(stdio({ files: [{ path: NODE, sha256: 'xyz' }] }))).toThrow();
+    expect(bad({ ...stdio(), url: 'https://mcp.corp.local/x' })).toThrow('하나만');
+    expect(bad({ category: 'read' })).toThrow('하나만');
+    expect(bad(stdio({ apiKeyEnv: 'TOKEN' }))).toThrow('envFrom');
+    // The same path in another spelling still counts as the command.
+    expect(
+      policyFrom(
+        admin({
+          jira: stdio({ files: [{ path: 'c:/program files/nodejs/node.exe', sha256: H }] }),
+        }),
+      ).mcp.servers,
+    ).toHaveLength(1);
+  });
+
+  it('runs a server only on the systems it names', () => {
+    const both = admin({
+      win: stdio({ platforms: ['win32'] }),
+      lin: stdio({
+        command: '/usr/bin/node',
+        files: [{ path: '/usr/bin/node', sha256: H }],
+        platforms: ['linux'],
+      }),
+    });
+    expect(policyFrom(both, {}, 'win32').mcp.servers.map((s) => s.name)).toEqual(['win']);
+    expect(policyFrom(both, {}, 'linux').mcp.servers.map((s) => s.name)).toEqual(['lin']);
+  });
+});

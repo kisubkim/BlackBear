@@ -20,7 +20,7 @@ import type { Runtime, RuntimeDeps } from '@blackbear/engine';
 import type { GlobalOptions } from '../args.js';
 import { SensitivePathMatcher, personalModeBlocked, policyRisks } from '@blackbear/policy';
 import type { LlmServer } from '@blackbear/policy';
-import { connectMcpServers, createExecRunner, searchServiceLabel } from '@blackbear/tools';
+import { McpManager, createExecRunner, searchServiceLabel } from '@blackbear/tools';
 
 type Status = 'OK' | 'WARN' | 'FAIL' | 'SKIP';
 
@@ -222,19 +222,26 @@ async function outboundChecks(
       checkText(check, cliVersion()),
     );
   }
-  // MCP servers (ADR 0035): the same connection and tool list a session makes.
+  // MCP servers (ADR 0035, 0037): the same connection a session makes; stdio processes end here.
   if (policy.mcp.servers.length > 0) {
-    const mcp = await connectMcpServers(policy.mcp.servers, {
+    const mcp = new McpManager(policy.mcp.servers, {
       env: runtime.io.env,
       version: cliVersion(),
       fetch: fetchImpl,
     });
-    for (const s of mcp.status) {
-      add(
-        s.error ? 'WARN' : 'OK',
-        `MCP ${s.name}`,
-        s.error ? `${s.url} - ${s.error}` : `${s.url} - 도구 ${s.tools.length}개`,
-      );
+    try {
+      for (const s of await mcp.connectAll(null)) {
+        const where = s.kind === 'stdio' ? `이 PC의 프로그램(격리 없음) ${s.url}` : s.url;
+        add(
+          s.error ? 'WARN' : 'OK',
+          `MCP ${s.name}`,
+          s.error
+            ? `${where} - ${s.error}`
+            : `${where} - 도구 ${s.tools.length}개${s.resources ? ' · 자료' : ''}${s.prompts ? ' · 프롬프트' : ''}`,
+        );
+      }
+    } finally {
+      mcp.close();
     }
   }
   const search = policy.web.search;

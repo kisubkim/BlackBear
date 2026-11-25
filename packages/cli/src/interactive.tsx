@@ -383,7 +383,13 @@ export async function runInteractive(
       }}
       sandbox={createSandboxPort(runtime, session.agent)}
       personal={runtime.admin.source.personal === true}
-      mcpServers={session.mcp}
+      mcp={{
+        status: () => session.mcp.status(),
+        reconnect: (name) => session.mcp.reconnect(session.tools, name),
+        prompts: (signal, server) => session.mcp.prompts(signal, server),
+        promptText: (server, prompt, args, signal) =>
+          session.mcp.promptText(server, prompt, args, signal),
+      }}
       maintenance={{
         personal: (action) => personalMode(runtime, action),
         backup: () => createBackup(runtime),

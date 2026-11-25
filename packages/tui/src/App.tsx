@@ -13,7 +13,6 @@ import type {
   TurnStatus,
 } from '@blackbear/core';
 import { attachmentBlock } from '@blackbear/tools';
-import type { McpServerStatus } from '@blackbear/tools';
 import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage, ImageAttachment } from '@blackbear/providers';
 import { AlertCenter } from './alerts.js';
@@ -44,6 +43,7 @@ import type {
   SandboxPort,
   TerminalSetupPort,
   MaintenancePort,
+  McpPort,
   EffortPort,
   DiagramPort,
   ServerPort,
@@ -194,8 +194,8 @@ export interface AppProps {
   sandbox?: SandboxPort | null;
   /** Shift+Enter setup of the terminal (`/terminal-setup`). */
   terminalSetup?: TerminalSetupPort | null;
-  /** MCP servers of the policy and their tools (`/mcp`, ADR 0035). */
-  mcpServers?: readonly McpServerStatus[];
+  /** MCP servers of the session (`/mcp`, ADR 0035, 0037). */
+  mcp?: McpPort | null;
   /** Running in personal mode (ADR 0033): shown on the status line. */
   personal?: boolean;
   /** Personal mode and backups (`/personal`, `/backup`, `/restore`). */
@@ -1551,7 +1551,7 @@ export function App(props: AppProps) {
       sandbox: props.sandbox ?? null,
       terminalSetup: props.terminalSetup ?? null,
       maintenance: props.maintenance ?? null,
-      mcpServers: props.mcpServers ?? [],
+      mcp: props.mcp ?? null,
       tasks: props.tasks ?? null,
       config: props.config ?? null,
       saveMode: props.saveMode ?? null,
@@ -1587,7 +1587,7 @@ export function App(props: AppProps) {
       props.sandbox,
       props.terminalSetup,
       props.maintenance,
-      props.mcpServers,
+      props.mcp,
       props.tasks,
       props.saveMode,
       modelChoices,

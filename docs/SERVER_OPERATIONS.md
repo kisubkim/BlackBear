@@ -123,6 +123,8 @@ Node.js: 흑곰을 서버에 설치하면 함께 들어 있습니다(Windows `no
 
 ### 4.2 HTTPS
 
+> 처음이라면 [https 설정 가이드](HTTPS_SETUP.md)를 순서대로 따라 하세요.
+
 인증서는 **사내 CA가 서버 이름으로 발급한 것**을 씁니다(8장). 두 가지 형식을 받습니다.
 
 - **PFX**(Windows에서 흔함): `settings.ps1`에 `$BB_PFX = 'C:\BlackbearServer\certs\server.pfx'`. 암호는 파일에 적지 않고 **시스템 환경 변수** `BB_PFX_PASSWORD`(`$BB_PFX_PASSWORD_ENV`로 이름 변경 가능)에 둡니다.
@@ -199,6 +201,8 @@ vi settings.sh                     # BB_PUBLIC_URL 등
 `BB_RUNTIME`이 비어 있으면 Node.js(흑곰과 함께 설치된 것 포함)를 먼저 찾고, 없으면 python3을 씁니다. 두 서버는 같은 규칙으로 동작합니다.
 
 ### 5.2 HTTPS
+
+> 처음이라면 [https 설정 가이드](HTTPS_SETUP.md)를 순서대로 따라 하세요.
 
 `settings.sh`에 PEM 파일을 적습니다. 인증서 파일에는 중간 CA까지 이어 붙입니다.
 
@@ -355,6 +359,10 @@ nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니�
 
 ![운영 콘솔 사용 현황](images/console/admin-usage.png)
 
+관리 화면 · 정책 만들기의 MCP 서버 칸: HTTP 서버나 이 PC의 프로그램(stdio, 파일 해시)([MCP 가이드](MCP.md))
+
+![운영 콘솔 MCP 서버](images/console/admin-mcp.png)
+
 </details>
 
 **띄우기**
@@ -451,6 +459,8 @@ check-server.cmd -Hash                       :: Windows, BB_PUBLIC_URL 기준
 ---
 
 ## 8. 인증서
+
+처음 하는 사람을 위한 단계별 안내(인증서 요청부터 IIS·nginx·콘솔 설정, PC 신뢰, 갱신까지)는 [https 설정 가이드](HTTPS_SETUP.md)에 있습니다.
 
 ### 8.1 사내 CA 인증서 (운영)
 

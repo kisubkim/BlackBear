@@ -100,6 +100,29 @@
         "category": "read",
         "tools": ["search_docs", "get_page"],
         "description": "사내 문서 검색, 읽기 전용 (예시 주소)"
+      },
+      "local-wiki": {
+        "command": "C:\\Program Files\\nodejs\\node.exe",
+        "args": ["C:\\BlackbearMcp\\wiki\\server.js"],
+        "files": [
+          {
+            "path": "C:\\Program Files\\nodejs\\node.exe",
+            "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+          },
+          {
+            "path": "C:\\BlackbearMcp\\wiki\\server.js",
+            "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+          }
+        ],
+        "env": {
+          "WIKI_URL": "https://wiki.corp.local"
+        },
+        "envFrom": {
+          "WIKI_TOKEN": "WIKI_TOKEN"
+        },
+        "platforms": ["win32"],
+        "category": "read",
+        "description": "이 PC에서 띄우는 사내 위키 서버(예시: 경로와 해시는 blackbear mcp hash 로 바꿀 것)"
       }
     }
   }
