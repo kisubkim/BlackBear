@@ -28,6 +28,8 @@ export interface GlobalOptions {
   ephemeral: boolean;
   /** `sessions list/delete`: all workspaces / all sessions. */
   all: boolean;
+  /** `skill add`: put the skills in place without asking again. */
+  yes: boolean;
 }
 
 export type Command =
@@ -49,6 +51,7 @@ export type Command =
   | { name: 'release-sign'; args: string[] }
   | { name: 'personal'; action: 'on' | 'off' | 'status' }
   | { name: 'mcp-hash'; files: string[] }
+  | { name: 'skill'; action: 'add' | 'update' | 'remove' | 'sources'; arg?: string }
   | { name: 'backup'; file?: string }
   | { name: 'backup-list' }
   | { name: 'restore'; which: string }
@@ -75,6 +78,7 @@ export const COMMAND_TOPICS = [
   'release',
   'personal',
   'mcp',
+  'skill',
   'backup',
   'ask',
   'serve',
@@ -95,6 +99,7 @@ const OPTIONS = {
   continue: { type: 'boolean' },
   ephemeral: { type: 'boolean' },
   all: { type: 'boolean' },
+  yes: { type: 'boolean', short: 'y' },
   stdio: { type: 'boolean' },
 } as const;
 
@@ -121,6 +126,7 @@ export function parseCli(argv: readonly string[]): ParseResult {
     continueLatest: values.continue ?? false,
     ephemeral: values.ephemeral ?? false,
     all: values.all ?? false,
+    yes: values.yes ?? false,
   };
   if (values.resume !== undefined) options.resume = values.resume;
   if (options.resume !== undefined && options.continueLatest) {
@@ -222,6 +228,21 @@ export function parseCli(argv: readonly string[]): ParseResult {
       if (sub === undefined) return ok({ name: 'update', checkOnly: false });
       if (sub === 'check') return noExtra(2, { name: 'update', checkOnly: true });
       return fail(`알 수 없는 update 하위 명령: ${sub} (check)`);
+    case 'skill':
+      if (sub === 'add' || sub === 'remove') {
+        if (rest[0] === undefined)
+          return fail(`blackbear skill ${sub} <${sub === 'add' ? '주소' : '이름'}>`);
+        return noExtra(3, { name: 'skill', action: sub, arg: rest[0] });
+      }
+      if (sub === 'update')
+        return noExtra(3, {
+          name: 'skill',
+          action: 'update',
+          ...(rest[0] ? { arg: rest[0] } : {}),
+        });
+      if (sub === undefined || sub === 'sources')
+        return noExtra(2, { name: 'skill', action: 'sources' });
+      return fail(`알 수 없는 skill 하위 명령: ${sub} (add, update, remove, sources)`);
     case 'mcp':
       if (sub === 'hash') {
         if (rest.length === 0)

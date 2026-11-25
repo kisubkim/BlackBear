@@ -6,6 +6,18 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-26 · 회사 스킬 자동 갱신, 주소에서 스킬 받기 (ADR 0038)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 회사 스킬 자동 갱신. 개인 모드는 개인 스킬 폴더만(팀 주소를 자동으로 따라가지 않음). 명령으로 http·https 주소에서 스킬 받기.
+- 산출
+  - 정책 `skills.zipSha256`: `prepare-policy`와 운영 콘솔 서명 때 자동으로 넣음. 콘솔 회사 스킬 탭에 "다시 서명" 안내와 반영 안 됨 경고(`inPolicy`)
+  - PC: 정책 폴더·캐시의 zip이 해시와 다르면 정책 서버에서 받아 해시가 맞을 때만 씀(`packages/engine/src/skills-sync.ts`), 못 받으면 정책 폴더 것
+  - 개인 모드는 회사 스킬을 읽지 않음(전에는 `~/.blackbear/skills.zip`을 회사 스킬로 읽었음)
+  - `blackbear skill add <주소> [-y]`·`update [이름]`·`remove <이름>`·`sources`, `/skill add|update|remove|sources`: SKILL.md 또는 zip, 보여 준 뒤 확인, `.source.json`, 직접 만든 스킬은 덮어쓰지 않음, 정책(user 출처, requireTls, 차단 호스트, 리다이렉트 없음)
+- 확인: 단위 테스트(엔진 6: 받기·해시 거부·캐시·개인 모드·주소에서 받기·다시 받기·지우기·덮어쓰기 거부·정책 제한, 서버 키트: 서명된 정책의 해시).
+- 의존성 변경: 없음.
+
 ## 2026-11-26 · 0.10.0 릴리스
 
 - 사람의 결정: 커밋·병합·push하고 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).

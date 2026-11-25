@@ -35,6 +35,7 @@
  */
 
 import { Buffer } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -180,6 +181,12 @@ export function policySummary(p) {
 export function readSkills(root) {
   const file = join(root, 'policy', SKILLS_ZIP);
   return existsSync(file) ? readSkillsZip(readFileSync(file)) : [];
+}
+
+/** SHA-256 of the served policy/skills.zip, or null (ADR 0038: it goes into the signed policy). */
+export function skillsZipSha256(root) {
+  const file = join(root, 'policy', SKILLS_ZIP);
+  return existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : null;
 }
 
 /** Writes policy/skills.zip (removed when no skill is left); checks it first. */
@@ -571,13 +578,25 @@ export function createConsole(options) {
         signing,
         remoteUrl: publicUrl ? `${publicUrl}/policy/policy.json` : null,
         checker: Boolean(bb),
+        skillsSha256: skillsZipSha256(root),
       });
     },
     'GET /api/admin/templates': (req, res) => json(res, 200, templates()),
     // Company skills (ADR 0029): policy/skills.zip, rewritten as a whole on each change.
     'GET /api/admin/skills': (req, res) => {
       try {
-        json(res, 200, { skills: skillsOf(readSkills(root)) });
+        // Whether the served policy already names this skills.zip (else PCs keep the old one).
+        const info = policyInfo(root);
+        let named = null;
+        if (info.present && info.valid) {
+          named =
+            decodePayload(readSigned(readFileSync(join(root, 'policy', 'policy.json'), 'utf8')))
+              .policy?.skills?.zipSha256 ?? null;
+        }
+        json(res, 200, {
+          skills: skillsOf(readSkills(root)),
+          inPolicy: named === skillsZipSha256(root),
+        });
       } catch (error) {
         json(res, 200, { skills: [], error: error.message });
       }

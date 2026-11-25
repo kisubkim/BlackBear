@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
+import { companySkillsZip } from './skills-sync.js';
 import { chmodSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -25,7 +26,6 @@ import {
   McpManager,
   createExecRunner,
   createWebAccess,
-  COMPANY_SKILLS_ZIP,
   loadSkills,
   unpackCompanySkills,
   readProjectFiles,
@@ -84,8 +84,11 @@ export async function companySkillRoots(
 ): Promise<{ source: SkillSource; dir: string }[]> {
   const roots = skillRoots(runtime, workspace);
   if (!roots.some((r) => r.source === 'admin')) return roots;
+  // The policy folder's copy, or a newer one from the policy server (ADR 0038).
+  const { zip, note } = await companySkillsZip(runtime);
+  if (note) runtime.logger.warn('skills.zip_stale', { data: {} });
   const unpacked = await unpackCompanySkills(
-    join(dirname(runtime.admin.source.path), COMPANY_SKILLS_ZIP),
+    zip,
     join(userHomeDir(runtime.io.env), 'cache', 'company-skills'),
   );
   if (unpacked.problem)

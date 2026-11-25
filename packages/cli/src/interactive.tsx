@@ -20,6 +20,12 @@ import type { ProviderSetup, Runtime, RuntimeDeps } from '@blackbear/engine';
 import { TaskQueue, createSession } from '@blackbear/engine';
 import { serialApprovals } from '@blackbear/core';
 import { installOnExit, updateContext } from './commands/update.js';
+import {
+  skillAddText,
+  skillRemoveText,
+  skillSourcesText,
+  skillUpdateText,
+} from './commands/skill.js';
 import { backupListText, createBackup, personalMode, restoreBackup } from './maintenance.js';
 import {
   checkDue,
@@ -383,6 +389,12 @@ export async function runInteractive(
       }}
       sandbox={createSandboxPort(runtime, session.agent)}
       personal={runtime.admin.source.personal === true}
+      skillSources={{
+        add: (url, confirmed) => skillAddText(runtime, url, confirmed, `/skill add ${url} yes`),
+        update: (name) => skillUpdateText(runtime, name),
+        remove: (name) => skillRemoveText(runtime, name),
+        sources: () => skillSourcesText(runtime),
+      }}
       mcp={{
         status: () => session.mcp.status(),
         reconnect: (name) => session.mcp.reconnect(session.tools, name),

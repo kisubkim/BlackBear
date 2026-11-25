@@ -470,6 +470,18 @@ describe('prepare-policy.mjs', () => {
       expect(withSkills.join('\n')).toContain('회사 스킬 확인: review');
       expect(readFileSync(join(out, 'skills.zip')).subarray(0, 2).toString()).toBe('PK');
       expect(existsSync(join(server, 'skills.zip'))).toBe(true);
+      // The signed policy names that zip (ADR 0038), so PCs fetch it when theirs differs.
+      const payload = (text: string) =>
+        JSON.parse(
+          Buffer.from((JSON.parse(text) as { payload: string }).payload, 'base64url').toString(
+            'utf8',
+          ),
+        ) as { policy: { skills?: { zipSha256?: string } } };
+      expect(payload(readFileSync(join(out, 'policy.json'), 'utf8')).policy.skills?.zipSha256).toBe(
+        createHash('sha256')
+          .update(readFileSync(join(out, 'skills.zip')))
+          .digest('hex'),
+      );
       writeFileSync(join(dir, 'skills', 'review', 'SKILL.md'), '앞부분 없음');
       await expect(
         prepare({ policy, keys, url, out, bb, fetchMirror: mirrorFetch, lookup: served(9) }),

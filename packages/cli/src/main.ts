@@ -22,6 +22,7 @@ import { configCheck, configShow, policyCheck, policyPrompt, policyShow } from '
 import { sessionsDelete, sessionsList } from './commands/sessions.js';
 import { backupListText, createBackup, personalMode, restoreBackup } from './maintenance.js';
 import { mcpHash } from './commands/mcp.js';
+import { skillCommand } from './commands/skill.js';
 import { serverAdd, serverList, serverRemove, serverUse } from './commands/server.js';
 import type { SessionOptions } from '@blackbear/engine';
 
@@ -119,6 +120,8 @@ export async function main(argv: readonly string[], io: Io, deps: MainDeps = {})
         return policyCheck(runtime, command.file, options.json);
       case 'policy-prompt':
         return policyPrompt(runtime, command.file, options.json);
+      case 'skill':
+        return await skillCommand(runtime, command.action, command.arg, options.yes, deps.fetch);
       case 'personal':
         return maintenance(runtime, (rt) => personalMode(rt, command.action));
       case 'backup':

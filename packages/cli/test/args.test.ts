@@ -61,6 +61,7 @@ describe('parseCli', () => {
         continueLatest: false,
         ephemeral: false,
         all: false,
+        yes: false,
       },
     });
   });

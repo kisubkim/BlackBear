@@ -305,8 +305,18 @@ export interface MaintenancePort {
   restore(which: string): string;
 }
 
+/** Skills from an address (`/skill add|update|remove|sources`, ADR 0038); each returns text or throws. */
+export interface SkillSourcePort {
+  add(url: string, confirmed: boolean): Promise<string>;
+  update(name?: string): Promise<string>;
+  remove(name: string): Promise<string>;
+  sources(): string;
+}
+
 export interface AppContext {
   agent: Agent;
+  /** `/skill add|update|remove|sources`; null where not offered. */
+  skillSources: SkillSourcePort | null;
   /** `/personal`, `/backup`, `/restore`; null where they are not offered. */
   maintenance: MaintenancePort | null;
   /** MCP servers of the session (`/mcp`, ADR 0035, 0037); null where none are offered. */
@@ -1698,8 +1708,8 @@ const SKILL_SOURCE_LABEL: Readonly<Record<string, string>> = {
 const skill: SlashCommand<AppContext> = {
   name: 'skill',
   aliases: ['skills'],
-  args: '[이름 [요청]]',
-  description: '스킬 목록, 또는 스킬을 골라 요청 (값 없이 = 목록)',
+  args: '[이름 [요청] | add <주소> | update [이름] | remove <이름> | sources]',
+  description: '스킬 목록, 스킬을 골라 요청, 주소에서 스킬 받기·다시 받기·지우기',
   runsBare: true,
   complete: (prefix, ctx) =>
     ctx.agent.skills
@@ -1711,6 +1721,31 @@ const skill: SlashCommand<AppContext> = {
       }))
       .filter((i) => i.value.startsWith(prefix)),
   run: async (args, ctx, io) => {
+    const [verb, target, extra] = args.trim().split(/\s+/);
+    if (verb === 'add' || verb === 'update' || verb === 'remove' || verb === 'sources') {
+      const port = ctx.skillSources;
+      if (!port) {
+        io.print('info', '이 실행에서는 스킬을 받을 수 없습니다.');
+        return;
+      }
+      try {
+        if (verb === 'sources') io.print('info', port.sources());
+        else if (verb === 'remove') {
+          if (!target) throw new Error('사용법: /skill remove <이름>');
+          io.print('info', await port.remove(target));
+        } else if (verb === 'update') {
+          io.print('info', await io.task('스킬을 다시 받는 중', () => port.update(target)));
+        } else {
+          if (!target) throw new Error('사용법: /skill add <http(s) 주소>');
+          const confirmed = extra === 'yes';
+          io.print('info', await io.task('스킬을 받는 중', () => port.add(target, confirmed)));
+        }
+        await ctx.agent.refreshProject();
+      } catch (err) {
+        io.print('error', err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
     // Picked up fresh: a skill added just now shows without restarting.
     await ctx.agent.refreshProject();
     const skills = ctx.agent.skills;

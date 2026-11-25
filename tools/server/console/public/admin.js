@@ -164,6 +164,13 @@ async function signNow() {
   const { key, publicKey } = await importPrivateKey(await keyFile.text());
   const kid = matchKey(signing, publicKey);
   if (!kid) throw new Error('이 개인 키는 공개 키 파일의 어느 키와도 짝이 아닙니다');
+  // The served skills.zip's hash goes into the policy (ADR 0038), so PCs fetch that one.
+  const fresh = await call('api/admin/policy');
+  policy.skills = { ...(policy.skills ?? {}) };
+  if (fresh.skillsSha256) policy.skills.zipSha256 = fresh.skillsSha256;
+  else Reflect.deleteProperty(policy.skills, 'zipSha256');
+  if (Object.keys(policy.skills).length === 0) Reflect.deleteProperty(policy, 'skills');
+  policyChanged();
   const signed = await signPolicy(policy, { key, kid, version, expires });
   $('sign-key').value = '';
   return { signed, signing, kid, version, expires };
@@ -344,6 +351,15 @@ async function loadSkills() {
     skills = r.skills;
     renderSkills();
     if (r.error) show('skill-result', notice('bad', `skills.zip을 읽지 못했습니다: ${r.error}`));
+    else if (r.inPolicy === false)
+      show(
+        'skill-result',
+        notice(
+          'warn',
+          '배포 중인 정책이 이 스킬 묶음을 아직 모릅니다.',
+          'PC가 받아 가려면 정책을 다시 서명해 올리세요(정책 만들기 → 서명하고 올리기). 서명할 때 이 스킬 묶음의 해시가 정책에 들어가고, PC는 정책 서버에서 새 스킬을 받습니다.',
+        ),
+      );
   } catch (error) {
     show('skill-result', notice('bad', error.message));
   }
@@ -360,19 +376,34 @@ $('skill-save').addEventListener('click', async () => {
     skills = r.skills;
     renderSkills();
     editSkill(skills.find((s) => s.name === name) ?? null);
-    show('skill-result', notice('ok', `올렸습니다: ${name}`));
+    show(
+      'skill-result',
+      notice(
+        'ok',
+        `올렸습니다: ${name}`,
+        'PC가 받아 가려면 정책을 다시 서명해 올리세요(정책 만들기 → 서명하고 올리기). 서명할 때 이 스킬 묶음의 해시가 정책에 들어가고, PC는 정책 서버에서 새 스킬을 받습니다.',
+      ),
+    );
   } catch (error) {
     show('skill-result', notice('bad', error.message));
   }
 });
 $('skill-delete').addEventListener('click', async () => {
-  if (!editing || !confirm(`스킬 ${editing}을(를) 지울까요? 정책 서버에서 바로 빠집니다.`)) return;
+  if (!editing || !confirm(`스킬 ${editing}을(를) 지울까요? 정책 서버의 skills.zip에서 빠집니다.`))
+    return;
   try {
     const r = await call('api/admin/skills/delete', { method: 'POST', body: { name: editing } });
     skills = r.skills;
     renderSkills();
     editSkill(null);
-    show('skill-result', notice('ok', '지웠습니다'));
+    show(
+      'skill-result',
+      notice(
+        'ok',
+        '지웠습니다',
+        'PC가 받아 가려면 정책을 다시 서명해 올리세요(정책 만들기 → 서명하고 올리기). 서명할 때 이 스킬 묶음의 해시가 정책에 들어가고, PC는 정책 서버에서 새 스킬을 받습니다.',
+      ),
+    );
   } catch (error) {
     show('skill-result', notice('bad', error.message));
   }

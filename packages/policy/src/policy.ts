@@ -236,7 +236,12 @@ export interface EffectivePolicy {
   /** The admin's starting LLM server (ADR 0027); null without one. */
   defaultProvider: DefaultProvider | null;
   /** Skill folders read and skills left out (ADR 0029); no sources = skills off. */
-  skills: { sources: readonly SkillSource[]; disabled: readonly string[] };
+  skills: {
+    sources: readonly SkillSource[];
+    disabled: readonly string[];
+    /** SHA-256 of the company skills.zip the signed policy names (ADR 0038), or null. */
+    zipSha256: string | null;
+  };
   notes: readonly PolicyNote[];
 }
 
@@ -378,7 +383,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       mcp: MCP_OFF,
       defaultProvider: null,
       // Without an admin policy, no skills (default deny).
-      skills: { sources: [], disabled: [] },
+      skills: { sources: [], disabled: [], zipSha256: null },
       // Without an admin policy, only files inside the workspace.
       attachments: {
         outsideWorkspace: false,
@@ -586,7 +591,13 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       input.platform ?? process.platform,
     ),
     defaultProvider,
-    skills: { sources: skillSources, disabled: user.config.skills.disabled },
+    skills: {
+      // Personal mode (ADR 0033): no company, so no company skills.
+      sources:
+        admin.source.personal === true ? skillSources.filter((s) => s !== 'admin') : skillSources,
+      disabled: user.config.skills.disabled,
+      zipSha256: admin.source.personal === true ? null : (policy.skills.zipSha256 ?? null),
+    },
     notes,
   };
 }

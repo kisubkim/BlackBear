@@ -44,6 +44,7 @@ import type {
   TerminalSetupPort,
   MaintenancePort,
   McpPort,
+  SkillSourcePort,
   EffortPort,
   DiagramPort,
   ServerPort,
@@ -196,6 +197,8 @@ export interface AppProps {
   terminalSetup?: TerminalSetupPort | null;
   /** MCP servers of the session (`/mcp`, ADR 0035, 0037). */
   mcp?: McpPort | null;
+  /** Skills from an address (`/skill add`, ADR 0038). */
+  skillSources?: SkillSourcePort | null;
   /** Running in personal mode (ADR 0033): shown on the status line. */
   personal?: boolean;
   /** Personal mode and backups (`/personal`, `/backup`, `/restore`). */
@@ -1552,6 +1555,7 @@ export function App(props: AppProps) {
       terminalSetup: props.terminalSetup ?? null,
       maintenance: props.maintenance ?? null,
       mcp: props.mcp ?? null,
+      skillSources: props.skillSources ?? null,
       tasks: props.tasks ?? null,
       config: props.config ?? null,
       saveMode: props.saveMode ?? null,
@@ -1588,6 +1592,7 @@ export function App(props: AppProps) {
       props.terminalSetup,
       props.maintenance,
       props.mcp,
+      props.skillSources,
       props.tasks,
       props.saveMode,
       modelChoices,

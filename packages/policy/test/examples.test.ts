@@ -40,7 +40,11 @@ describe('telemetry and update examples (docs/TELEMETRY_AND_UPDATES.md)', () => 
     const raw = example('admin-policy.skills.example.json');
     expect(parseAdminPolicy(raw).success).toBe(true);
     const policy = policyFrom(raw, example('config.skills.example.json'));
-    expect(policy.skills).toEqual({ sources: ['admin', 'user'], disabled: ['commit-message'] });
+    expect(policy.skills).toEqual({
+      sources: ['admin', 'user'],
+      disabled: ['commit-message'],
+      zipSha256: null,
+    });
     expect(policy.tools.allowed).toContain('use_skill');
   });
 

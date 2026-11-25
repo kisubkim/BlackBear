@@ -27,6 +27,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -347,7 +348,17 @@ export async function prepare({
   // 3. Sign in a scratch folder (sign writes <name>.signed.json next to its input).
   const work = mkdtempSync(join(tmpdir(), 'bb-prepare-'));
   try {
-    copyFileSync(policy, join(work, 'policy.json'));
+    // The skills.zip hash goes into the signed policy (ADR 0038): PCs fetch that zip when theirs differs.
+    const source = JSON.parse(readFileSync(policy, 'utf8').replace(/^\uFEFF/, ''));
+    if (source.schemaVersion === 3) {
+      const skillsSection = { ...(source.skills ?? {}) };
+      if (skillsZip) {
+        skillsSection.zipSha256 = createHash('sha256').update(skillsZip).digest('hex');
+      } else delete skillsSection.zipSha256;
+      if (Object.keys(skillsSection).length > 0) source.skills = skillsSection;
+      else delete source.skills;
+    }
+    writeFileSync(join(work, 'policy.json'), `${JSON.stringify(source, null, 2)}\n`);
     const signed = blackbear(bb, [
       'policy',
       'sign',

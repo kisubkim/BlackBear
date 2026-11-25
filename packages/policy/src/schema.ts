@@ -322,7 +322,17 @@ export const AdminPolicySchema = z
      * only when listed, as they come with the repository. [] turns skills off.
      */
     skills: z
-      .object({ sources: z.array(z.enum(SKILL_SOURCES)).default(['admin', 'user']) })
+      .object({
+        sources: z.array(z.enum(SKILL_SOURCES)).default(['admin', 'user']),
+        /**
+         * SHA-256 of the company skills.zip (ADR 0038), put here when the policy
+         * is signed: PCs fetch that zip from the policy server when theirs differs.
+         */
+        zipSha256: z
+          .string()
+          .regex(/^[0-9a-f]{64}$/, 'SHA-256(16진수 소문자 64자)이어야 합니다')
+          .optional(),
+      })
       .strict()
       .default({}),
     /**

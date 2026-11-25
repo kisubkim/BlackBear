@@ -270,6 +270,7 @@ describe('/model across saved servers', () => {
       continueLatest: false,
       ephemeral: true,
       all: false,
+      yes: false,
     };
     const runtime = loadRuntime(options, io, deps);
     const setup = createProvider(runtime, deps);
@@ -322,6 +323,7 @@ describe('/sandbox settings', () => {
       continueLatest: false,
       ephemeral: true,
       all: false,
+      yes: false,
     };
     const runtime = loadRuntime(options, io, { systemPolicyPath: policyPath });
     const agent = new Agent(new Conversation('system'), {

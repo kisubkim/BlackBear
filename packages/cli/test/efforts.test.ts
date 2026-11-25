@@ -28,6 +28,7 @@ function runtimeWith(config: unknown) {
     continueLatest: false,
     ephemeral: true,
     all: false,
+    yes: false,
   };
   return { path, runtime: loadRuntime(options, io, { systemPolicyPath: join(home, 'none.json') }) };
 }

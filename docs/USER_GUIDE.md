@@ -154,6 +154,7 @@ blackbear                                # 대화 화면 실행
 | `/sandbox`                                                  | 명령 실행 위치·격리 범위를 입력 창에서 바꾸기(`status`로 보기)                                                                    |
 | `/task [add 요청 \| show·diff·apply·discard n \| cancel n]` | 백그라운드 작업: 요청을 따로 돌리고 이 대화는 계속, 복사본의 변경 보기·합치기·버리기, 값 없이 목록([5장](#백그라운드-작업-task))  |
 | `/skill [이름 [요청]]`                                      | 스킬 목록, 또는 스킬을 골라 요청([스킬](#스킬-skill))                                                                             |
+| `/skill add <주소> [yes]` · `update` · `remove` · `sources` | http·https 주소의 스킬을 내 스킬 폴더로 받기·다시 받기·지우기([스킬 가이드 5.1](SKILLS.md#51-주소에서-스킬-받기-0101부터))        |
 | `/undo` · `/changes`                                        | 마지막 파일 변경 되돌리기 · 바꾼 파일 목록                                                                                        |
 | `/init`                                                     | 프로젝트를 조사해 `BLACKBEAR.md` 만들기                                                                                           |
 | `/save [메모]`                                              | 작업 상태와 세션 기록 저장                                                                                                        |
