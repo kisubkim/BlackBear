@@ -57,6 +57,9 @@ function Console-Arguments {
     $list += @('--pfx', $auto.Pfx, '--passphrase-file', $auto.Pass)
   }
   if ($BB_CONSOLE_ALLOW_HTTP -eq $true) { $list += '--allow-http-login' }
+  if ($BB_CONSOLE_OTLP -eq $false) { $list += '--no-otlp' }
+  elseif ($BB_CONSOLE_OTLP_DAYS) { $list += @('--otlp-days', "$BB_CONSOLE_OTLP_DAYS") }
+  if ($BB_CONSOLE_OTLP_TOKEN_ENV) { $list += @('--otlp-token-env', $BB_CONSOLE_OTLP_TOKEN_ENV) }
   return $list
 }
 

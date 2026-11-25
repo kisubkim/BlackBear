@@ -96,6 +96,14 @@ console_command() {
     cmd="$cmd --cert $BB_CONSOLE_DATA/https/console.crt --key $BB_CONSOLE_DATA/https/console.key"
   fi
   if [ "$BB_CONSOLE_ALLOW_HTTP" = 1 ]; then cmd="$cmd --allow-http-login"; fi
+  if [ "${BB_CONSOLE_OTLP:-1}" = 0 ]; then
+    cmd="$cmd --no-otlp"
+  elif [ -n "${BB_CONSOLE_OTLP_DAYS:-}" ]; then
+    cmd="$cmd --otlp-days $BB_CONSOLE_OTLP_DAYS"
+  fi
+  if [ -n "${BB_CONSOLE_OTLP_TOKEN_ENV:-}" ]; then
+    cmd="$cmd --otlp-token-env $BB_CONSOLE_OTLP_TOKEN_ENV"
+  fi
   printf '%s\n' "$cmd"
 }
 

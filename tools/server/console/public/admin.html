@@ -21,6 +21,7 @@
         <button type="button" data-tab="policy" class="on">정책 만들기</button>
         <button type="button" data-tab="config">config.json 만들기</button>
         <button type="button" data-tab="skills">회사 스킬</button>
+        <button type="button" data-tab="usage">사용 현황</button>
         <button type="button" data-tab="audit">활동 기록</button>
       </div>
       <div id="message"></div>
@@ -159,6 +160,23 @@
             <div id="skill-result"></div>
           </section>
         </div>
+      </div>
+
+      <div data-panel="usage" hidden>
+        <section class="panel">
+          <h2>사용 현황</h2>
+          <div class="row">
+            <label for="usage-days">기간</label>
+            <select id="usage-days">
+              <option value="1">오늘</option>
+              <option value="7" selected>최근 7일</option>
+              <option value="30">최근 30일</option>
+              <option value="90">최근 90일</option>
+            </select>
+            <button type="button" id="usage-reload">새로 고침</button>
+          </div>
+          <div id="usage"></div>
+        </section>
       </div>
 
       <div data-panel="audit" hidden>

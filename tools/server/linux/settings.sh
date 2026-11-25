@@ -43,3 +43,10 @@ BB_CONSOLE_LOGS=
 # 정책·config.json 검사에 쓸 blackbear.mjs. 비우면 PATH와 흔한 설치 위치에서 찾음
 BB_BLACKBEAR=
 BB_CONSOLE_SERVICE=blackbear-console
+# 텔레메트리 수집(ADR 0036): PC가 정책 telemetry.otlp.endpoint 로 이 콘솔 주소를 쓰면 /v1/... 로 받아
+# 관리자 화면 "사용 현황"에 모읍니다. 0이면 받지 않음. 보관 일수.
+BB_CONSOLE_OTLP=1
+BB_CONSOLE_OTLP_DAYS=90
+# 받을 때 확인할 토큰이 든 이 서버의 환경 변수 이름(비우면 확인 안 함). PC에는 정책 headersEnv 로
+# Authorization 에 'Bearer <같은 토큰>'이 든 환경 변수를 둡니다.
+BB_CONSOLE_OTLP_TOKEN_ENV=

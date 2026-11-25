@@ -7,6 +7,7 @@ import { api, day, download, h, notice } from './common.js';
 import { renderConfigForm } from './config-form.js';
 import { renderPolicyForm } from './policy-form.js';
 import { importPrivateKey, matchKey, signPolicy } from './sign.js';
+import { renderUsage } from './usage.js';
 
 const $ = (id) => document.getElementById(id);
 const clone = (v) => JSON.parse(JSON.stringify(v));
@@ -27,6 +28,7 @@ for (const b of document.querySelectorAll('#tabs button')) {
       p.hidden = p.dataset.panel !== b.dataset.tab;
     if (b.dataset.tab === 'audit') loadAudit();
     if (b.dataset.tab === 'skills') loadSkills();
+    if (b.dataset.tab === 'usage') loadUsage();
   });
 }
 
@@ -280,6 +282,18 @@ async function loadAudit() {
     $('audit').textContent = error.message;
   }
 }
+
+// ---------- usage (ADR 0036) ----------
+
+async function loadUsage() {
+  try {
+    renderUsage($('usage'), await call(`api/admin/usage?days=${$('usage-days').value}`));
+  } catch (error) {
+    $('usage').textContent = error.message;
+  }
+}
+$('usage-days').addEventListener('change', loadUsage);
+$('usage-reload').addEventListener('click', loadUsage);
 
 // ---------- company skills (ADR 0029) ----------
 

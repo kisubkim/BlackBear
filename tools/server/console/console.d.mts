@@ -21,6 +21,13 @@ export interface ConsoleOptions {
   allowHttpLogin?: boolean;
   secure?: boolean;
   sessions?: Sessions;
+  /** false: no OTLP collector (ADR 0036). */
+  otlp?: boolean;
+  /** Environment variable holding the token the PCs must send (Bearer). */
+  otlpTokenEnv?: string;
+  /** Test hook: the token itself. */
+  otlpToken?: string;
+  otlpDays?: number;
 }
 export function mirrorInfo(root: string): Record<string, unknown>;
 export function policyInfo(root: string, now?: Date): Record<string, unknown>;

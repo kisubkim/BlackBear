@@ -10,11 +10,14 @@
  *                    [--port 8090] [--host 0.0.0.0] [--log access.log]...
  *                    [--cert c.pem --key k.pem | --pfx c.pfx [--passphrase-env VAR | --passphrase-file F]]
  *                    [--blackbear blackbear.mjs] [--allow-http-login]
+ *                    [--no-otlp] [--otlp-token-env VAR] [--otlp-days 90]
  *   node console.mjs user add|remove|list [<name>] --data <console folder>
  *
  * Anyone who reaches it sees the public page: the policy being served (the
  * same file every PC downloads), the mirror's files and usage counts from the
- * access log. Signed-in admins also get the policy and config.json builders.
+ * access log. Signed-in admins also get the policy and config.json builders,
+ * and the usage totals of the PCs that send telemetry here (ADR 0036: the
+ * console also takes OTLP/HTTP JSON at /v1/traces, /v1/metrics, /v1/logs).
  *
  * Security:
  * - Accounts: scrypt hashes in <data>/users.json; <data> must be outside the
@@ -54,6 +57,7 @@ import { publish, readSigned, signatureMatches } from '../publish-policy.mjs';
 import { findBlackbear } from '../prepare-policy.mjs';
 import { Sessions, Throttle, checkLogin, readUsers, removeUser, setUser } from './auth.mjs';
 import { statsFromLogs } from './stats.mjs';
+import { OTLP_PATHS, OtlpStore, readOtlpBody, tokenMatches } from './otlp.mjs';
 import { SKILLS_ZIP, packSkills, readSkillsZip, skillHeader } from '../skills-zip.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -422,6 +426,14 @@ export function createConsole(options) {
     }
   }
   let statsCache = { at: 0, value: null };
+  // Telemetry from the PCs (ADR 0036); on unless --no-otlp. A token is checked when set.
+  const otlp =
+    options.otlp === false
+      ? null
+      : new OtlpStore(join(data, 'telemetry'), {
+          retentionDays: options.otlpDays ?? 90,
+        });
+  const otlpToken = options.otlpTokenEnv ? process.env[options.otlpTokenEnv] : options.otlpToken;
 
   const audit = (req, user, action, result) => {
     try {
@@ -481,6 +493,12 @@ export function createConsole(options) {
   let promptCache;
   const routes = {
     'GET /api/status': (req, res) => json(res, 200, status()),
+    'GET /api/admin/usage': (req, res) => {
+      if (!otlp) return json(res, 200, { off: true });
+      const days = Number(new URL(req.url ?? '/', 'http://console').searchParams.get('days') ?? 7);
+      const n = Number.isInteger(days) ? Math.min(90, Math.max(1, days)) : 7;
+      return json(res, 200, { ...otlp.summary(n), tokenRequired: Boolean(otlpToken) });
+    },
     'GET /api/me': (req, res) => {
       const s = session(req);
       json(res, 200, { user: s?.user ?? null, accounts: readUsers(usersFile).users.length > 0 });
@@ -647,6 +665,20 @@ export function createConsole(options) {
     try {
       const url = new URL(req.url ?? '/', 'http://console');
       const path = url.pathname;
+      // OTLP from the PCs: JSON only, no cookies or console headers (ADR 0036).
+      if (OTLP_PATHS.includes(path)) {
+        if (!otlp) return json(res, 404, { error: '이 콘솔은 텔레메트리를 받지 않습니다' });
+        if (req.method !== 'POST') return json(res, 405, { error: 'POST만 됩니다' });
+        if (!(req.headers['content-type'] ?? '').includes('application/json')) {
+          return json(res, 415, { error: 'OTLP/HTTP JSON만 받습니다(protobuf 아님)' });
+        }
+        if (!tokenMatches(req.headers.authorization, otlpToken)) {
+          return json(res, 401, { error: '토큰이 맞지 않습니다' });
+        }
+        const body = await readOtlpBody(req);
+        otlp.ingest(path.slice(4), body);
+        return json(res, 200, {});
+      }
       if (req.method === 'GET' && PAGES[path]) {
         if (path === '/admin' && !session(req)) {
           return send(res, 303, '', 'text/plain; charset=utf-8', { location: 'login' });
@@ -733,6 +765,18 @@ export function parseArgs(argv) {
         break;
       case '--allow-http-login':
         o.allowHttpLogin = true;
+        break;
+      case '--no-otlp':
+        o.otlp = false;
+        break;
+      case '--otlp-token-env':
+        o.otlpTokenEnv = value();
+        break;
+      case '--otlp-days':
+        o.otlpDays = Number(value());
+        if (!Number.isInteger(o.otlpDays) || o.otlpDays < 1 || o.otlpDays > 3650) {
+          throw new Error('--otlp-days 는 1~3650 사이의 정수입니다');
+        }
         break;
       default:
         throw new Error(`알 수 없는 인자: ${a}`);

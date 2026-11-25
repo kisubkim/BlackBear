@@ -155,7 +155,9 @@ blackbear release sign <미러 폴더> C:\BlackbearAdmin\keys\corp-2026.private.
 
 ### 3.2 수집기 띄우기
 
-OpenTelemetry Collector(OTLP/HTTP 수신)를 사내에 하나 둡니다. 흑곰은 `<endpoint>/v1/traces`, `/v1/metrics`, `/v1/logs`로 JSON을 보냅니다.
+**가장 쉬운 방법: 운영 콘솔로 받기**([ADR 0036](ADR/0036-console-otlp.md)). 운영 서버 키트의 콘솔(`start-console`)이 OTLP를 받아 관리 화면 "사용 현황"에 모읍니다. 정책 `endpoint`에 콘솔 주소(예: `https://files.corp.local:8090`)를 넣으면 끝입니다. 토큰·보관 기간은 [운영 서버 가이드 6.4](SERVER_OPERATIONS.md#64-운영-콘솔-웹-화면)에 있습니다.
+
+사내 관측 시스템(Prometheus, Grafana 등)으로 보내려면 OpenTelemetry Collector(OTLP/HTTP 수신)를 사내에 하나 둡니다. 흑곰은 `<endpoint>/v1/traces`, `/v1/metrics`, `/v1/logs`로 JSON을 보냅니다.
 
 ```bash
 # 예: Docker로 띄우기 (설정은 examples/otel-collector.example.yaml)
@@ -203,7 +205,7 @@ docker run -d --name otelcol -p 4318:4318 \
 
 ### 3.5 집계 보기
 
-흑곰은 **보내기만** 합니다. 모으고 보여 주는 것은 수집기와 그 뒤의 시스템이 합니다. 흑곰은 1분(`intervalMs`)마다 그동안 쌓인 지표를 한 번에 보냅니다. 대화가 없던 동안에는 보낼 것이 없습니다.
+흑곰은 **보내기만** 합니다. 모으고 보여 주는 것은 받는 쪽이 합니다. 운영 콘솔로 받으면 관리 화면 "사용 현황"에서 요청 수·오류, 토큰, 요청 시간, 모델별·도구별(실패·정책 거부), 흑곰 버전을 날짜별로 바로 봅니다. 아래는 따로 둔 수집기의 경우입니다. 흑곰은 1분(`intervalMs`)마다 그동안 쌓인 지표를 한 번에 보냅니다. 대화가 없던 동안에는 보낼 것이 없습니다.
 
 | 단계                 | 방법                                                                                                                                                  |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |

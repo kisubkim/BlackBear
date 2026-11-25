@@ -6,6 +6,18 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-25 · 운영 콘솔의 텔레메트리 수집 (ADR 0036)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: OTLP를 운영 콘솔 서버에서 수집하기.
+- 산출
+  - 콘솔이 `POST /v1/traces`·`/v1/metrics`·`/v1/logs`(OTLP/HTTP JSON)를 받음. 기본 켜짐(`--no-otlp`), 토큰(`--otlp-token-env`, 상수 시간 비교), 보관 일수(`--otlp-days`, 기본 90), 요청 4MB·하루 200MB 한도, PC 시계가 크게 어긋난 기록은 받은 날로
+  - 추적에서 요청(`bb.turn`)·도구 호출(`bb.tool`)마다 작은 기록, 감사 로그는 이름만 날마다 파일에(`<콘솔 폴더>/telemetry`). 지표는 PC마다 누적값이라 버림
+  - 관리 화면 "사용 현황" 탭(`GET /api/admin/usage`): 요청·오류·토큰·시간(가운데값·95%), 날짜별·모델별·도구별·모드·결과·오류 코드·버전·감사 기록
+  - 서버 키트 설정 `BB_CONSOLE_OTLP`, `BB_CONSOLE_OTLP_DAYS`, `BB_CONSOLE_OTLP_TOKEN_ENV`
+- 확인: 흑곰의 실제 내보내기(OtlpHttpExporter)로 콘솔에 보내 집계 확인(테스트 6), 헤드리스 Edge로 사용 현황 화면(페이지 오류 없음, 스크린숏 `docs/images/console/admin-usage.png`). 화면 확인 중 PC 시계 보호 기준(2일)이 지난 자료를 오늘로 몰아 7일로 고침.
+- 의존성 변경: 없음.
+
 ## 2026-11-25 · MCP 서버 1단계 (ADR 0035)
 
 - 수행: Claude Code (Claude Opus 5.5)
