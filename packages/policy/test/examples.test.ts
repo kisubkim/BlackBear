@@ -43,4 +43,15 @@ describe('telemetry and update examples (docs/TELEMETRY_AND_UPDATES.md)', () => 
     expect(policy.skills).toEqual({ sources: ['admin', 'user'], disabled: ['commit-message'] });
     expect(policy.tools.allowed).toContain('use_skill');
   });
+
+  it('list MCP servers, the user leaving one out (docs/MCP.md)', () => {
+    const raw = example('admin-policy.mcp.example.json');
+    expect(parseAdminPolicy(raw).success).toBe(true);
+    expect(policyFrom(raw).mcp.servers.map((s) => [s.name, s.category])).toEqual([
+      ['docs', 'read'],
+      ['jira', 'execute'],
+    ]);
+    const narrowed = policyFrom(raw, example('config.mcp.example.json'));
+    expect(narrowed.mcp.servers.map((s) => s.name)).toEqual(['docs']);
+  });
 });

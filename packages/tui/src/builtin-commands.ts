@@ -4,7 +4,7 @@
 import { initPrompt, savePrompt, sessionRecordPath } from '@blackbear/core';
 import type { Agent, ContextUsage } from '@blackbear/core';
 import { PROJECT_INSTRUCTIONS_FILE, PROJECT_STATUS_FILE } from '@blackbear/tools';
-import type { ProjectFiles } from '@blackbear/tools';
+import type { McpServerStatus, ProjectFiles } from '@blackbear/tools';
 import type { AgentMode, Isolation } from '@blackbear/policy';
 import { AGENT_MODES, MODE_LABEL, isAgentMode, isResearch, modeRank } from '@blackbear/policy';
 import { DEFAULT_EFFORTS, EFFORT_LEVELS, effortAllowed, parseEffort } from '@blackbear/providers';
@@ -309,6 +309,8 @@ export interface AppContext {
   agent: Agent;
   /** `/personal`, `/backup`, `/restore`; null where they are not offered. */
   maintenance: MaintenancePort | null;
+  /** MCP servers of the policy and their tools (`/mcp`, ADR 0035). */
+  mcpServers: readonly McpServerStatus[];
   sandbox: SandboxPort | null;
   /** Shift+Enter setup of the terminal (`/terminal-setup`); null where not offered. */
   terminalSetup: TerminalSetupPort | null;
@@ -1850,6 +1852,48 @@ const restore: SlashCommand<AppContext> = {
   },
 };
 
+const MCP_CATEGORY_TEXT: Readonly<Record<string, string>> = {
+  read: '읽기',
+  write: '파일 쓰기',
+  execute: '명령 실행과 같게',
+  network: '웹과 같게',
+};
+
+const mcp: SlashCommand<AppContext> = {
+  name: 'mcp',
+  description: 'MCP 서버와 도구 목록(관리자 정책 mcp.servers)',
+  runsBare: true,
+  run: (_args, ctx, io) => {
+    const servers = ctx.mcpServers;
+    if (servers.length === 0) {
+      io.print(
+        'info',
+        '쓸 수 있는 MCP 서버가 없습니다. 관리자 정책의 mcp.servers에 서버가 있어야 합니다.',
+      );
+      return;
+    }
+    io.table(
+      'MCP 서버',
+      servers.map((s) => ({
+        label: s.name,
+        value: [
+          `${s.url}${s.description ? ` · ${s.description}` : ''}`,
+          `승인: ${MCP_CATEGORY_TEXT[s.category] ?? s.category} (모드대로)`,
+          s.error
+            ? `연결 안 됨: ${s.error}`
+            : s.tools.length > 0
+              ? `도구 ${s.tools.length}개: ${s.tools.join(', ')}`
+              : '도구 없음',
+        ].join('\n'),
+      })),
+    );
+    io.print(
+      'info',
+      '모델에는 mcp__<서버>__<도구> 이름으로 보입니다. 서버 연결은 흑곰을 시작할 때 합니다.',
+    );
+  },
+};
+
 const exit: SlashCommand<AppContext> = {
   name: 'exit',
   aliases: ['quit'],
@@ -1885,6 +1929,7 @@ const registry = new CommandRegistry<AppContext>([
   personal,
   backup,
   restore,
+  mcp,
   exit,
 ]);
 

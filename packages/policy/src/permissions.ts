@@ -4,8 +4,10 @@
 import { MODE_TOOL_CATEGORIES, RESEARCH_CAPABILITIES, isResearch } from './modes.js';
 import type { AgentMode, ToolCategory } from './modes.js';
 import type { EffectivePolicy, ModelProfile } from './policy.js';
+import { mcpServerOf } from './mcp.js';
 
-export type ToolTrust = 'builtin' | 'untrusted';
+/** `mcp`: a tool of an MCP server in the admin policy (ADR 0035), not Blackbear's own. */
+export type ToolTrust = 'builtin' | 'mcp' | 'untrusted';
 
 /** Capabilities a tool declares. `shell.exec` is never grantable until OS enforcement exists. */
 export type ToolCapability =
@@ -21,7 +23,9 @@ export type ToolCapability =
   /** Runs read-only sub-agents (delegate_tasks, ADR 0024); they get only read and web tools. */
   | 'agent.delegate'
   /** Reads skill instructions (use_skill, ADR 0029); only from the skill folders the policy allows. */
-  | 'skills.read';
+  | 'skills.read'
+  /** Calls a tool of an MCP server the admin listed (ADR 0035). */
+  | 'mcp.call';
 
 export interface ToolPermissionSubject {
   name: string;
@@ -70,12 +74,21 @@ export function evaluateToolPermission(
   if (tool.capabilities.includes('web.access') && policy.web.search === null) {
     return { allowed: false, reason: 'web_disabled' };
   }
-  if (tool.trust !== 'builtin') return { allowed: false, reason: 'untrusted_disabled' };
-  if (!policy.tools.allowed.includes(tool.name)) {
-    return { allowed: false, reason: 'not_allowlisted' };
-  }
-  if (!scope.profile.tools.includes(tool.name)) {
-    return { allowed: false, reason: 'model_not_permitted' };
+  // MCP tools (ADR 0035): the admin allows a whole server in mcp.servers, not names in tools.allowed.
+  const mcp = tool.trust === 'mcp' && tool.capabilities.includes('mcp.call');
+  if (mcp) {
+    const server = mcpServerOf(tool.name);
+    if (server === null || !policy.mcp.servers.some((s) => s.name === server)) {
+      return { allowed: false, reason: 'not_allowlisted' };
+    }
+  } else {
+    if (tool.trust !== 'builtin') return { allowed: false, reason: 'untrusted_disabled' };
+    if (!policy.tools.allowed.includes(tool.name)) {
+      return { allowed: false, reason: 'not_allowlisted' };
+    }
+    if (!scope.profile.tools.includes(tool.name)) {
+      return { allowed: false, reason: 'model_not_permitted' };
+    }
   }
   if (!MODE_TOOL_CATEGORIES[scope.mode].includes(tool.category)) {
     return { allowed: false, reason: 'mode_not_permitted' };

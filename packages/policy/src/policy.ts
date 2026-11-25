@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import { UPDATES_OFF, resolveUpdates } from './updates.js';
+import { MCP_OFF, resolveMcp } from './mcp.js';
+import type { McpPolicy } from './mcp.js';
 import type { UpdatePolicy } from './updates.js';
 import { APPROVAL_CATEGORIES, stricterRule } from './approval.js';
 import type { ApprovalRule, ApprovalRules } from './approval.js';
@@ -229,6 +231,8 @@ export interface EffectivePolicy {
   telemetry: TelemetryPolicy;
   /** Update checks and installs; off unless the admin names a mirror (ADR 0015). */
   updates: UpdatePolicy;
+  /** MCP servers whose tools may be offered (ADR 0035). */
+  mcp: McpPolicy;
   /** The admin's starting LLM server (ADR 0027); null without one. */
   defaultProvider: DefaultProvider | null;
   /** Skill folders read and skills left out (ADR 0029); no sources = skills off. */
@@ -371,6 +375,7 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       logging: resolveLogging(user.config.logging, DEFAULT_LOG_RETENTION_DAYS, notes),
       telemetry: TELEMETRY_OFF,
       updates: UPDATES_OFF,
+      mcp: MCP_OFF,
       defaultProvider: null,
       // Without an admin policy, no skills (default deny).
       skills: { sources: [], disabled: [] },
@@ -572,6 +577,12 @@ export function resolvePolicy(input: ResolveInput): EffectivePolicy {
       { requireTls: policy.network.model.requireTls, deniedHosts },
       notes,
       admin.signingUpdates,
+    ),
+    mcp: resolveMcp(
+      policy.mcp,
+      user.config.mcp,
+      { requireTls: policy.network.model.requireTls, deniedHosts },
+      notes,
     ),
     defaultProvider,
     skills: { sources: skillSources, disabled: user.config.skills.disabled },

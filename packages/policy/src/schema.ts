@@ -7,6 +7,7 @@ import { AGENT_MODES, legacyMode } from './modes.js';
 import { ISOLATIONS } from './execution.js';
 import { APPROVAL_RULES } from './approval.js';
 import { updatesAdminSchema } from './updates.js';
+import { mcpAdminSchema, mcpUserSchema } from './mcp.js';
 
 /** OpenAI-compatible servers with known setup (`provider.server`). */
 export const LLM_SERVERS = ['vllm', 'ollama', 'llama.cpp', 'openai-compatible'] as const;
@@ -313,6 +314,8 @@ export const AdminPolicySchema = z
     attachments: attachmentsAdminSchema.default({}),
     /** Update checks and installs (ADR 0015); off by default. */
     updates: updatesAdminSchema.default({}),
+    /** MCP servers whose tools the model may use (ADR 0035); none by default. */
+    mcp: mcpAdminSchema.default({}),
     /**
      * Skills (ADR 0029): which skill folders are read. The company's (next to
      * the policy) and the user's by default; a project's (its .blackbear/skills)
@@ -576,6 +579,8 @@ export const UserConfigSchema = z
       .object({ export: z.boolean().default(true) })
       .strict()
       .default({}),
+    /** MCP servers of the admin policy to leave out (ADR 0035). */
+    mcp: mcpUserSchema.default({}),
     /** Fewer skill folders than the admin allows, and skills to leave out (ADR 0029). */
     skills: z
       .object({

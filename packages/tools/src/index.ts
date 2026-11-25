@@ -26,3 +26,4 @@ export * from './skills.js';
 export * from './skills-zip.js';
 export * from './attachments.js';
 export * from './exec/policy-acl.js';
+export * from './mcp.js';

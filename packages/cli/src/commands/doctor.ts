@@ -20,7 +20,7 @@ import type { Runtime, RuntimeDeps } from '@blackbear/engine';
 import type { GlobalOptions } from '../args.js';
 import { SensitivePathMatcher, personalModeBlocked, policyRisks } from '@blackbear/policy';
 import type { LlmServer } from '@blackbear/policy';
-import { createExecRunner, searchServiceLabel } from '@blackbear/tools';
+import { connectMcpServers, createExecRunner, searchServiceLabel } from '@blackbear/tools';
 
 type Status = 'OK' | 'WARN' | 'FAIL' | 'SKIP';
 
@@ -221,6 +221,21 @@ async function outboundChecks(
       '업데이트',
       checkText(check, cliVersion()),
     );
+  }
+  // MCP servers (ADR 0035): the same connection and tool list a session makes.
+  if (policy.mcp.servers.length > 0) {
+    const mcp = await connectMcpServers(policy.mcp.servers, {
+      env: runtime.io.env,
+      version: cliVersion(),
+      fetch: fetchImpl,
+    });
+    for (const s of mcp.status) {
+      add(
+        s.error ? 'WARN' : 'OK',
+        `MCP ${s.name}`,
+        s.error ? `${s.url} - ${s.error}` : `${s.url} - 도구 ${s.tools.length}개`,
+      );
+    }
   }
   const search = policy.web.search;
   if (!search) {

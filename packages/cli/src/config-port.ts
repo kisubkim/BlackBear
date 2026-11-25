@@ -248,6 +248,11 @@ export function adminRows(runtime: Runtime): TableRow[] {
           ? '쓰지 않음'
           : `/task, 최대 ${policy.agent.tasks.maxParallel}개 동시`,
     },
+    {
+      label: 'MCP 서버',
+      value:
+        policy.mcp.servers.map((s) => `${s.name} · ${s.url} (${s.category})`).join('\n') || '없음',
+    },
   ];
 }
 

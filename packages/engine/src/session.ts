@@ -14,7 +14,7 @@ import {
 import { Telemetry } from '@blackbear/telemetry';
 import { SensitivePathMatcher, isResearch, userHomeDir } from '@blackbear/policy';
 import type { ApprovalPort } from '@blackbear/policy';
-import type { UserQuestionPort } from '@blackbear/tools';
+import type { McpServerStatus, UserQuestionPort } from '@blackbear/tools';
 import { SessionStore } from '@blackbear/session';
 import type { LoadedSession, SessionSummary } from '@blackbear/session';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
@@ -22,6 +22,7 @@ import {
   ChangeJournal,
   ToolRegistry,
   builtinTools,
+  connectMcpServers,
   createExecRunner,
   createWebAccess,
   COMPANY_SKILLS_ZIP,
@@ -262,6 +263,8 @@ export interface Session {
   resumed?: LoadedSession;
   /** Numbers of this session (always kept locally; sent only to an admin-named collector). */
   telemetry: Telemetry;
+  /** MCP servers of the policy and what each gave (ADR 0035); empty when none. */
+  mcp: McpServerStatus[];
   close(): void;
 }
 
@@ -276,13 +279,24 @@ export async function createSession(
   });
   const model = setup.model ?? 'unknown';
   const workspace = options.workspaceRoot ?? runtime.io.cwd;
+  // MCP servers the admin listed (ADR 0035): their tools join Blackbear's own.
+  const registry = new ToolRegistry(builtinTools());
+  const mcp = await connectMcpServers(policy.mcp.servers, {
+    env: runtime.io.env,
+    version: runtime.version,
+  });
+  for (const tool of mcp.tools) registry.register(tool);
+  for (const s of mcp.status) {
+    if (s.error) logger.warn('mcp.unreachable', { data: { server: s.name } });
+    else logger.info('mcp.connected', { data: { server: s.name, tools: s.tools.length } });
+  }
   const agent = new Agent(
     new Conversation(withCompanyPrompt(DEFAULT_SYSTEM_PROMPT, policy.agent.systemPrompt)),
     {
       provider: setup.provider,
       model,
       mode: config.agent.mode,
-      tools: new ToolRegistry(builtinTools()),
+      tools: registry,
       // Backups follow the session storage rules: on disk only when sessions are kept.
       changes: new ChangeJournal({
         backupDir:
@@ -345,7 +359,15 @@ export async function createSession(
         '세션 저장이 꺼져 있어 이전 세션을 불러올 수 없습니다(관리자 정책 또는 설정).',
       );
     }
-    return { agent, events, model, recorder: null, telemetry, close: () => undefined };
+    return {
+      agent,
+      events,
+      model,
+      recorder: null,
+      telemetry,
+      mcp: mcp.status,
+      close: () => undefined,
+    };
   }
 
   const recorder = new SessionRecorder(store, agent, runtime);
@@ -375,6 +397,7 @@ export async function createSession(
     model,
     recorder,
     telemetry,
+    mcp: mcp.status,
     ...(resumed ? { resumed } : {}),
     close: () => store.close(),
   };

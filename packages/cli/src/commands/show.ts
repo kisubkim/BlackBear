@@ -237,6 +237,14 @@ export function promptText(policy: EffectivePolicy): string {
     : '회사 시스템 프롬프트: 없음 (흑곰 기본만, agent.systemPrompt)';
 }
 
+/** MCP servers (ADR 0035) in one line. */
+export function mcpText(policy: EffectivePolicy): string {
+  const servers = policy.mcp.servers;
+  return servers.length === 0
+    ? 'MCP 서버: 없음 (관리자 정책 mcp.servers)'
+    : `MCP 서버: ${servers.map((s) => `${s.name}(${s.category})`).join(', ')} (/mcp 로 도구 목록)`;
+}
+
 /** Skill folders (ADR 0029) in one line. */
 export function skillText(policy: EffectivePolicy): string {
   const LABEL: Record<string, string> = { admin: '회사', user: '내', project: '프로젝트' };
@@ -378,6 +386,7 @@ export function policyLines(runtime: Runtime): string[] {
     `  ${subagentText(policy)}`,
     `  ${taskText(policy)}`,
     `  ${skillText(policy)}`,
+    `  ${mcpText(policy)}`,
     `  ${promptText(policy)}`,
   ];
   if (policy.notes.length > 0) {
@@ -433,6 +442,7 @@ export function policyCheck(runtime: Runtime, file: string, json: boolean): numb
     `  ${subagentText(policy)}`,
     `  ${taskText(policy)}`,
     `  ${skillText(policy)}`,
+    `  ${mcpText(policy)}`,
     `  ${promptText(policy)}`,
     '',
     '[로그·텔레메트리]',

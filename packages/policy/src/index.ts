@@ -20,3 +20,4 @@ export * from './remote.js';
 export * from './updates.js';
 export * from './risks.js';
 export * from './personal.js';
+export * from './mcp.js';

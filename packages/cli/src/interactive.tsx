@@ -383,6 +383,7 @@ export async function runInteractive(
       }}
       sandbox={createSandboxPort(runtime, session.agent)}
       personal={runtime.admin.source.personal === true}
+      mcpServers={session.mcp}
       maintenance={{
         personal: (action) => personalMode(runtime, action),
         backup: () => createBackup(runtime),

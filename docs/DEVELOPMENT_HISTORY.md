@@ -6,6 +6,19 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-25 · MCP 서버 1단계 (ADR 0035)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 등록은 관리자 정책만, 클라이언트는 직접 구현, 승인은 모드대로, 1단계는 HTTP만(stdio는 다음).
+- 산출
+  - 정책 `mcp.servers`(url, category 기본 execute, tools, apiKeyEnv, timeoutMs, description), 사용자 `mcp.disabled`, `requireTls`·차단 호스트 검사
+  - 권한: `trust: "mcp"`, 기능 `mcp.call`, 서버 목록이 `tools.allowed`를 대신, 모드 범주·자료 조사 제외
+  - Streamable HTTP 클라이언트(`packages/tools/src/mcp.ts`): initialize·tools/list(페이지)·tools/call, JSON·SSE, 세션 ID·만료 시 다시 시작, 리다이렉트 거부, 4MB·10만 자 제한, bearer 토큰은 환경 변수
+  - 세션 시작 때 모든 서버에 함께 연결(5초), 도구 `mcp__<서버>__<도구>` 등록, `/mcp`, `doctor` 서버별 줄, `policy show·check`와 `/config`의 MCP 줄
+  - 문서 `docs/MCP.md`, 예시 `examples/admin-policy.mcp.example.json`, `config.mcp.example.json`
+- 확인: 단위 테스트(policy 5, tools 7 가짜 MCP 서버, core 3, engine 1, 예시 1). 실제 모델: 로컬 Ollama gemma4:12b가 시험 MCP 서버의 도구를 골라 불러 답함(scratchpad, 끝난 뒤 지움).
+- 의존성 변경: 없음.
+
 ## 2026-11-25 · 회사 PC 수동 점검 결과
 
 - 확인: 사람(회사 PC)
