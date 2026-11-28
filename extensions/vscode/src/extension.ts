@@ -21,13 +21,26 @@ import {
   planQuestion,
 } from './setup.js';
 import type { CoreInfo } from './setup.js';
+import {
+  NO_SERVER_MODEL,
+  checkEnvName,
+  checkServerUrl,
+  checkSettingValue,
+  configRows,
+  modelRows,
+  policyDocument,
+  wantsPersonalMode,
+} from './settings.js';
+import type { PickRow } from './settings.js';
 import { applyHunks } from './patch.js';
 import { MODE_DESCRIPTIONS, MODE_LABELS, isUnisolated } from './protocol.js';
 import type {
   ApprovalRequest,
   ChangePreview,
+  ConfigEntry,
   InitializeResult,
   QuestionAnswer,
+  ServerState,
   UserQuestion,
 } from './protocol.js';
 
@@ -49,7 +62,11 @@ type ViewMessage =
   | { type: 'openDiff'; row?: number; approval?: string }
   | { type: 'openFile'; row: number }
   | { type: 'copy'; text: string }
-  | { type: 'command'; command: 'newSession' | 'setMode' | 'restart' | 'showLog' | 'resume' };
+  | {
+      type: 'command';
+      command:
+        'newSession' | 'setMode' | 'restart' | 'showLog' | 'resume' | 'chooseModel' | 'addServer';
+    };
 
 /** Read-only documents for the diff editor: the other side of a change. */
 export const DIFF_SCHEME = 'blackbear-diff';
@@ -68,6 +85,26 @@ class DiffDocuments implements vscode.TextDocumentContentProvider {
 
   provideTextDocumentContent(uri: vscode.Uri): string {
     return this.texts.get(uri.query) ?? '';
+  }
+}
+
+/** Read-only documents Blackbear shows (the effective policy, ADR 0042 stage 2). */
+export const INFO_SCHEME = 'blackbear-info';
+
+class InfoDocuments implements vscode.TextDocumentContentProvider {
+  private readonly texts = new Map<string, string>();
+  private readonly changed = new vscode.EventEmitter<vscode.Uri>();
+  readonly onDidChange = this.changed.event;
+
+  show(name: string, text: string): vscode.Uri {
+    const uri = vscode.Uri.from({ scheme: INFO_SCHEME, path: `/${name}` });
+    this.texts.set(uri.path, text);
+    this.changed.fire(uri);
+    return uri;
+  }
+
+  provideTextDocumentContent(uri: vscode.Uri): string {
+    return this.texts.get(uri.path) ?? '';
   }
 }
 
@@ -97,6 +134,11 @@ class Controller implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
   private renderTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly status: vscode.StatusBarItem;
+  /** The model in use; click to change server or model (ADR 0042). */
+  private readonly modelStatus: vscode.StatusBarItem;
+  /** How the CLI was started, for `personal on`. */
+  private launch: Launch | undefined;
+  private configFile = '';
   private features: readonly string[] = [];
   /** The next start offers the shipped CLI even when the person said no before. */
   private forceCore = false;
@@ -105,10 +147,13 @@ class Controller implements vscode.WebviewViewProvider {
     private readonly context: vscode.ExtensionContext,
     private readonly output: vscode.OutputChannel,
     private readonly diffs: DiffDocuments,
+    private readonly info: InfoDocuments,
   ) {
     this.status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
     this.status.command = 'blackbear.setMode';
-    context.subscriptions.push(this.status);
+    this.modelStatus = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
+    this.modelStatus.command = 'blackbear.chooseModel';
+    context.subscriptions.push(this.status, this.modelStatus);
     this.updateStatus();
   }
 
@@ -143,6 +188,8 @@ class Controller implements vscode.WebviewViewProvider {
     this.forceCore = false;
     const located = await this.prepareCore(config.get<string>('path', ''), force);
     if (!located.ok) return this.fail(located.message);
+    this.launch = located.launch;
+    this.configFile = config.get<string>('configFile', '');
     this.model.connection = 'starting';
     this.model.problem = null;
     this.render();
@@ -204,6 +251,17 @@ class Controller implements vscode.WebviewViewProvider {
     }
     this.updateStatus();
     this.render();
+    if (info.model === NO_SERVER_MODEL && this.features.includes('settings')) {
+      void vscode.window
+        .showInformationMessage(
+          '흑곰에 연결된 LLM 서버가 없습니다. 서버를 추가할까요?',
+          '서버 추가',
+          '서버·모델 고르기',
+        )
+        .then((answer) =>
+          answer === '서버 추가' ? this.addServer() : answer ? this.chooseModel() : undefined,
+        );
+    }
   }
 
   // ---- The shipped CLI (ADR 0041) ----
@@ -298,6 +356,297 @@ class Controller implements vscode.WebviewViewProvider {
   async installCore(): Promise<void> {
     this.forceCore = true;
     await this.restart();
+  }
+
+  // ---- Servers and models (ADR 0042) ----
+
+  /** The connected Blackbear, when it takes server and model settings. */
+  private async settingsClient(): Promise<BlackbearClient | undefined> {
+    await this.ensureStarted();
+    if (!this.client) return undefined;
+    if (!this.features.includes('settings')) {
+      void vscode.window.showWarningMessage(
+        '설치된 흑곰이 VS Code의 서버·모델 설정을 지원하지 않습니다. "흑곰: 흑곰 CLI 설치/업데이트"로 업데이트하거나 터미널에서 /server, /model을 쓰세요.',
+      );
+      return undefined;
+    }
+    return this.client;
+  }
+
+  private applyState(result: ServerState): void {
+    const { model, mode, modes, exec, sessionId } = result;
+    this.model.state = { model, mode, modes, exec, sessionId };
+    this.updateStatus();
+    this.render();
+  }
+
+  /** "흑곰: 서버·모델 바꾸기": models of every saved server, then server actions. */
+  async chooseModel(): Promise<void> {
+    const client = await this.settingsClient();
+    if (!client) return;
+    let rows: PickRow[];
+    try {
+      const [models, servers] = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: '흑곰: 서버의 모델 목록 받는 중' },
+        () => Promise.all([client.models(), client.servers()]),
+      );
+      rows = modelRows(models.models, servers.servers);
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+      return;
+    }
+    const items = rows.map((row) =>
+      row.action.kind === 'separator' && row.description === undefined
+        ? { label: row.label, kind: vscode.QuickPickItemKind.Separator, row }
+        : { label: row.label, description: row.description ?? '', row },
+    );
+    const picked = await vscode.window.showQuickPick(items, {
+      title: '흑곰 서버·모델 (관리자 정책이 허용한 모델만 쓸 수 있습니다)',
+      placeHolder: '모델을 고르거나 서버를 추가하세요',
+      matchOnDescription: true,
+    });
+    if (!picked) return;
+    const action = picked.row.action;
+    if (action.kind === 'add') return this.addServer();
+    if (action.kind === 'remove') return this.removeServer();
+    if (action.kind !== 'model') return;
+    if (!action.allowed) {
+      void vscode.window.showWarningMessage(`관리자 정책이 허용하지 않은 모델입니다: ${action.id}`);
+      return;
+    }
+    if (this.model.busy) {
+      void vscode.window.showWarningMessage('응답이 끝난 뒤에 모델을 바꿀 수 있습니다.');
+      return;
+    }
+    try {
+      const result = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `흑곰: ${action.id}(으)로 바꾸는 중…`,
+        },
+        () => client.setModel(action.id, action.connection),
+      );
+      this.applyState(result);
+      this.model.addNotice(
+        `모델을 ${result.model}(으)로 바꿨습니다${action.connection ? ` (서버 ${action.connection})` : ''}. 다음 시작에도 이 모델을 씁니다.`,
+      );
+      this.render();
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  /** "흑곰: 서버 추가": address, then the API key's environment variable (optional). */
+  async addServer(prefill?: { url: string; apiKeyEnv: string }): Promise<void> {
+    const client = await this.settingsClient();
+    if (!client) return;
+    if (this.model.busy) {
+      void vscode.window.showWarningMessage('응답이 끝난 뒤에 서버를 추가할 수 있습니다.');
+      return;
+    }
+    const url =
+      prefill?.url ??
+      (await vscode.window.showInputBox({
+        title: '흑곰: 서버 추가 (1/2) 주소',
+        prompt:
+          'OpenAI 호환 LLM 서버 주소. 관리자 정책이 허용한 주소만 등록됩니다(개인 모드는 여기서 허용 목록에 더함).',
+        placeHolder: 'http://127.0.0.1:11434/v1 (Ollama) · http://<서버>:8000/v1 (vLLM)',
+        ignoreFocusOut: true,
+        validateInput: checkServerUrl,
+      }));
+    if (!url) return;
+    const apiKeyEnv =
+      prefill?.apiKeyEnv ??
+      (await vscode.window.showInputBox({
+        title: '흑곰: 서버 추가 (2/2) API 키',
+        prompt:
+          '서버에 API 키가 필요하면 그 키를 담은 환경 변수 이름을 넣습니다(키 값은 넣지 않음). 필요 없으면 비워 두고 Enter.',
+        placeHolder: '예: VLLM_API_KEY',
+        ignoreFocusOut: true,
+        validateInput: checkEnvName,
+      }));
+    if (apiKeyEnv === undefined) return;
+    try {
+      const added = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title:
+            '흑곰: 서버 확인 중… 모델 목록과 도구 호출을 확인합니다(모델을 처음 올리면 1분쯤 걸릴 수 있음)',
+        },
+        () =>
+          client.addServer({
+            url: url.trim(),
+            ...(apiKeyEnv.trim() !== '' ? { apiKeyEnv: apiKeyEnv.trim() } : {}),
+          }),
+      );
+      this.applyState(added);
+      this.model.addNotice(
+        `서버 ${added.name}을(를) 추가하고 바꿨습니다. ${added.notes.join(' · ')}`,
+      );
+      this.render();
+      void vscode.window.showInformationMessage(
+        `흑곰: 서버 ${added.name} 추가, 모델 ${added.model}`,
+      );
+    } catch (err) {
+      if (wantsPersonalMode(err)) return this.offerPersonalMode(err, url.trim(), apiKeyEnv.trim());
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  /**
+   * A PC without any policy refuses every server: offers personal mode
+   * (ADR 0033), restarts, and adds the same server again.
+   */
+  private async offerPersonalMode(err: unknown, url: string, apiKeyEnv: string): Promise<void> {
+    const yes = '개인 모드 켜기';
+    const answer = await vscode.window.showWarningMessage(
+      '이 PC에는 회사 정책이 없어 모든 서버가 막혀 있습니다. 개인 모드를 켤까요?',
+      {
+        modal: true,
+        detail: `${errorText(err)}\n\n개인 모드에서는 이 PC의 정책을 사용자가 정하고, 그 책임도 사용자에게 있습니다. 켜면 흑곰을 다시 시작하고 이 서버(${url})를 다시 추가합니다. 회사 PC라면 켜지 말고 관리자에게 문의하세요.`,
+      },
+      yes,
+    );
+    if (answer !== yes || !this.launch) return;
+    const result = await runCli(this.launch, this.configFile, ['personal', 'on']);
+    this.output.append(result.output);
+    if (result.code !== 0) {
+      void vscode.window.showErrorMessage(`개인 모드를 켜지 못했습니다: ${result.output.trim()}`);
+      return;
+    }
+    await this.restart();
+    if (this.client) await this.addServer({ url, apiKeyEnv });
+  }
+
+  // ---- My settings and the policy (ADR 0042 stage 2) ----
+
+  /** "흑곰: 내 설정": /config as a list; a pick changes that setting. */
+  async openSettings(): Promise<void> {
+    const client = await this.settingsClient();
+    if (!client) return;
+    let view;
+    try {
+      view = await client.config();
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+      return;
+    }
+    const items = configRows(view.settings).map((row) =>
+      row.action.kind === 'separator'
+        ? { label: row.label, kind: vscode.QuickPickItemKind.Separator, row }
+        : { label: row.label, description: row.description ?? '', detail: row.detail ?? '', row },
+    );
+    const picked = await vscode.window.showQuickPick(items, {
+      title: '흑곰 내 설정 (터미널의 /config와 같음)',
+      placeHolder: '바꿀 설정을 고르세요',
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+    if (!picked) return;
+    const action = picked.row.action;
+    if (action.kind === 'servers') return this.chooseModel();
+    if (action.kind === 'policy') return this.showPolicy();
+    if (action.kind === 'file') {
+      await vscode.window.showTextDocument(vscode.Uri.file(view.paths.user));
+      return;
+    }
+    if (action.kind !== 'setting') return;
+    const value = await this.askSetting(action.entry);
+    if (value === undefined) return;
+    try {
+      const result = await client.setConfig(action.entry.key, value);
+      this.applyState(result);
+      this.model.addNotice(result.message);
+      this.render();
+      void vscode.window.showInformationMessage(result.message);
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  /** The new value of one setting: its choices, or typed; "default" removes mine. */
+  private async askSetting(entry: ConfigEntry): Promise<string | undefined> {
+    const choices = entry.input?.choices;
+    if (choices && choices.length > 0) {
+      const picked = await vscode.window.showQuickPick(
+        [
+          ...choices.map((c) => ({
+            label: `${c.value === entry.input?.value ? '$(check) ' : ''}${c.label}`,
+            description: c.value,
+            value: c.value,
+          })),
+          { label: '$(discard) 기본값으로', description: '내 설정을 지움', value: 'default' },
+        ],
+        { title: `흑곰: ${entry.label}`, placeHolder: `관리자: ${entry.admin} · ${entry.applies}` },
+      );
+      return picked?.value;
+    }
+    const typed = await vscode.window.showInputBox({
+      title: `흑곰: ${entry.label}`,
+      prompt: `값: ${entry.values}. 관리자: ${entry.admin}. ${entry.applies}. 비우거나 default 면 내 설정을 지웁니다.`,
+      value: entry.input?.value ?? '',
+      ignoreFocusOut: true,
+      validateInput: checkSettingValue,
+    });
+    if (typed === undefined) return undefined;
+    return typed.trim() === '' ? 'default' : typed.trim();
+  }
+
+  /** "흑곰: 적용 중인 정책 보기": a read-only document. */
+  async showPolicy(): Promise<void> {
+    const client = await this.settingsClient();
+    if (!client) return;
+    try {
+      const policy = await client.policy();
+      const uri = this.info.show('적용 중인 정책.md', policyDocument(policy));
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.languages.setTextDocumentLanguage(doc, 'markdown');
+      await vscode.window.showTextDocument(doc, { preview: true });
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  /** "흑곰: 서버 지우기": a saved server other than the one in use. */
+  async removeServer(): Promise<void> {
+    const client = await this.settingsClient();
+    if (!client) return;
+    let servers;
+    try {
+      servers = (await client.servers()).servers.filter((s) => !s.current);
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+      return;
+    }
+    if (servers.length === 0) {
+      void vscode.window.showInformationMessage(
+        '지울 수 있는 서버가 없습니다(사용 중인 서버는 지울 수 없음).',
+      );
+      return;
+    }
+    const picked = await vscode.window.showQuickPick(
+      servers.map((s) => ({
+        label: s.name,
+        description: s.baseUrl,
+        detail: s.model ? `모델 ${s.model}` : '',
+        name: s.name,
+      })),
+      { title: '흑곰: 지울 서버 (사용 중인 서버는 목록에 없습니다)' },
+    );
+    if (!picked) return;
+    const ok = await vscode.window.showWarningMessage(
+      `서버 ${picked.name}을(를) 지울까요?`,
+      { modal: true, detail: '저장된 연결만 지웁니다. 서버 자체와 정책은 그대로입니다.' },
+      '지우기',
+    );
+    if (ok !== '지우기') return;
+    try {
+      this.applyState(await client.removeServer(picked.name));
+      this.model.addNotice(`서버 ${picked.name}을(를) 지웠습니다.`);
+      this.render();
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
   }
 
   private fail(problem: string): void {
@@ -648,6 +997,13 @@ class Controller implements vscode.WebviewViewProvider {
         : undefined;
     }
     this.status.show();
+    if (state) {
+      this.modelStatus.text = `$(server) ${state.model}`;
+      this.modelStatus.tooltip = '흑곰 모델. 클릭하면 서버·모델을 바꾸거나 서버를 추가합니다.';
+      this.modelStatus.show();
+    } else {
+      this.modelStatus.hide();
+    }
   }
 
   private html(webview: vscode.Webview, media: vscode.Uri): string {
@@ -677,7 +1033,7 @@ class Controller implements vscode.WebviewViewProvider {
 <form id="composer">
 <textarea id="input" rows="3" placeholder="흑곰에게 요청하기 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
 <div class="actions">
-<span id="meta"></span>
+<span id="meta" role="button" tabindex="0" title="클릭하면 서버·모델을 바꿉니다"></span>
 <button type="button" id="cancel" hidden>취소</button>
 <button type="submit" id="send">보내기</button>
 </div>
@@ -715,6 +1071,27 @@ function errorText(err: unknown): string {
 }
 
 let controller: Controller | undefined;
+
+/** Runs a CLI subcommand of the found Blackbear (e.g. `personal on`) with the extension's config file. */
+function runCli(
+  launch: Launch,
+  configFile: string,
+  args: string[],
+): Promise<{ code: number | null; output: string }> {
+  const config = configFile.trim() !== '' ? ['-c', configFile.trim()] : [];
+  return new Promise((resolve) => {
+    execFile(
+      launch.command,
+      [...launch.args, ...args, ...config],
+      { timeout: 60_000, windowsHide: true },
+      (err, stdout, stderr) => {
+        const raw = (err as { code?: unknown } | null)?.code;
+        const code = err ? (typeof raw === 'number' ? raw : null) : 0;
+        resolve({ code, output: `${String(stdout)}${String(stderr)}` });
+      },
+    );
+  });
+}
 
 /** core/core.json of a platform VSIX, when its archive is there. */
 function readCore(extensionPath: string): CoreInfo | undefined {
@@ -797,7 +1174,8 @@ function installCore(
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   const output = vscode.window.createOutputChannel('흑곰');
   const diffs = new DiffDocuments();
-  const c = new Controller(context, output, diffs);
+  const info = new InfoDocuments();
+  const c = new Controller(context, output, diffs, info);
   controller = c;
   context.subscriptions.push(
     output,
@@ -810,6 +1188,12 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('blackbear.restart', () => c.restart()),
     vscode.commands.registerCommand('blackbear.showLog', () => output.show()),
     vscode.commands.registerCommand('blackbear.installCore', () => c.installCore()),
+    vscode.commands.registerCommand('blackbear.chooseModel', () => c.chooseModel()),
+    vscode.commands.registerCommand('blackbear.addServer', () => c.addServer()),
+    vscode.commands.registerCommand('blackbear.removeServer', () => c.removeServer()),
+    vscode.commands.registerCommand('blackbear.settings', () => c.openSettings()),
+    vscode.commands.registerCommand('blackbear.showPolicy', () => c.showPolicy()),
+    vscode.workspace.registerTextDocumentContentProvider(INFO_SCHEME, info),
     // A changed executable or config file takes effect on the next start.
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('blackbear')) {

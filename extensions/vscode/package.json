@@ -73,6 +73,33 @@
         "category": "흑곰"
       },
       {
+        "command": "blackbear.chooseModel",
+        "title": "서버·모델 바꾸기",
+        "category": "흑곰",
+        "icon": "$(server)"
+      },
+      {
+        "command": "blackbear.addServer",
+        "title": "서버 추가",
+        "category": "흑곰"
+      },
+      {
+        "command": "blackbear.removeServer",
+        "title": "서버 지우기",
+        "category": "흑곰"
+      },
+      {
+        "command": "blackbear.settings",
+        "title": "내 설정",
+        "category": "흑곰",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "blackbear.showPolicy",
+        "title": "적용 중인 정책 보기",
+        "category": "흑곰"
+      },
+      {
         "command": "blackbear.installCore",
         "title": "흑곰 CLI 설치/업데이트",
         "category": "흑곰"
@@ -92,6 +119,16 @@
         },
         {
           "command": "blackbear.resume",
+          "when": "view == blackbear.chat",
+          "group": "navigation"
+        },
+        {
+          "command": "blackbear.chooseModel",
+          "when": "view == blackbear.chat",
+          "group": "navigation"
+        },
+        {
+          "command": "blackbear.settings",
           "when": "view == blackbear.chat",
           "group": "navigation"
         },

@@ -246,6 +246,17 @@ describe('serve --stdio (ADR 0017)', () => {
     expect(all).toContain('personal on');
   });
 
+  it('offers server and model settings only with a settings port (ADR 0042)', async () => {
+    const s = setup();
+    s.input.send(req(1, 'initialize'));
+    const init = await s.response(1);
+    expect(init.result?.['features']).not.toContain('settings');
+    s.input.send(req(2, 'servers'));
+    expect((await s.response(2)).error).toMatchObject({ code: RpcError.MethodNotFound });
+    s.input.end();
+    await s.done;
+  });
+
   it('logs no prompt text', async () => {
     const s = setup();
     s.input.send(req(1, 'initialize'));

@@ -4,6 +4,7 @@
 import { createInterface } from 'node:readline';
 import { serve } from '@blackbear/engine';
 import type { Runtime, RuntimeDeps, SessionOptions } from '@blackbear/engine';
+import { createSettingsPort } from '../settings-port.js';
 
 /**
  * `blackbear serve --stdio` (ADR 0017): the editor protocol on stdin/stdout.
@@ -27,6 +28,8 @@ export async function serveStdio(
       runtime,
       deps,
       sessionOptions,
+      // Servers and models from the editor (ADR 0042), as /server and /model.
+      settings: (agent) => createSettingsPort(runtime, agent, deps.fetch),
       input: lines,
       write: (line) => runtime.io.stdout.write(`${line}\n`),
     });

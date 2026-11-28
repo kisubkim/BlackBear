@@ -41,6 +41,69 @@ export interface InitializeResult extends ServerState {
   messages?: ShownMessage[];
 }
 
+/** A saved LLM server connection (ADR 0042, feature "settings"). */
+export interface ServerEntry {
+  name: string;
+  server: string;
+  baseUrl: string;
+  model?: string;
+  toolCalling?: boolean;
+  current: boolean;
+  /** Why the policy does not allow this address now. */
+  denied?: string;
+}
+
+/** A model of a saved connection (or of the current unsaved server). */
+export interface ModelEntry {
+  id: string;
+  allowed: boolean;
+  connection?: string;
+  current?: boolean;
+}
+
+export interface ServersResult extends ServerState {
+  servers: ServerEntry[];
+}
+
+export interface ModelsResult extends ServerState {
+  models: ModelEntry[];
+}
+
+export interface AddServerResult extends ServersResult {
+  name: string;
+  /** What was detected (server kind, model, tool calling, context window). */
+  notes: string[];
+}
+
+/** A user setting as /config shows it (ADR 0042 stage 2). */
+export interface ConfigEntry {
+  key: string;
+  label: string;
+  mine: string;
+  admin: string;
+  effective: string;
+  applies: string;
+  values: string;
+  input?: { value: string; choices?: { value: string; label: string }[] };
+}
+
+export interface ConfigResult extends ServerState {
+  settings: ConfigEntry[];
+  /** Admin-only items: shown, never changed here. */
+  adminRows: { label: string; value: string }[];
+  paths: { user: string; admin: string };
+}
+
+export interface SetConfigResult extends ConfigResult {
+  message: string;
+}
+
+export interface PolicyResult {
+  text: string;
+  adminRows: { label: string; value: string }[];
+  paths: { user: string; admin: string };
+}
+
 /** User and assistant text of a saved conversation. */
 export interface ShownMessage {
   role: 'user' | 'assistant';

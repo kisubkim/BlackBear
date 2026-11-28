@@ -4,15 +4,21 @@
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import type {
+  AddServerResult,
   AgentEvent,
   ApprovalAnswer,
   ApprovalRequest,
+  ConfigResult,
   InitializeResult,
+  ModelsResult,
+  PolicyResult,
   PromptResult,
   QuestionAnswer,
   ResumeResult,
   ServerState,
+  ServersResult,
   SessionList,
+  SetConfigResult,
   SetModeResult,
   UserQuestion,
 } from './protocol.js';
@@ -159,6 +165,47 @@ export class BlackbearClient {
 
   resume(id: string): Promise<ResumeResult> {
     return this.call('resume', { id }) as Promise<ResumeResult>;
+  }
+
+  // ---- Servers and models (ADR 0042) ----
+
+  servers(): Promise<ServersResult> {
+    return this.call('servers') as Promise<ServersResult>;
+  }
+
+  models(): Promise<ModelsResult> {
+    return this.call('models') as Promise<ModelsResult>;
+  }
+
+  addServer(params: { url: string; name?: string; apiKeyEnv?: string }): Promise<AddServerResult> {
+    return this.call('addServer', params) as Promise<AddServerResult>;
+  }
+
+  useServer(name: string): Promise<ServersResult> {
+    return this.call('useServer', { name }) as Promise<ServersResult>;
+  }
+
+  removeServer(name: string): Promise<ServersResult> {
+    return this.call('removeServer', { name }) as Promise<ServersResult>;
+  }
+
+  setModel(model: string, connection?: string): Promise<ServersResult> {
+    return this.call('setModel', {
+      model,
+      ...(connection ? { connection } : {}),
+    }) as Promise<ServersResult>;
+  }
+
+  config(): Promise<ConfigResult> {
+    return this.call('config') as Promise<ConfigResult>;
+  }
+
+  setConfig(key: string, value: string): Promise<SetConfigResult> {
+    return this.call('setConfig', { key, value }) as Promise<SetConfigResult>;
+  }
+
+  policy(): Promise<PolicyResult> {
+    return this.call('policy') as Promise<PolicyResult>;
   }
 
   answerQuestion(id: string, answer: QuestionAnswer): void {

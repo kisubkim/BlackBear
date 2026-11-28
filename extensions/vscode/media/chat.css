@@ -163,10 +163,16 @@ button:disabled {
 
 #meta {
   flex: 1;
+  cursor: pointer;
   color: var(--vscode-descriptionForeground);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+#meta:hover,
+#meta:focus-visible {
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
 }
 
 /* Answers as Markdown */

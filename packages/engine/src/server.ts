@@ -4,6 +4,7 @@
 import { AGENT_MODES } from '@blackbear/policy';
 import type { AgentMode, ApprovalAnswer, ApprovalPort, ApprovalRequest } from '@blackbear/policy';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
+import type { Agent } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
 import type { UserAnswer, UserQuestion, UserQuestionPort } from '@blackbear/tools';
 import type { Telemetry } from '@blackbear/telemetry';
@@ -27,6 +28,8 @@ export const PROTOCOL_VERSION = 1;
  * whose change may empty the conversation: `setMode` then says
  * `conversationReset: true`), and sub-agents (`subagent_start`, `_step`,
  * `_end` events of delegate_tasks, ADR 0024; older clients ignore them).
+ * `settings` (servers and models, ADR 0042) is added when the CLI gives a
+ * settings port.
  */
 export const PROTOCOL_FEATURES = ['questions', 'sessions', 'research', 'subagents'] as const;
 
@@ -65,6 +68,84 @@ export interface ServeOptions {
   write: (line: string) => void;
   /** Test hook: replaces the configured provider (a scripted mock). */
   provider?: ProviderSetup;
+  /** Server and model settings for this session's agent (ADR 0042); the CLI gives it. */
+  settings?: (agent: Agent) => SettingsPort;
+}
+
+/** A saved LLM server connection as the editor sees it. */
+export interface ServerEntry {
+  name: string;
+  server: string;
+  baseUrl: string;
+  model?: string | undefined;
+  toolCalling?: boolean | undefined;
+  current: boolean;
+  /** Why the policy does not allow this address now, if it does not. */
+  denied?: string | undefined;
+}
+
+/** A model an editor can pick: from a saved connection, or the current unsaved server. */
+export interface ModelEntry {
+  id: string;
+  allowed: boolean;
+  connection?: string | undefined;
+  current?: boolean | undefined;
+}
+
+/** A user setting as /config shows it (ADR 0042 stage 2). */
+export interface ConfigEntry {
+  key: string;
+  label: string;
+  /** The user's own value. */
+  mine: string;
+  /** What the admin policy allows or sets. */
+  admin: string;
+  /** The value in effect now. */
+  effective: string;
+  /** When a change takes effect. */
+  applies: string;
+  /** Accepted values, for the help line. */
+  values: string;
+  /** The user's own value as typed ("" when unset), and the choices when there are few. */
+  input?: { value: string; choices?: readonly { value: string; label: string }[] } | undefined;
+}
+
+/** The user's settings next to the admin policy, as /config shows them. */
+export interface ConfigView {
+  settings: readonly ConfigEntry[];
+  /** Admin-only items: shown, never changed here. */
+  adminRows: readonly { label: string; value: string }[];
+  paths: { user: string; admin: string };
+}
+
+/**
+ * Servers and models (ADR 0042): the same code as the terminal's /server and
+ * /model, so adding a server never widens the policy (personal mode excepted,
+ * where the person's own policy takes it) and every change is saved as the
+ * default for the next start.
+ */
+export interface SettingsPort {
+  servers(): ServerEntry[];
+  addServer(
+    params: {
+      url: string;
+      name?: string;
+      model?: string;
+      apiKeyEnv?: string;
+      contextTokens?: number;
+    },
+    signal: AbortSignal,
+  ): Promise<{ name: string; notes: string[] }>;
+  useServer(name: string, signal: AbortSignal): Promise<void>;
+  removeServer(name: string): void;
+  models(): Promise<ModelEntry[]>;
+  setModel(id: string, connection?: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** /config: the user's settings, checked against the admin policy (stage 2). */
+  config(): ConfigView;
+  /** Saves one setting ("default" removes it); throws with the reason when refused. */
+  setConfig(key: string, value: string): string;
+  /** The whole effective policy, as `blackbear policy show` prints it. */
+  policyText(): string;
 }
 
 const isId = (v: unknown): v is Id => typeof v === 'string' || typeof v === 'number';
@@ -207,6 +288,7 @@ export async function serve(options: ServeOptions): Promise<number> {
   const questions = new ClientQuestions(send);
   let session: Session | undefined;
   let telemetry: Telemetry | undefined;
+  let settings: SettingsPort | undefined;
   let turn: AbortController | undefined;
   let stopping = false;
   const turns: Promise<void>[] = [];
@@ -222,6 +304,10 @@ export async function serve(options: ServeOptions): Promise<number> {
     });
   };
 
+  const features = (): string[] => [
+    ...PROTOCOL_FEATURES,
+    ...(options.settings ? ['settings'] : []),
+  ];
   const state = (s: Session) => ({
     model: s.agent.model,
     mode: s.agent.mode,
@@ -236,7 +322,7 @@ export async function serve(options: ServeOptions): Promise<number> {
         protocolVersion: PROTOCOL_VERSION,
         version: runtime.version,
         workspace: runtime.io.cwd,
-        features: [...PROTOCOL_FEATURES],
+        features: features(),
         ...state(session),
       });
     // Questions are offered to the model only when the client can show them.
@@ -256,6 +342,7 @@ export async function serve(options: ServeOptions): Promise<number> {
     } catch (err) {
       return failWith(id, err);
     }
+    settings = options.settings?.(session.agent);
     const events = session.events;
     events.on('*', (event) => send({ jsonrpc: '2.0', method: 'event', params: event }));
     logger.info('serve.initialized', { data: { protocolVersion: PROTOCOL_VERSION } });
@@ -265,7 +352,7 @@ export async function serve(options: ServeOptions): Promise<number> {
       workspace: runtime.io.cwd,
       resumedMessages: session.resumed?.messages.length ?? 0,
       messages: displayMessages(session.resumed?.messages ?? []),
-      features: [...PROTOCOL_FEATURES],
+      features: features(),
       ...state(session),
     });
   };
@@ -297,6 +384,84 @@ export async function serve(options: ServeOptions): Promise<number> {
         failWith(id, err);
       });
     turns.push(run);
+  };
+
+  /** Servers and models (ADR 0042). Changes wait for the open answer to end. */
+  const settingsRequest = async (
+    id: Id,
+    method: string,
+    params: Record<string, unknown>,
+    s: Session,
+  ): Promise<void> => {
+    if (!settings) {
+      return fail(id, RpcError.MethodNotFound, `이 흑곰은 ${method}를 지원하지 않습니다.`);
+    }
+    const text = (key: string): string | undefined => {
+      const v = params[key];
+      return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+    };
+    const current = (): object => ({ servers: settings?.servers() ?? [], ...state(s) });
+    if (method === 'servers') return reply(id, current());
+    if (method === 'models') return reply(id, { models: await settings.models(), ...state(s) });
+    if (method === 'config') return reply(id, { ...settings.config(), ...state(s) });
+    if (method === 'policy') {
+      const view = settings.config();
+      return reply(id, {
+        text: settings.policyText(),
+        adminRows: view.adminRows,
+        paths: view.paths,
+      });
+    }
+    if (turn) return fail(id, RpcError.Busy, '응답 중에는 서버나 모델을 바꿀 수 없습니다.');
+    const signal = AbortSignal.timeout(300_000);
+    switch (method) {
+      case 'setConfig': {
+        const key = text('key');
+        const value = text('value');
+        if (!key || !value) return fail(id, RpcError.InvalidParams, 'key와 value가 필요합니다.');
+        const message = settings.setConfig(key, value);
+        return reply(id, { message, ...settings.config(), ...state(s) });
+      }
+      case 'addServer': {
+        const url = text('url');
+        if (!url) return fail(id, RpcError.InvalidParams, 'url이 비어 있습니다.');
+        const tokens = params['contextTokens'];
+        const added = await settings.addServer(
+          {
+            url,
+            ...(text('name') ? { name: text('name') } : {}),
+            ...(text('model') ? { model: text('model') } : {}),
+            ...(text('apiKeyEnv') ? { apiKeyEnv: text('apiKeyEnv') } : {}),
+            ...(typeof tokens === 'number' && Number.isInteger(tokens) && tokens > 0
+              ? { contextTokens: tokens }
+              : {}),
+          },
+          signal,
+        );
+        return reply(id, { ...added, ...current() });
+      }
+      case 'useServer': {
+        const name = text('name');
+        if (!name) return fail(id, RpcError.InvalidParams, 'name이 비어 있습니다.');
+        await settings.useServer(name, signal);
+        return reply(id, current());
+      }
+      case 'removeServer': {
+        const name = text('name');
+        if (!name) return fail(id, RpcError.InvalidParams, 'name이 비어 있습니다.');
+        settings.removeServer(name);
+        return reply(id, current());
+      }
+      default: {
+        const model = text('model');
+        if (!model) return fail(id, RpcError.InvalidParams, 'model이 비어 있습니다.');
+        const result = await settings.setModel(model, text('connection'));
+        if (!result.ok) {
+          throw new BlackbearError(ErrorCode.PolicyModelDenied, result.reason);
+        }
+        return reply(id, current());
+      }
+    }
   };
 
   const handle = async (message: Message): Promise<void> => {
@@ -393,6 +558,16 @@ export async function serve(options: ServeOptions): Promise<number> {
         session.agent.resetApprovals();
         return reply(id, { ...state(session), messages: displayMessages(loaded.messages) });
       }
+      case 'servers':
+      case 'addServer':
+      case 'useServer':
+      case 'removeServer':
+      case 'models':
+      case 'setModel':
+      case 'config':
+      case 'setConfig':
+      case 'policy':
+        return settingsRequest(id, method, params, session);
       default:
         return fail(id, RpcError.MethodNotFound, `알 수 없는 메서드입니다: ${method}`);
     }

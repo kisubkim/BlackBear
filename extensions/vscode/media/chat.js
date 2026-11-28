@@ -13,6 +13,16 @@
   const input = $('input');
   const sendButton = $('send');
   const cancelButton = $('cancel');
+  // The model under the input: a click opens the server and model picker (ADR 0042).
+  const metaEl = $('meta');
+  const chooseModel = () => vscode.postMessage({ type: 'command', command: 'chooseModel' });
+  metaEl.addEventListener('click', chooseModel);
+  metaEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      chooseModel();
+    }
+  });
   const MODE_LABELS = {
     research: '자료 조사',
     plan: 'Plan',

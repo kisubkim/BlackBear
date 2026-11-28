@@ -6,6 +6,19 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-28 · VS Code 설정 화면 1·2단계: 서버·모델, 내 설정·정책 (ADR 0042)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: VS Code 설정 화면 1단계(서버·모델) 진행, 이어서 2단계(내 설정과 적용 중인 정책 보기).
+- 2단계 산출: 프로토콜 config·setConfig·policy(CLI는 /config의 createConfigPort), 확장 "흑곰: 내 설정"(설정별 지금 값·내 값·관리자 범위, 선택지·입력으로 변경, 기본값으로), "흑곰: 적용 중인 정책 보기"(읽기 전용 문서), 설정 파일 열기. 확인: CLI 테스트 1개(보기·변경·관리자보다 넓은 값 거부·정책), 확장 테스트 2개.
+- 산출
+  - 편집기 프로토콜: servers, models, addServer, useServer, removeServer, setModel, features "settings". 엔진은 SettingsPort만, CLI가 /server·/model과 같은 ConnectionManager·모델 포트로 구현(settings-port.ts)
+  - 회사 정책 없는 PC의 주소 거부에 personal on 안내(data.hint), 지금 쓰는 서버 삭제 거부, 응답 중 변경 거부
+  - 확장: "흑곰: 서버·모델 바꾸기"(서버별 모델 목록, 서버 추가·지우기), "서버 추가"(주소, API 키 환경 변수 이름), "서버 지우기". 상태 표시줄·입력 칸 아래 모델 이름·제목줄 서버 아이콘에서 엶. 서버 없이 시작하면 추가를 물음, 정책 없는 PC면 개인 모드를 켜고 다시 시작해 같은 서버를 다시 추가
+  - 문서: EDITOR_PROTOCOL §2.3, 사용 설명서, 확장 README
+- 확인: CLI 테스트 3개(가짜 서버로 serve --stdio 전체 흐름, 정책 거부와 개인 모드 안내, 안내 문구), 엔진 테스트 1개, 확장 테스트 3개, 실제 Ollama로 initialize(서버 없음) → addServer → models → setModel → 거부 → 대화.
+- 의존성 변경: 없음.
+
 ## 2026-11-28 · 0.10.4 릴리스
 
 - 사람의 결정: 커밋·push하고 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix 두 개(win32-x64, linux-x64), SHA256SUMS).
