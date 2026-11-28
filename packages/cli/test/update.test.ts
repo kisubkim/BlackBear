@@ -12,6 +12,7 @@ import { UPDATES_OFF, generateSigningKey } from '@blackbear/policy';
 import type { UpdatePolicy } from '@blackbear/policy';
 import { Logger, MemorySink } from '@blackbear/telemetry';
 import { main } from '../src/main.js';
+import { UPDATED_FROM_ENV, installOnStart } from '../src/commands/update.js';
 import type { Io } from '@blackbear/engine';
 import { cliVersion } from '../src/io.js';
 import {
@@ -330,5 +331,103 @@ describe('install kind', () => {
     const script = readFileSync(join(staging, 'apply-msi.ps1'), 'utf8');
     expect(script).toContain('MSIINSTALLPERUSER=1');
     expect(script).toContain('Move-Item -LiteralPath $old -Destination $Dir');
+  });
+});
+
+describe('update at start (ADR 0039)', () => {
+  /** A signed release list for NEXT on the mirror, and the keys that check it. */
+  async function signedMirror(): Promise<{ kid: string; publicKey: string }[]> {
+    const key = generateSigningKey();
+    writeFileSync(join(mirror, 'key.pem'), key.privateKeyPem);
+    writeFileSync(join(mirror, 'latest.txt'), `${NEXT}\n`);
+    writeFileSync(join(mirror, 'SHA256SUMS.txt'), `${sha(PKG_DATA)}  ${PKG}\n`);
+    const io: Io = {
+      stdout: { write: () => true },
+      stderr: { write: () => true },
+      stdinIsTty: false,
+      env: { BLACKBEAR_HOME: home },
+      cwd: mirror,
+    };
+    await main(['release', 'sign', '.', 'key.pem', 'corp', '2099-12-31'], io);
+    served.set('release.json', readFileSync(join(mirror, 'release.json')));
+    return [{ kid: 'corp', publicKey: key.publicKey }];
+  }
+  function userInstall(): string {
+    const dir = join(home, 'app');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'blackbear.mjs'), '');
+    writeFileSync(join(dir, process.platform === 'win32' ? 'uninstall.ps1' : 'uninstall.sh'), '');
+    return join(dir, 'blackbear.mjs');
+  }
+  const runtimeWith = (env: Record<string, string> = {}) => {
+    let err = '';
+    const runtime = {
+      io: { stderr: { write: (t: string) => (err += t) }, env: { BLACKBEAR_HOME: home, ...env } },
+    } as unknown as Parameters<typeof installOnStart>[0];
+    return { runtime, err: () => err };
+  };
+
+  it('installs a newer signed version before starting, once', async () => {
+    const keys = await signedMirror();
+    const entry = userInstall();
+    const ran: string[][] = [];
+    const run = (file: string, args: readonly string[]) => {
+      ran.push([file, ...args]);
+      return Promise.resolve({ code: 0, output: 'OK\n' });
+    };
+    const { ctx } = context({ mode: 'auto', keys });
+    const r = runtimeWith();
+    expect(await installOnStart(r.runtime, ctx, { entry, run })).toBe(NEXT);
+    expect(ran).toHaveLength(1);
+    expect(r.err()).toContain(`새 버전 ${NEXT}`);
+    // The Blackbear started after it does not try again.
+    const after = runtimeWith({ [UPDATED_FROM_ENV]: '0.3.1' });
+    expect(await installOnStart(after.runtime, ctx, { entry, run })).toBeNull();
+    expect(ran).toHaveLength(1);
+  });
+
+  it('starts the running version when it cannot install, is not asked to, or has no signed list', async () => {
+    const keys = await signedMirror();
+    const entry = userInstall();
+    const busy = (_file: string, _args: readonly string[]) =>
+      Promise.resolve({ code: 3, output: 'BUSY 1\n' });
+    const r = runtimeWith();
+    expect(
+      await installOnStart(r.runtime, context({ mode: 'auto', keys }).ctx, { entry, run: busy }),
+    ).toBeNull();
+    expect(r.err()).toContain('지금 버전으로 시작합니다');
+    const never = (_file: string, _args: readonly string[]) => {
+      throw new Error('must not install');
+    };
+    // Notices only, or a list without a signature: nothing is installed at start.
+    expect(
+      await installOnStart(runtimeWith().runtime, context({ mode: 'notify', keys }).ctx, {
+        entry,
+        run: never,
+      }),
+    ).toBeNull();
+    served.delete('release.json');
+    expect(
+      await installOnStart(runtimeWith().runtime, context({ mode: 'auto' }).ctx, {
+        entry,
+        run: never,
+      }),
+    ).toBeNull();
+    // A development run (the repository) never installs.
+    expect(
+      await installOnStart(runtimeWith().runtime, context({ mode: 'auto', keys }).ctx, {
+        entry: 'bin.js',
+        run: never,
+      }),
+    ).toBeNull();
+  });
+
+  it('does not wait for a mirror that failed a moment ago', async () => {
+    const entry = userInstall();
+    const down = context({ mode: 'auto', source: 'http://127.0.0.1:9/bb' }).ctx;
+    await checkForUpdate(down); // fails and is remembered
+    const started = Date.now();
+    expect(await installOnStart(runtimeWith().runtime, down, { entry })).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });

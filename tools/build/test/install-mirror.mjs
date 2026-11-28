@@ -62,13 +62,22 @@ try {
     USERPROFILE: join(work, 'profile'),
     BLACKBEAR_HOME: join(work, 'profile', '.blackbear'),
   });
+  // The window's folder before and after: "irm | iex" runs in it and must leave it as it was.
   const install = await run(
     'powershell.exe',
-    ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `irm ${url}/get.ps1 | iex`],
+    [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-Command',
+      `Set-Location -LiteralPath '${work}'; irm ${url}/get.ps1 | iex; Write-Output "CWD=$((Get-Location).ProviderPath)"`,
+    ],
     env,
   );
+  const cwd = /CWD=(.*)/.exec(install.out)?.[1]?.trim();
   if (install.code !== 0) fail(`one-line install exit ${install.code}\n${install.out}`);
   else if (!requests.includes('latest.txt')) fail('latest.txt was not read from the mirror');
+  else if (cwd?.toLowerCase() !== work.toLowerCase()) fail(`the window moved to ${cwd}`);
   else {
     process.stdout.write('ok mirror install\n');
     const ver = await run('cmd.exe', ['/d', '/c', join(dir, 'blackbear.cmd'), '--version'], env);

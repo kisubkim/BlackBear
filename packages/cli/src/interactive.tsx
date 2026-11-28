@@ -10,7 +10,7 @@ import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
 import { createClipboardPort } from './clipboard-port.js';
 import { createDiagramPort } from './diagram.js';
-import { searchServiceLabel } from '@blackbear/tools';
+import { relaunch, searchServiceLabel } from '@blackbear/tools';
 import { ExitCode, cliVersion } from './io.js';
 import type { Io } from '@blackbear/engine';
 import { NO_SERVER_GUIDE, createProvider, createTelemetry } from '@blackbear/engine';
@@ -19,7 +19,12 @@ import { signatureText, trustText } from './policy-text.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from '@blackbear/engine';
 import { TaskQueue, createSession } from '@blackbear/engine';
 import { serialApprovals } from '@blackbear/core';
-import { installOnExit, updateContext } from './commands/update.js';
+import {
+  UPDATED_FROM_ENV,
+  installOnExit,
+  installOnStart,
+  updateContext,
+} from './commands/update.js';
 import {
   skillAddText,
   skillRemoveText,
@@ -237,6 +242,16 @@ export async function runInteractive(
       '대화형 모드는 터미널(TTY)에서만 실행할 수 있습니다. 비대화형으로는 `blackbear ask "<질문>"`을 사용하세요.',
     );
   }
+  // A newer version is installed before anything starts, then run in its place (ADR 0039).
+  const installed = await installOnStart(runtime, updateContext(runtime, deps), deps);
+  if (installed !== null) {
+    io.stderr.write(`흑곰 ${installed}로 다시 시작합니다.\n`);
+    logger.info('update.restarted', { data: { version: installed } });
+    return relaunch(process.execPath, process.argv.slice(1), {
+      ...io.env,
+      [UPDATED_FROM_ENV]: cliVersion(),
+    });
+  }
   // Provider/policy failures surface here, before the TUI takes over the terminal.
   // Without a server yet (e.g. a fresh MSI install), start anyway and say what to do first.
   const setup = createProvider(runtime, deps, true, true);
@@ -330,6 +345,10 @@ export async function runInteractive(
   for (const note of runtime.policy.notes) alerts.push('warn', `정책: ${note.detail}`);
   // First-run config and the admin's default server (ADR 0027).
   for (const n of runtime.notices) alerts.push('info', n);
+  // Started again right after an update at start (ADR 0039).
+  const updatedFrom = io.env[UPDATED_FROM_ENV];
+  if (updatedFrom)
+    alerts.push('info', `흑곰을 ${cliVersion()}로 업데이트했습니다(이전 ${updatedFrom}).`);
   // A policy a user could change gives no security guarantee (ADR 0012).
   if (runtime.admin.trust?.level === 'unmanaged') {
     alerts.push('warn', `정책: ${trustText(runtime.admin).replaceAll('\n', ' ')}`);

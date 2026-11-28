@@ -14,6 +14,7 @@ import {
   installKind,
   installLogPath,
   knownUpdate,
+  readUpdateState,
   parseSums,
   applyUpdate,
   selfUpdating,
@@ -143,6 +144,52 @@ export async function installOnExit(
   }
   const applied = await applyUpdate(ctx, prepared.value, install, deps.run);
   io.stderr.write(`${applyText(applied, prepared.value.version, ctx.home)}\n`);
+}
+
+/** Set for the Blackbear started after an update at start: the version it came from. */
+export const UPDATED_FROM_ENV = 'BLACKBEAR_UPDATED_FROM';
+
+/**
+ * `updates.mode: "auto"` at start (ADR 0039): before the screen opens, asks
+ * the mirror (a few seconds at most) and installs a newer signed version right
+ * away. Returns the installed version, after which the caller starts the new
+ * Blackbear; null when there was nothing to do or it could not be done (the
+ * running version then simply starts).
+ */
+export async function installOnStart(
+  runtime: Runtime,
+  ctx: UpdateContext,
+  deps: UpdateDeps = {},
+): Promise<string | null> {
+  // Once per start: the Blackbear started after an update does not try again.
+  if (runtime.io.env[UPDATED_FROM_ENV]) return null;
+  if (ctx.policy.mode !== 'auto') return null;
+  const install = installKind(deps.entry ?? process.argv[1] ?? '', ctx.platform);
+  if (!selfUpdating(install)) return null;
+  // A mirror that just failed is not waited for again at every start (10 minutes).
+  const state = readUpdateState(ctx.home);
+  const now = (ctx.now ? ctx.now() : new Date()).getTime();
+  const failedLately =
+    state.lastErrorAt !== undefined && now - Date.parse(state.lastErrorAt) < 10 * 60_000;
+  if (failedLately && knownUpdate(ctx) === null) return null;
+  const check = await checkForUpdate(ctx);
+  if (check.status !== 'available' || !check.signed) return null;
+  const { io } = runtime;
+  io.stderr.write(`새 버전 ${check.target ?? ''}이 있어 설치하고 시작합니다. 받는 중...\n`);
+  const prepared = await downloadUpdate(ctx, check, install.kind === 'msi-user');
+  if (!prepared.ok) {
+    io.stderr.write(`업데이트하지 않고 지금 버전으로 시작합니다: ${prepared.reason}\n`);
+    return null;
+  }
+  io.stderr.write('설치하는 중...\n');
+  const applied = await applyUpdate(ctx, prepared.value, install, deps.run);
+  if (!applied.ok) {
+    io.stderr.write(
+      `${applyText(applied, prepared.value.version, ctx.home)} 지금 버전으로 시작합니다.\n`,
+    );
+    return null;
+  }
+  return prepared.value.version;
 }
 
 /**

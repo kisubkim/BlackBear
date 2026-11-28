@@ -210,7 +210,7 @@ async function outboundChecks(
       selfUpdating(install) || u.mode !== 'auto' ? 'OK' : 'WARN',
       '설치 방식',
       selfUpdating(install)
-        ? `${install.kind === 'msi-user' ? '사용자 설치(MSI)' : '사용자 설치'}(${install.dir}) - ${u.mode === 'auto' ? '새 버전을 흑곰을 끝낼 때 설치' : '알림만'}`
+        ? `${install.kind === 'msi-user' ? '사용자 설치(MSI)' : '사용자 설치'}(${install.dir}) - ${u.mode === 'auto' ? '새 버전을 흑곰을 시작할 때(쓰는 중에 나오면 끝낼 때) 설치' : '알림만'}`
         : install.kind === 'managed'
           ? `PC 전체 설치(MSI 등, ${install.dir}) - 스스로 설치하지 않고 새 버전을 알리기만 함. 새 MSI를 배포하거나 사용자 설치로 옮기세요(docs/DEPLOYMENT_GUIDE.md)`
           : '저장소에서 실행 중(개발) - 설치하지 않음',

@@ -230,6 +230,8 @@ $base = $base.TrimEnd('/')
 $name = "Blackbear-$version-win-x64.zip"
 $work = Join-Path ([IO.Path]::GetTempPath()) ('blackbear-get-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 New-Item -ItemType Directory $work | Out-Null
+# "irm ... | iex" runs in the person's own window: wherever it was, it stays there.
+$startDir = (Get-Location).ProviderPath
 try {
   Write-Host "Blackbear $version 내려받는 중: $base/$name"
   Invoke-WebRequest "$base/$name" -OutFile (Join-Path $work $name) -UseBasicParsing
@@ -272,7 +274,11 @@ try {
   $msi = if ($env:BLACKBEAR_PACKAGE -eq 'zip') { '' } else { Get-CheckedFile -Name "Blackbear-$version-x64.msi" -Work $work -Sums (Join-Path $work 'SHA256SUMS.txt') }
   if ($msi) {
     $isZipInstall = (Test-Path -LiteralPath (Join-Path $userDir 'uninstall.ps1')) -and -not (Test-Path -LiteralPath (Join-Path $userDir 'installed-by-msi.txt'))
-    if ($isZipInstall) { Remove-ZipInstall -Dir $userDir }
+    if ($isZipInstall) {
+      # A folder a window stands in cannot be removed: step out of the old install first.
+      if ($startDir -and $startDir.StartsWith($userDir, [StringComparison]::OrdinalIgnoreCase)) { Set-Location $HOME }
+      Remove-ZipInstall -Dir $userDir
+    }
     if (-not (Install-UserMsi -Msi $msi -Dir $userDir)) { throw "설치 실패" }
   } else {
     # Older download folders have no MSI: the zip's own per-user installer.
@@ -288,6 +294,9 @@ try {
     Write-Host '회사 밖에서 혼자 쓰는 PC라면: blackbear personal on (개인 모드, 사용자가 정책을 정하고 책임짐)' -ForegroundColor Yellow
   }
 } finally {
-  Set-Location ([IO.Path]::GetTempPath())
+  # Back where the person started (before 0.10.2 this left the window in %TEMP%);
+  # their home when that folder went away with an old install.
+  if ($startDir -and (Test-Path -LiteralPath $startDir)) { Set-Location -LiteralPath $startDir }
+  else { Set-Location $HOME }
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }
