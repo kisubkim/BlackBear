@@ -212,7 +212,7 @@ describe('serve --stdio (ADR 0017)', () => {
     expect(await s.done).toBe(0);
   });
 
-  it('reports a policy refusal on initialize with its BB_ code', async () => {
+  it('starts on a refused server and answers with why and what to do', async () => {
     const home = mkdtempSync(join(tmpdir(), 'bb-serve-'));
     const config = join(home, 'config.json');
     writeFileSync(
@@ -230,13 +230,20 @@ describe('serve --stdio (ADR 0017)', () => {
     const input = new Input();
     const out: Out[] = [];
     const done = serve({ runtime, input, write: (l) => out.push(JSON.parse(l) as Out) });
+    // The editor's window opens (a PC without any policy must still learn about personal mode).
     input.send(req(1, 'initialize'));
+    input.send(req(2, 'prompt', { text: '안녕' }));
+    for (let i = 0; i < 100 && !out.some((m) => m.id === 2); i++) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
     input.end();
     await done;
-    expect(out[0]?.error).toMatchObject({
-      code: RpcError.Blackbear,
-      data: { code: 'BB_POLICY_ENDPOINT_DENIED' },
-    });
+    expect(out.find((m) => m.id === 1)?.result).toMatchObject({ model: '(서버 없음)' });
+    expect(out.find((m) => m.id === 2)?.result).toMatchObject({ status: 'error' });
+    // The error event of the turn carries the guidance the editor shows.
+    const all = JSON.stringify(out);
+    expect(all).toContain('http://10.9.9.9:8000/v1');
+    expect(all).toContain('personal on');
   });
 
   it('logs no prompt text', async () => {

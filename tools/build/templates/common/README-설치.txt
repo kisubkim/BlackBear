@@ -29,7 +29,7 @@ Node.js 실행 파일(v{{NODE_VERSION}})이 함께 들어 있어 따로 설치�
    blackbear             대화 시작 (/help 로 명령 목록)
 
 5. 제거
-   Windows : 설치 폴더의 uninstall.cmd
+   Windows : 설정 > 앱 > 설치된 앱 > Blackbear > 제거 (또는 설치 폴더의 uninstall.cmd)
    Linux   : ~/.local/share/blackbear/uninstall.sh
    설정·세션·로그(~/.blackbear)는 지우지 않습니다.
 

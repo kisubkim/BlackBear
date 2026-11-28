@@ -8,6 +8,8 @@ import {
   PERSONAL_POLICY_FILE,
   SIGNING_FILE,
   UserConfigSchema,
+  addPersonalEndpoint,
+  parseEndpoint,
   createPersonalPolicy,
   disablePersonalPolicy,
   parseAdminPolicy,
@@ -28,6 +30,17 @@ const policyPathOf = (runtime: Runtime): string => runtime.systemPolicyPath;
 
 const personalPathOf = (runtime: Runtime): string =>
   join(userHomeDir(runtime.io.env), PERSONAL_POLICY_FILE);
+
+/** LLM server addresses in the user config: the one in use and the saved connections. */
+function configuredServers(runtime: Runtime): string[] {
+  const urls = [
+    runtime.user.config.provider.baseUrl,
+    ...Object.values(runtime.user.config.connections ?? {}).map((c) => c.baseUrl),
+  ];
+  return [
+    ...new Set(urls.filter((u): u is string => typeof u === 'string' && parseEndpoint(u).ok)),
+  ];
+}
 
 /** `personal on|off|status`: what happened, for the person. */
 export function personalMode(runtime: Runtime, action: 'on' | 'off' | 'status'): string {
@@ -54,11 +67,15 @@ export function personalMode(runtime: Runtime, action: 'on' | 'off' | 'status'):
   if (existsSync(path)) return `개인 모드가 이미 켜져 있습니다: ${path}`;
   const restored = restorePersonalPolicy(path);
   if (!restored) createPersonalPolicy(path);
+  // The servers the person already set up are theirs to use: into the allow list.
+  const servers = configuredServers(runtime);
+  for (const url of servers) addPersonalEndpoint(path, url);
   recordAudit(runtime.logger, { type: 'personal.changed', on: true });
   return [
     `개인 모드를 켰습니다${restored ? '(이전에 쓰던 정책)' : ''}: ${path}`,
     '이제 이 PC의 정책은 사용자가 정하고, 그 책임도 사용자에게 있습니다.',
     '시작 설정: 읽기·편집·git 도구, 커밋은 승인, 명령 실행 꺼짐, 서버는 /server add 로 추가.',
+    ...(servers.length > 0 ? [`설정에 있던 서버도 허용했습니다: ${servers.join(', ')}`] : []),
     '흑곰을 다시 시작하면 적용됩니다. 더 넓히려면 위 파일을 고치세요(형식은 관리자 정책과 같음).',
   ].join('\n');
 }

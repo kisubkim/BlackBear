@@ -259,7 +259,7 @@ describe('extension client against the engine server', () => {
     await client.stop();
   });
 
-  it('passes the BB_ code when the policy rejects the start, and stops the process', async () => {
+  it('passes the BB_ code when the start is refused, and stops the process', async () => {
     const home = mkdtempSync(join(tmpdir(), 'bb-ext-'));
     const config = join(home, 'config.json');
     writeFileSync(
@@ -277,8 +277,10 @@ describe('extension client against the engine server', () => {
         cwd: home,
       };
       const runtime = loadRuntime({ config }, io, { systemPolicyPath: join(home, 'none.json') });
+      // A session to resume that is not there (a refused LLM server no longer stops the start).
       void serve({
         runtime,
+        sessionOptions: { resume: 'no-such-session' },
         input: createInterface({ input: child.stdin }),
         write: (line) => child.stdout.write(`${line}\n`),
       }).then((code) => child.emit('exit', code));
@@ -293,7 +295,7 @@ describe('extension client against the engine server', () => {
     });
     await expect(client.start()).rejects.toMatchObject({
       code: -32000,
-      data: { code: 'BB_POLICY_ENDPOINT_DENIED' },
+      data: { code: 'BB_SESSION_NOT_FOUND' },
     });
     expect(client.running).toBe(false);
     expect(r.exits).toEqual([{ code: 0, expected: true }]);

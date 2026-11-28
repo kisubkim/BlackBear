@@ -243,12 +243,16 @@ export async function serve(options: ServeOptions): Promise<number> {
     const canAsk = record(record(params['capabilities']))['questions'] === true;
     try {
       telemetry = createTelemetry(runtime, deps);
-      session = await createSession(runtime, options.provider ?? createProvider(runtime, deps), {
-        ...options.sessionOptions,
-        approvals,
-        ...(canAsk ? { questions } : {}),
-        telemetry,
-      });
+      session = await createSession(
+        runtime,
+        options.provider ?? createProvider(runtime, deps, true, true),
+        {
+          ...options.sessionOptions,
+          approvals,
+          ...(canAsk ? { questions } : {}),
+          telemetry,
+        },
+      );
     } catch (err) {
       return failWith(id, err);
     }

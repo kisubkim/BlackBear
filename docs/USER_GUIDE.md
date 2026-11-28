@@ -53,6 +53,13 @@
 
 회사 밖에서 혼자 쓰는 PC처럼 관리자 정책이 아예 없으면, 사용자가 정책을 정해 쓸 수 있습니다([ADR 0033](ADR/0033-personal-mode.md)). **그 정책의 책임은 사용자에게 있습니다.**
 
+**집 PC에서 처음 쓰는 순서** (회사 정책 없이 설치한 경우)
+
+1. 흑곰을 실행하면 화면 첫머리에 "이 PC에는 회사 정책이 없어 모든 서버가 막힌 기본 거부 상태입니다"라는 안내가 나옵니다(설정에 서버가 있어도 막혔다고 알려 줄 뿐, 화면은 뜹니다).
+2. `/personal on`을 입력합니다. 설정(`config.json`)에 이미 있는 서버는 이때 개인 정책의 허용 목록에 함께 들어갑니다.
+3. 흑곰을 끝내고(`/exit`) 다시 실행합니다. 상태줄에 "개인 모드"가 보입니다.
+4. 설정에 서버가 없었다면 `/server add http://127.0.0.1:11434/v1` 처럼 서버를 넣습니다(Ollama 예).
+
 - 켜기: `blackbear personal on` 또는 대화 화면의 `/personal on`. 흑곰을 다시 시작하면 적용되고, 상태줄에 "개인 모드"가 늘 보입니다.
 - 시작 설정: 읽기·편집·git 도구, 커밋은 승인, 명령 실행 꺼짐. `/server add`로 넣은 서버는 개인 정책의 허용 목록에 더해집니다.
 - 더 넓히려면 `~/.blackbear/personal-policy.json`을 고칩니다(형식은 관리자 정책과 같음).
@@ -88,10 +95,41 @@ blackbear                                # 대화 화면 실행
 
 ![시작 화면](images/01-start.svg)
 
+### 제거
+
+**Windows**: 어떤 방법으로 설치했든(한 줄 설치, MSI, zip) **설정 → 앱 → 설치된 앱**(Windows 10은 "앱 및 기능", 제어판은 "프로그램 및 기능")에서 **Blackbear**를 찾아 제거합니다. 흑곰 창을 모두 닫고 하세요([ADR 0040](ADR/0040-app-list.md)).
+
+- 0.10.2 이전에 zip으로 설치해 목록에 없으면 `%LOCALAPPDATA%\Programs\Blackbear\uninstall.cmd`를 실행합니다(0.10.3 이상으로 한 번 업데이트하면 목록에 생깁니다).
+- PC 전체 설치(`C:\Program Files\Blackbear`)는 관리자 권한이 필요합니다.
+
+**Linux**: `~/.local/share/blackbear/uninstall.sh`
+
+**설정·대화 기록**: 제거해도 `%USERPROFILE%\.blackbear`(Linux `~/.blackbear`)는 남겨 둡니다. 다시 설치할 때 그대로 쓰도록 하기 위해서입니다. 완전히 지우려면 그 폴더를 직접 지우세요. 회사 정책 폴더(`C:\ProgramData\Blackbear`, `/etc/blackbear`)도 남습니다.
+
 ### VS Code에서 쓰기
 
-- 같은 릴리스의 `Blackbear-vscode-<버전>.vsix`를 설치하면 VS Code 왼쪽에 흑곰 대화 창이 생깁니다: `code --install-extension Blackbear-vscode-<버전>.vsix`
-- 확장은 PC에 설치된 흑곰을 씁니다. 그래서 흑곰을 먼저 설치하고, 확장과 같은 버전으로 맞춥니다. 정책, 모드, 승인 규칙은 터미널과 같습니다.
+같은 릴리스의 `Blackbear-vscode-<버전>.vsix`를 설치하면 VS Code 왼쪽에 흑곰 대화 창이 생깁니다. **`.vsix` 파일은 두 번 눌러서는 설치되지 않습니다**(Windows가 VS Code에 연결해 두지 않음). VS Code 안에서 설치합니다.
+
+**설치 (둘 중 하나)**
+
+1. VS Code 화면에서
+   1. VS Code를 엽니다.
+   2. 왼쪽의 **확장** 아이콘(블록 네 개, `Ctrl+Shift+X`)을 누릅니다.
+   3. 확장 목록 위쪽 오른쪽의 **`…`**(추가 작업)을 누르고 **"VSIX에서 설치..."**(영문 "Install from VSIX...")를 고릅니다.
+   4. 받은 `Blackbear-vscode-<버전>.vsix`를 고릅니다.
+   - 명령 팔레트(`Ctrl+Shift+P`)에 "VSIX"를 입력해 **"확장: VSIX에서 설치..."**를 골라도 됩니다.
+2. 명령으로: vsix가 있는 폴더에서 `code --install-extension Blackbear-vscode-<버전>.vsix`
+   - `code`를 찾을 수 없다고 나오면 VS Code 명령 팔레트에서 "Shell Command: Install 'code' command in PATH"를 실행하거나 1번을 씁니다.
+
+**설치 전에 확인할 것**
+
+- 확장은 PC에 설치된 흑곰을 뒤에서 띄워 씁니다. **흑곰을 먼저 설치하고**, 확장과 같은 버전으로 맞춥니다(터미널에서 `blackbear --version`).
+- 흑곰을 방금 설치했다면 **VS Code를 완전히 닫았다 다시 여세요.** 열려 있던 VS Code는 새 PATH를 모릅니다. 그래도 못 찾으면 VS Code 설정 `blackbear.path`에 실행 파일 경로를 넣습니다(예: `C:\Users\<사용자>\AppData\Local\Programs\Blackbear\blackbear.cmd`).
+- VS Code 1.90 이상, 그리고 작업 폴더를 "신뢰"해야 동작합니다(제한 모드에서는 꺼짐).
+
+**설치 뒤**: 작업 폴더를 열고(파일 → 폴더 열기) 왼쪽 활동 표시줄의 흑곰 아이콘을 누릅니다. 동작하지 않으면 명령 팔레트의 "흑곰: 진단 출력 보기"로 오류를 봅니다.
+
+- 정책, 모드, 승인 규칙은 터미널과 같습니다. 서버 등록(`/server add`)·`/config` 같은 설정은 지금은 터미널에서 하고, 설정 파일을 같이 쓰므로 VS Code에도 그대로 적용됩니다.
 - 자세한 내용은 [VS Code 확장 설명](../extensions/vscode/README.md)에 있습니다.
 
 ---

@@ -17,6 +17,7 @@ import {
   ENDPOINT_REASON_TEXT,
   PERSONAL_POLICY_FILE,
   personalModeBlocked,
+  formatEndpoint,
   defaultUserConfigPath,
   evaluateEndpoint,
   isModelAllowed,
@@ -254,6 +255,8 @@ export interface ProviderSetup {
   apiKeyMissing: boolean;
   /** No LLM server configured yet (interactive start only): `provider` refuses every call. */
   noServer?: boolean;
+  /** Why the configured server or model was refused (interactive start only), with what to do. */
+  blocked?: string;
 }
 
 /** Shown at start on a PC without any company policy, where personal mode is possible (ADR 0033). */
@@ -272,13 +275,31 @@ export class NoServerProvider implements LlmProvider {
   readonly id = 'none';
   readonly label = 'LLM 서버 없음';
   readonly supportsTools = false;
+  constructor(private readonly guide: string = NO_SERVER_GUIDE) {}
   listModels(): Promise<ModelInfo[]> {
-    return Promise.reject(new BlackbearError(ErrorCode.ConfigMissingValue, NO_SERVER_GUIDE));
+    return Promise.reject(new BlackbearError(ErrorCode.ConfigMissingValue, this.guide));
   }
   // eslint-disable-next-line require-yield -- refuses before producing anything
   async *streamChat(): AsyncGenerator<ProviderChunk> {
-    throw new BlackbearError(ErrorCode.ConfigMissingValue, NO_SERVER_GUIDE);
+    throw new BlackbearError(ErrorCode.ConfigMissingValue, this.guide);
   }
+}
+
+/**
+ * What to do when the policy refuses the configured server or model, by the
+ * kind of policy in place: none (personal mode is the way on a PC of one's
+ * own), personal (add the server), or the company's (ask the admin).
+ */
+export function refusedGuide(runtime: Runtime, refused: string): string {
+  const admin = runtime.admin.source;
+  if (admin.personal === true) {
+    return `${refused} 개인 모드입니다: /server add <주소> 로 서버를 넣으면 개인 정책의 허용 목록에 더해집니다.`;
+  }
+  if (admin.status !== 'loaded' && personalModeBlocked(runtime.systemPolicyPath) === null) {
+    return `${refused} 이 PC에는 회사 정책이 없어 모든 서버가 막힌 기본 거부 상태입니다. 회사 밖에서 혼자 쓰는 PC라면 /personal on (터미널: blackbear personal on) 으로 개인 모드를 켜고 흑곰을 다시 시작하세요. 설정에 있는 서버도 허용 목록에 함께 넣습니다.`;
+  }
+  const allowed = runtime.policy.network.allowedEndpoints.map(formatEndpoint);
+  return `${refused} 관리자 정책이 허용한 서버${allowed.length > 0 ? `: ${allowed.join(', ')}` : '가 없습니다'}. /server add 로 허용된 서버를 넣거나 관리자에게 문의하세요(blackbear doctor).`;
 }
 
 /** Throws BB_POLICY_ENDPOINT_* unless `url` is allowed by the effective policy. */
@@ -292,7 +313,12 @@ export function assertEndpointAllowed(url: string, runtime: Runtime, opId?: stri
   const invalid = decision.endpoint === undefined;
   throw new BlackbearError(
     invalid ? ErrorCode.PolicyEndpointInvalid : ErrorCode.PolicyEndpointDenied,
-    `엔드포인트가 거부되었습니다: ${ENDPOINT_REASON_TEXT[decision.reason]}`,
+    `엔드포인트가 거부되었습니다: ${ENDPOINT_REASON_TEXT[decision.reason]}${
+      runtime.admin.source.status !== 'loaded' &&
+      personalModeBlocked(runtime.systemPolicyPath) === null
+        ? '. 이 PC에는 회사 정책이 없습니다. 혼자 쓰는 PC라면 blackbear personal on 으로 개인 모드를 켜세요'
+        : ''
+    }`,
     { details: { reason: decision.reason } },
   );
 }
@@ -340,8 +366,27 @@ export function createProvider(
     );
   }
 
-  assertEndpointAllowed(p.baseUrl, runtime);
+  // At an interactive start a refused server or model opens the screen with guidance
+  // instead of an error before it (a PC without any policy must still reach /personal on).
+  const refused = (message: string): ProviderSetup => {
+    const guide = refusedGuide(runtime, message);
+    return {
+      provider: new NoServerProvider(guide),
+      model: '(서버 없음)',
+      apiKeyMissing: false,
+      noServer: true,
+      blocked: guide,
+    };
+  };
   const decision = evaluateEndpoint(p.baseUrl, policy.network);
+  try {
+    assertEndpointAllowed(p.baseUrl, runtime);
+  } catch (error) {
+    if (!allowNoServer || decision.allowed) throw error;
+    return refused(
+      `설정의 LLM 서버(${p.baseUrl})를 정책이 허용하지 않습니다(${ENDPOINT_REASON_TEXT[decision.reason]}).`,
+    );
+  }
   if (decision.allowed) {
     const { scheme, host, port } = decision.endpoint;
     recordAudit(logger, { type: 'endpoint.allowed', scheme, host, port });
@@ -349,6 +394,7 @@ export function createProvider(
 
   if (p.model && !isModelAllowed(p.model, policy)) {
     recordAudit(logger, { type: 'model.denied', model: p.model });
+    if (allowNoServer) return refused(`설정의 모델(${p.model})을 정책이 허용하지 않습니다.`);
     throw new BlackbearError(
       ErrorCode.PolicyModelDenied,
       `관리자 정책이 허용하지 않은 모델입니다: ${p.model}`,

@@ -3,6 +3,7 @@
 #   - Copies the program to %LOCALAPPDATA%\Programs\Blackbear (or -Dir).
 #   - Adds that folder to the user PATH.
 #   - Registers the short command "bb" only when no other "bb" exists.
+#   - Registers in the Windows app list for this user (removing it there uninstalls).
 #   - Leaves the user config alone: the first run starts from the admin's config.json
 #     next to the policy, or with the "/server add" guide (ADR 0027, 0031).
 # User data in %USERPROFILE%\.blackbear (settings, sessions, logs) is never removed.
@@ -10,8 +11,13 @@
 param(
   [string]$Dir = (Join-Path $env:LOCALAPPDATA 'Programs\Blackbear'),
   # Leave the user PATH alone (managed deployments, install tests).
-  [switch]$NoPath
+  [switch]$NoPath,
+  # Leave the Windows app list alone (install tests, which must not touch the real user's registry).
+  [switch]$NoAppEntry,
+  # The app list entry's key (install tests use their own, so a real entry is never touched).
+  [ValidatePattern('^Blackbear[A-Za-z0-9-]*$')][string]$AppKeyName = 'Blackbear'
 )
+$appKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$AppKeyName"
 
 $ErrorActionPreference = 'Stop'
 $src = $PSScriptRoot
@@ -59,6 +65,39 @@ $others = @(Get-Command bb -All -ErrorAction SilentlyContinue |
 if ($others.Count -gt 0) {
   Remove-Item -Force (Join-Path $Dir 'bb.cmd')
   Write-Host "이미 다른 bb 명령이 있어($($others[0].Source)) bb는 등록하지 않았습니다. blackbear 로 실행하세요." -ForegroundColor Yellow
+}
+
+# The Windows app list (Settings > Apps, Programs and Features), per user so no
+# administrator is needed (ADR 0040): removing it there runs uninstall.cmd. An
+# update writes the entry again with the new version.
+if (-not $NoAppEntry) {
+  $version = ''
+  try {
+    $out = & (Join-Path $Dir 'node\node.exe') (Join-Path $Dir 'blackbear.mjs') --version 2>$null | Select-Object -First 1
+    if ("$out".Trim() -match '^\d+\.\d+\.\d+$') { $version = "$out".Trim() }
+  } catch {}
+  $kb = [int]((Get-ChildItem -Recurse -File -LiteralPath $Dir | Measure-Object -Property Length -Sum).Sum / 1KB)
+  $uninstall = '"' + (Join-Path $Dir 'uninstall.cmd') + '"'
+  New-Item -Path $appKey -Force | Out-Null
+  $strings = @{
+    DisplayName          = 'Blackbear'
+    DisplayVersion       = $version
+    Publisher            = 'Kisub Kim'
+    Comments             = 'Local LLM coding agent (blackbear, bb)'
+    InstallLocation      = $Dir
+    InstallDate          = (Get-Date -Format 'yyyyMMdd')
+    UninstallString      = $uninstall
+    QuietUninstallString = $uninstall
+    DisplayIcon          = (Join-Path $Dir 'node\node.exe')
+  }
+  foreach ($k in $strings.Keys) {
+    New-ItemProperty -Path $appKey -Name $k -Value $strings[$k] -PropertyType String -Force | Out-Null
+  }
+  foreach ($k in 'NoModify', 'NoRepair') {
+    New-ItemProperty -Path $appKey -Name $k -Value 1 -PropertyType DWord -Force | Out-Null
+  }
+  New-ItemProperty -Path $appKey -Name 'EstimatedSize' -Value $kb -PropertyType DWord -Force | Out-Null
+  Write-Host 'Windows 앱 목록에 등록했습니다(설정 > 앱 > 설치된 앱 > Blackbear 에서 제거).'
 }
 
 # Settings: not created here. The first run copies the company config.json

@@ -59,6 +59,7 @@ try {
     BLACKBEAR_NO_PATH: '1',
     // The zip installer: an MSI would register a product for the real user of this PC.
     BLACKBEAR_PACKAGE: 'zip',
+    BLACKBEAR_NO_APP_ENTRY: '1',
     USERPROFILE: join(work, 'profile'),
     BLACKBEAR_HOME: join(work, 'profile', '.blackbear'),
   });

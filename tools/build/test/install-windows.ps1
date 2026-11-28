@@ -22,13 +22,19 @@ try {
   $pkg = Get-ChildItem -Directory $work | Where-Object { $_.Name -like 'Blackbear-*' } | Select-Object -First 1
   $inst = Join-Path $work 'apps\Blackbear'
   $otherBb = @(Get-Command bb -All -ErrorAction SilentlyContinue)
+  # The app list entry under a name of its own: a real Blackbear entry is never touched.
+  $appKeyName = 'Blackbear-test-' + [Guid]::NewGuid().ToString('N').Substring(0, 8)
+  $appKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\' + $appKeyName
 
   # 1. Install
-  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pkg.FullName 'install.ps1') -Dir $inst -NoPath | Out-Null
+  & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pkg.FullName 'install.ps1') -Dir $inst -NoPath -AppKeyName $appKeyName | Out-Null
   if (-not (Test-Path (Join-Path $inst 'blackbear.mjs'))) { Fail 'program not installed' }
   if (Test-Path (Join-Path $env:USERPROFILE '.blackbear\config.json')) { Fail 'install created config.json' }
   if (-not (Test-Path (Join-Path $inst 'sbom.cdx.json'))) { Fail 'SBOM not installed' }
   if ($otherBb.Count -eq 0 -and -not (Test-Path (Join-Path $inst 'bb.cmd'))) { Fail 'bb not registered without a conflict' }
+  $entry = Get-ItemProperty -Path $appKey -ErrorAction SilentlyContinue
+  if (-not $entry -or $entry.DisplayName -ne 'Blackbear' -or $entry.InstallLocation -ne $inst) { Fail 'no app list entry' }
+  if (-not "$($entry.UninstallString)".Contains('uninstall.cmd')) { Fail "app list uninstall: $($entry.UninstallString)" }
   Write-Host 'ok install'
 
   # 2. Run
@@ -50,7 +56,7 @@ try {
   New-Item -ItemType Directory $other | Out-Null
   Set-Content -Encoding ascii (Join-Path $other 'bb.cmd') '@echo babashka'
   $env:Path = "$other;$env:Path"
-  $log = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pkg.FullName 'install.ps1') -Dir $inst -NoPath) -join "`n"
+  $log = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pkg.FullName 'install.ps1') -Dir $inst -NoPath -AppKeyName $appKeyName) -join "`n"
   if (Test-Path (Join-Path $inst 'bb.cmd')) { Fail 'bb registered despite another bb' }
   if ($log -notmatch '이미 다른 bb 명령이 있어') { Fail 'no conflict notice' }
   Write-Host 'ok bb conflict'
@@ -63,9 +69,11 @@ try {
   if (Test-Path (Join-Path $inst 'blackbear.mjs')) { Fail 'program left' }
   if (-not (Test-Path (Join-Path $env:USERPROFILE '.blackbear\config.json'))) { Fail 'user data removed' }
   if ([Environment]::GetEnvironmentVariable('Path', 'User') -ne $userPathBefore) { Fail 'user PATH changed' }
+  if (Test-Path -Path $appKey) { Fail 'app list entry left' }
   Write-Host 'ok uninstall'
   Write-Host 'PASS' -ForegroundColor Green
 } finally {
+  if ($appKey) { Remove-Item -Path $appKey -Recurse -Force -ErrorAction SilentlyContinue }
   Set-Location ([IO.Path]::GetTempPath())
   Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
 }

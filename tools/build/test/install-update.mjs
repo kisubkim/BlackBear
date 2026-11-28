@@ -93,7 +93,7 @@ try {
   // 2. Install the current version per user (PATH unchanged).
   mkdirSync(env.USERPROFILE, { recursive: true });
   r = await ps(
-    `$x = Join-Path '${work}' 'current'; Expand-Archive -LiteralPath '${zip}' -DestinationPath $x; & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $x 'Blackbear-${version}-win-x64\\install.ps1') -Dir '${dir}' -NoPath`,
+    `$x = Join-Path '${work}' 'current'; Expand-Archive -LiteralPath '${zip}' -DestinationPath $x; & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $x 'Blackbear-${version}-win-x64\\install.ps1') -Dir '${dir}' -NoPath -NoAppEntry`,
     env,
   );
   if ((await bb('--version')).out.trim() !== version) throw new Error(`install: ${r.out}`);

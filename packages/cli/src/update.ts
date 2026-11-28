@@ -376,8 +376,16 @@ $extracted = Join-Path $Staging 'package'
 Expand-Archive -LiteralPath $Zip -DestinationPath $extracted -Force
 $pkg = Get-ChildItem -Directory $extracted | Select-Object -First 1
 $old = Join-Path $parent ('.blackbear-old-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+# The app list entry of this folder is written again with the new version; none is made (ADR 0040).
+$appArgs = @('-NoAppEntry')
+$entry = Get-ChildItem 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall' -ErrorAction SilentlyContinue |
+  Where-Object {
+    $e = Get-ItemProperty -LiteralPath $_.PSPath -ErrorAction SilentlyContinue
+    $e.DisplayName -eq 'Blackbear' -and "$($e.InstallLocation)".TrimEnd('\\') -ieq $Dir.TrimEnd('\\')
+  } | Select-Object -First 1
+if ($entry) { $appArgs = @('-AppKeyName', $entry.PSChildName) }
 Move-Item -LiteralPath $Dir -Destination $old
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pkg.FullName 'install.ps1') -Dir $Dir -NoPath
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $pkg.FullName 'install.ps1') -Dir $Dir -NoPath @appArgs
 $code = $LASTEXITCODE
 if ($code -ne 0) {
   if (Test-Path -LiteralPath $Dir) { Remove-Item -Recurse -Force -LiteralPath $Dir }

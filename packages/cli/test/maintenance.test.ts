@@ -57,6 +57,21 @@ describe('blackbear personal (ADR 0033)', () => {
     expect(h.runtime().admin.source.personal).toBeUndefined();
   });
 
+  it('allows the servers the person already set up when turned on', async () => {
+    const h = setup();
+    writeFileSync(
+      join(h.home, 'config.json'),
+      JSON.stringify({
+        provider: { baseUrl: 'http://127.0.0.1:11434/v1', model: 'gemma4:12b' },
+        connections: { lab: { server: 'vllm', baseUrl: 'http://10.1.2.3:8000/v1' } },
+      }),
+    );
+    const on = await h.run('personal', 'on');
+    expect(on.out).toContain('설정에 있던 서버도 허용했습니다');
+    const allowed = h.runtime().policy.network.allowedEndpoints.map((e) => `${e.host}:${e.port}`);
+    expect(allowed).toEqual(expect.arrayContaining(['127.0.0.1:11434', '10.1.2.3:8000']));
+  });
+
   it('cannot be turned on where a company manages the PC', async () => {
     const h = setup();
     writeFileSync(join(h.policyDir, 'no-personal-mode'), '');

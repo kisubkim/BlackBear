@@ -4,7 +4,13 @@
 import { homedir } from 'node:os';
 import { PassThrough } from 'node:stream';
 import { render } from 'ink';
-import { MODE_LABEL, formatEndpoint, updateUserConfigFile, userHomeDir } from '@blackbear/policy';
+import {
+  MODE_LABEL,
+  formatEndpoint,
+  personalModeBlocked,
+  updateUserConfigFile,
+  userHomeDir,
+} from '@blackbear/policy';
 import type { AgentMode } from '@blackbear/policy';
 import type { ChatMessage } from '@blackbear/providers';
 import { BlackbearError, ErrorCode } from '@blackbear/shared';
@@ -220,7 +226,20 @@ function printTranscript(
 }
 
 /** First-screen guidance without an LLM server, with the addresses the policy allows. */
-function noServerNotes(runtime: Runtime): string[] {
+function noServerNotes(runtime: Runtime, setup: { blocked?: string }): string[] {
+  // The configured server or model was refused: why, and what to do here.
+  if (setup.blocked) return [setup.blocked];
+  const admin = runtime.admin.source;
+  // A PC without any company policy (at home): personal mode first (ADR 0033).
+  if (admin.status !== 'loaded' && personalModeBlocked(runtime.systemPolicyPath) === null) {
+    return [
+      '이 PC에는 회사 정책이 없어 모든 서버가 막힌 기본 거부 상태입니다.',
+      '회사 밖에서 혼자 쓰는 PC라면: /personal on → 흑곰을 다시 시작 → /server add 로 서버(예: Ollama http://127.0.0.1:11434/v1)를 넣으세요. 개인 모드에서는 사용자가 정책을 정하고 그 책임도 사용자에게 있습니다.',
+    ];
+  }
+  if (admin.personal === true) {
+    return [`${NO_SERVER_GUIDE} 개인 모드라 넣은 서버는 개인 정책의 허용 목록에 더해집니다.`];
+  }
   const allowed = runtime.policy.network.allowedEndpoints.map(formatEndpoint);
   return [
     NO_SERVER_GUIDE,
@@ -437,7 +456,7 @@ export async function runInteractive(
       saveMode={(mode) => saveStartMode(runtime, mode)}
       clipboard={createClipboardPort(io.cwd, runtime.policy, logger, process.platform, io.env)}
       initialMessages={session.resumed?.messages ?? []}
-      startNotes={setup.noServer ? noServerNotes(runtime) : []}
+      startNotes={setup.noServer ? noServerNotes(runtime, setup) : []}
       notice={updateNotice}
       approvals={approvals}
       questions={questions}

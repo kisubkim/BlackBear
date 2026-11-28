@@ -8,7 +8,7 @@
 ## 설치
 
 1. 흑곰 CLI를 먼저 설치합니다(MSI 또는 한 줄 설치). 확장과 같은 버전이어야 합니다.
-2. 같은 릴리스의 `Blackbear-vscode-<버전>.vsix`를 설치합니다.
+2. 같은 릴리스의 `Blackbear-vscode-<버전>.vsix`를 설치합니다. **두 번 눌러서는 설치되지 않습니다**(VS Code 안에서 설치).
    - 명령: `code --install-extension Blackbear-vscode-<버전>.vsix`
    - 또는 VS Code 확장 보기에서 `…` → "VSIX에서 설치"
 3. 작업 폴더를 열고 왼쪽 활동 표시줄의 흑곰 아이콘을 누릅니다.

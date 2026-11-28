@@ -16,6 +16,7 @@
 #   BLACKBEAR_INSTALL_DIR    install folder (default %LOCALAPPDATA%\Programs\Blackbear)
 #   BLACKBEAR_NO_PATH=1      do not change the user PATH
 #   BLACKBEAR_PACKAGE=zip    install with the zip's install.ps1 instead of the MSI
+#   BLACKBEAR_NO_APP_ENTRY=1 zip install: leave the Windows app list alone (tests)
 #   BLACKBEAR_POLICY_BASE    policy server folder URL holding the signed policy.json and
 #                            policy-signing.json. A copy made by the server kit's
 #                            make-mirror already points at it. The policy applies to every
@@ -103,6 +104,8 @@ function Remove-ZipInstall([string]$Dir) {
     [Environment]::SetEnvironmentVariable('Path', (($parts | Where-Object { $_ -ne $Dir }) -join ';'), 'User')
   }
   Remove-Item -Recurse -Force -LiteralPath $Dir
+  # Its app list entry goes too; the MSI makes its own.
+  Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Blackbear' -Recurse -Force -ErrorAction SilentlyContinue
   Write-Host "이전 사용자 설치(zip)를 MSI 설치로 바꿉니다: $Dir"
 }
 
@@ -284,6 +287,7 @@ try {
     # Older download folders have no MSI: the zip's own per-user installer.
     $installArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $pkg 'install.ps1'), '-Dir', $userDir)
     if ($env:BLACKBEAR_NO_PATH -eq '1') { $installArgs += '-NoPath' }
+    if ($env:BLACKBEAR_NO_APP_ENTRY -eq '1') { $installArgs += '-NoAppEntry' }
     & powershell @installArgs
     if ($LASTEXITCODE -ne 0) { throw "설치 실패 (exit $LASTEXITCODE)" }
   }

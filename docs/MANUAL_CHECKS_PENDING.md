@@ -117,3 +117,5 @@
 
 - Windows Terminal 외 터미널(VS Code 통합 터미널, conhost)에서 Alt+V·Ctrl+R 키가 전달되는지.
 - 배포 패키지(`npm run package`)로 설치한 상태에서 위 항목 중 핵심(대화, 도구, 검색, 첨부)이 동작하는지.
+- 회사 정책 없는 PC(집 PC) 첫 실행: 대화 화면이 뜨고 `/personal on` 안내 → 다시 시작 → 설정의 서버로 대화되는지(ADR 0033 보완).
+- zip·한 줄 설치 뒤 Windows 10·11 "설정 → 앱"에 Blackbear가 보이고 거기서 제거되는지(ADR 0040).
