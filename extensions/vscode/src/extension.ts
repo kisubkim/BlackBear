@@ -1,14 +1,26 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import * as vscode from 'vscode';
 import { ChatModel } from './chat.js';
 import type { Snapshot } from './chat.js';
 import { BlackbearClient } from './client.js';
 import { locateBlackbear, serveArgs } from './locate.js';
+import type { Launch, Located } from './locate.js';
+import {
+  defaultInstallDir,
+  installFailure,
+  launcherIn,
+  outdatedNotice,
+  parseVersion,
+  planCore,
+  planQuestion,
+} from './setup.js';
+import type { CoreInfo } from './setup.js';
 import { applyHunks } from './patch.js';
 import { MODE_DESCRIPTIONS, MODE_LABELS, isUnisolated } from './protocol.js';
 import type {
@@ -86,6 +98,8 @@ class Controller implements vscode.WebviewViewProvider {
   private renderTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly status: vscode.StatusBarItem;
   private features: readonly string[] = [];
+  /** The next start offers the shipped CLI even when the person said no before. */
+  private forceCore = false;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -125,12 +139,9 @@ class Controller implements vscode.WebviewViewProvider {
       return this.fail('흑곰은 폴더를 연 뒤에 사용할 수 있습니다.');
     }
     const config = vscode.workspace.getConfiguration('blackbear');
-    const located = locateBlackbear({
-      configured: config.get<string>('path', ''),
-      pathEnv: process.env['PATH'] ?? process.env['Path'] ?? '',
-      platform: process.platform,
-      exists: existsSync,
-    });
+    const force = this.forceCore;
+    this.forceCore = false;
+    const located = await this.prepareCore(config.get<string>('path', ''), force);
     if (!located.ok) return this.fail(located.message);
     this.model.connection = 'starting';
     this.model.problem = null;
@@ -193,6 +204,100 @@ class Controller implements vscode.WebviewViewProvider {
     }
     this.updateStatus();
     this.render();
+  }
+
+  // ---- The shipped CLI (ADR 0041) ----
+
+  private locate(configured: string): Located {
+    return locateBlackbear({
+      configured,
+      pathEnv: process.env['PATH'] ?? process.env['Path'] ?? '',
+      platform: process.platform,
+      exists: existsSync,
+      fallbacks: [launcherIn(defaultInstallDir(process.platform, process.env), process.platform)],
+    });
+  }
+
+  /** Finds the CLI and, with the person's consent, installs or updates the one this VSIX carries. */
+  private async prepareCore(configured: string, force: boolean): Promise<Located> {
+    const located = this.locate(configured);
+    const core = readCore(this.context.extensionPath);
+    if (!core) {
+      if (force)
+        void vscode.window.showInformationMessage('이 확장에는 흑곰 CLI가 들어 있지 않습니다.');
+      return located;
+    }
+    // VS Code installs a VSIX of another platform too; its CLI cannot run here.
+    if (core.platform && core.platform !== process.platform) {
+      const wrong = `이 확장 파일은 ${core.platform === 'win32' ? 'Windows' : 'Linux'}용이라 들어 있는 흑곰 CLI를 이 PC에 설치할 수 없습니다. 이 PC에 맞는 vsix(Windows는 -win32-x64, Linux는 -linux-x64)로 다시 설치하세요.`;
+      this.output.appendLine(wrong);
+      if (!located.ok) return { ok: false, message: `${located.message}\n${wrong}` };
+      return located;
+    }
+    const plan = planCore({
+      bundled: core,
+      found: located.ok ? realPath(located.from) : undefined,
+      installedVersion: located.ok ? await versionOf(located.launch) : undefined,
+      configured: configured.trim() !== '',
+      platform: process.platform,
+      env: process.env,
+      exists: existsSync,
+    });
+    const notice = outdatedNotice(plan, core.version);
+    if (notice) {
+      this.output.appendLine(notice);
+      this.model.addNotice(notice);
+    }
+    const question = planQuestion(plan, core.version);
+    if (!question || (plan.kind !== 'install' && plan.kind !== 'upgrade')) {
+      if (force && plan.kind === 'use') {
+        void vscode.window.showInformationMessage(
+          '설치된 흑곰이 이 확장과 같거나 더 새 버전입니다.',
+        );
+      }
+      return located;
+    }
+    const declinedKey = 'blackbear.declinedCore';
+    if (
+      plan.kind === 'upgrade' &&
+      !force &&
+      this.context.globalState.get(declinedKey) === core.version
+    ) {
+      return located;
+    }
+    const yes = plan.kind === 'install' ? '설치' : '업데이트';
+    const answer = await vscode.window.showInformationMessage(question, { modal: true }, yes);
+    if (answer !== yes) {
+      if (plan.kind === 'upgrade') await this.context.globalState.update(declinedKey, core.version);
+      if (located.ok) return located;
+      return {
+        ok: false,
+        message: `${located.message}\n"흑곰: 흑곰 CLI 설치/업데이트" 명령으로 이 확장에 들어 있는 흑곰을 설치할 수 있습니다.`,
+      };
+    }
+    const result = await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: `흑곰 ${core.version} 설치 중…` },
+      () => installCore(this.context.extensionPath, core, plan.dir),
+    );
+    this.output.append(result.output);
+    if (result.code !== 0)
+      return { ok: false, message: installFailure(result.code, result.output) };
+    // Terminals opened in this window find the new command before VS Code is restarted.
+    const env = this.context.environmentVariableCollection;
+    env.persistent = false;
+    if (!(process.env['PATH'] ?? process.env['Path'] ?? '').split(delimiter).includes(plan.dir)) {
+      env.prepend('PATH', plan.dir + delimiter);
+    }
+    const done = `흑곰 ${core.version}을 설치했습니다: ${plan.dir}`;
+    this.output.appendLine(done);
+    this.model.addNotice(done);
+    return this.locate(launcherIn(plan.dir, process.platform));
+  }
+
+  /** "흑곰: 흑곰 CLI 설치/업데이트": asks again even after a no. */
+  async installCore(): Promise<void> {
+    this.forceCore = true;
+    await this.restart();
   }
 
   private fail(problem: string): void {
@@ -611,6 +716,84 @@ function errorText(err: unknown): string {
 
 let controller: Controller | undefined;
 
+/** core/core.json of a platform VSIX, when its archive is there. */
+function readCore(extensionPath: string): CoreInfo | undefined {
+  try {
+    const info = JSON.parse(
+      readFileSync(join(extensionPath, 'core', 'core.json'), 'utf8'),
+    ) as Partial<CoreInfo>;
+    const { version, archive, sha256, platform } = info;
+    if (typeof version !== 'string' || typeof archive !== 'string' || typeof sha256 !== 'string') {
+      return undefined;
+    }
+    if (!/^[\w.-]+$/.test(archive)) return undefined;
+    const core = { version, archive, sha256, ...(platform ? { platform } : {}) };
+    return existsSync(join(extensionPath, 'core', archive)) ? core : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function realPath(file: string): string {
+  try {
+    return realpathSync(file);
+  } catch {
+    return file;
+  }
+}
+
+/** `blackbear --version` of the found CLI, or undefined when it does not answer. */
+function versionOf(launch: Launch): Promise<string | undefined> {
+  return new Promise((resolve) => {
+    execFile(
+      launch.command,
+      [...launch.args, '--version'],
+      { timeout: 20_000, windowsHide: true },
+      (err, stdout) => resolve(err ? undefined : parseVersion(String(stdout))),
+    );
+  });
+}
+
+/** Runs the installer next to the archive (core/install-core.ps1 or .sh) after checking its hash. */
+function installCore(
+  extensionPath: string,
+  core: CoreInfo,
+  dir: string,
+): Promise<{ code: number | null; output: string }> {
+  const folder = join(extensionPath, 'core');
+  const archive = join(folder, core.archive);
+  const sha = createHash('sha256').update(readFileSync(archive)).digest('hex');
+  if (sha !== core.sha256) {
+    return Promise.resolve({
+      code: null,
+      output: '확장에 들어 있는 흑곰 파일이 손상되었습니다(해시 불일치). 확장을 다시 설치하세요.',
+    });
+  }
+  const windows = process.platform === 'win32';
+  const command = windows ? 'powershell.exe' : 'sh';
+  const args = windows
+    ? [
+        '-NoProfile',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        join(folder, 'install-core.ps1'),
+      ].concat(['-Archive', archive, '-Dir', dir])
+    : [join(folder, 'install-core.sh'), archive, dir];
+  return new Promise((resolve) => {
+    execFile(
+      command,
+      args,
+      { timeout: 300_000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+      (err, stdout, stderr) => {
+        const raw = (err as { code?: unknown } | null)?.code;
+        const code = err ? (typeof raw === 'number' ? raw : null) : 0;
+        resolve({ code, output: `${String(stdout)}${String(stderr)}` });
+      },
+    );
+  });
+}
+
 export function activate(context: vscode.ExtensionContext): TestApi | undefined {
   const output = vscode.window.createOutputChannel('흑곰');
   const diffs = new DiffDocuments();
@@ -626,6 +809,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('blackbear.setMode', () => c.chooseMode()),
     vscode.commands.registerCommand('blackbear.restart', () => c.restart()),
     vscode.commands.registerCommand('blackbear.showLog', () => output.show()),
+    vscode.commands.registerCommand('blackbear.installCore', () => c.installCore()),
     // A changed executable or config file takes effect on the next start.
     vscode.workspace.onDidChangeConfiguration((e) => {
       if (e.affectsConfiguration('blackbear')) {

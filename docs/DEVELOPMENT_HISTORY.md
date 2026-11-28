@@ -6,6 +6,19 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-28 · VS Code 확장에 흑곰 CLI 포함 (ADR 0041)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: VS Code 설정 화면(1번) 전에, 확장을 설치하면 흑곰 core도 같이 설치되게. 방식은 "확장 안에 설치 파일, 처음 열 때 CLI 설치"(A).
+- 산출
+  - 플랫폼별 VSIX(win32-x64, linux-x64)에 같은 릴리스의 zip·tar.gz와 core.json(버전, 플랫폼, sha256), install-core.ps1/.sh
+  - 확장 시작 시 CLI 찾기(PATH, 사용자 설치 폴더) → 없으면 설치, 낮은 zip 설치면 업데이트를 물음. MSI·blackbear.path·기타 설치는 안내만. 명령 "흑곰: 흑곰 CLI 설치/업데이트"
+  - 설치 전 sha256 확인, 실행 중이면 거부(코드 3), 설치 직후 그 창의 터미널 PATH, 다른 플랫폼 VSIX 안내
+  - 빌드 순서 package → vsix → msi, vsix.mjs가 체크섬에 추가. 설치 테스트에 install-vsix.mjs
+  - 사용 설명서, 확장 README, 배포 안내, README
+- 확인: 확장 단위 테스트 5개, 실제 VSIX로 설치·실행 중 거부(install-vsix.mjs), 임시 프로필 VS Code가 플랫폼 VSIX를 설치(다른 플랫폼 VSIX도 받아들여 확장에서 안내하도록 함).
+- 의존성 변경: 없음.
+
 ## 2026-11-28 · 0.10.3 릴리스
 
 - 사람의 결정: 커밋·병합·push하고 0.10.3으로 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix, SHA256SUMS).

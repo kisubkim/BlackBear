@@ -100,7 +100,7 @@ Node.js: 흑곰을 서버에 설치하면 함께 들어 있습니다(Windows `no
 1. 서버 PC에 흑곰을 설치합니다(서버가 흑곰의 node.exe를 씀).
 2. 키트를 `C:\BlackbearServer\kit`에 풉니다.
 3. `kit\windows\settings.ps1`을 메모장으로 열어 `$BB_PUBLIC_URL`을 `http://<서버 이름>:8080/blackbear`로 고칩니다.
-4. GitHub 릴리스에서 `Blackbear-<버전>-x64.msi`, `-win-x64.zip`, `-linux-x64.tar.gz`, `Blackbear-vscode-<버전>.vsix`, `SHA256SUMS.txt`를 한 폴더(예: `C:\BlackbearServer\release`)에 받습니다.
+4. GitHub 릴리스에서 `Blackbear-<버전>-x64.msi`, `-win-x64.zip`, `-linux-x64.tar.gz`, `Blackbear-vscode-<버전>-win32-x64.vsix`·`-linux-x64.vsix`, `SHA256SUMS.txt`를 한 폴더(예: `C:\BlackbearServer\release`)에 받습니다.
 5. 명령 프롬프트에서:
 
    ```bat
@@ -251,7 +251,7 @@ nginx를 쓸 때는 `start-server.sh`, `install-service.sh`를 쓰지 않습니�
 
 ### 6.1 미러: 새 버전 배포
 
-1. GitHub 릴리스(또는 개발 PC의 `dist/release`)의 파일을 한 폴더에 받습니다: `Blackbear-<버전>-x64.msi`, `-win-x64.zip`, `-linux-x64.tar.gz`, `Blackbear-vscode-<버전>.vsix`, `SHA256SUMS.txt`.
+1. GitHub 릴리스(또는 개발 PC의 `dist/release`)의 파일을 한 폴더에 받습니다: `Blackbear-<버전>-x64.msi`, `-win-x64.zip`, `-linux-x64.tar.gz`, `Blackbear-vscode-<버전>-win32-x64.vsix`·`-linux-x64.vsix`, `SHA256SUMS.txt`.
 2. `make-mirror.cmd <폴더>` (Linux `./make-mirror.sh <폴더>`). 버전을 고르려면 두 번째 인자로 `0.8.4`처럼 줍니다.
    - 모든 파일을 `SHA256SUMS.txt`와 대조하고, 하나라도 다르면 아무것도 바꾸지 않습니다.
    - 새 버전 파일을 더하고(예전 버전은 남음), 체크섬을 합치고, `latest.txt`를 새 버전으로, `get.ps1`·`get.sh`에 `BB_PUBLIC_URL/mirror`와 정책 서버 주소 `BB_PUBLIC_URL/policy`를 넣습니다(6.3).

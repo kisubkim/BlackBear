@@ -2,16 +2,17 @@
 
 사내 로컬 LLM 코딩 에이전트 **흑곰(Blackbear)** 을 VS Code에서 씁니다.
 
-- 확장에는 엔진이 들어 있지 않습니다. PC에 설치된 흑곰을 `blackbear serve --stdio`로 띄워서 씁니다.
+- 확장은 PC에 설치된 흑곰을 `blackbear serve --stdio`로 띄워서 씁니다. 플랫폼별 확장(`-win32-x64`, `-linux-x64`)에는 같은 버전의 흑곰 CLI가 들어 있어, 흑곰이 없거나 낮은 버전이면 처음 열 때 설치·업데이트할지 묻습니다(ADR 0041).
 - 관리자 정책, 모드 제한, 명령 실행 격리, 승인 규칙은 터미널에서 쓸 때와 같습니다.
 
 ## 설치
 
-1. 흑곰 CLI를 먼저 설치합니다(MSI 또는 한 줄 설치). 확장과 같은 버전이어야 합니다.
-2. 같은 릴리스의 `Blackbear-vscode-<버전>.vsix`를 설치합니다. **두 번 눌러서는 설치되지 않습니다**(VS Code 안에서 설치).
-   - 명령: `code --install-extension Blackbear-vscode-<버전>.vsix`
-   - 또는 VS Code 확장 보기에서 `…` → "VSIX에서 설치"
-3. 작업 폴더를 열고 왼쪽 활동 표시줄의 흑곰 아이콘을 누릅니다.
+1. PC에 맞는 `Blackbear-vscode-<버전>-win32-x64.vsix`(Windows) 또는 `-linux-x64.vsix`(Linux, 원격 WSL·SSH)를 설치합니다. **두 번 눌러서는 설치되지 않습니다**(VS Code 안에서 설치).
+   - VS Code 확장 보기에서 `…` → "VSIX에서 설치"
+   - 또는 명령: `code --install-extension Blackbear-vscode-<버전>-win32-x64.vsix`
+2. 작업 폴더를 열고 왼쪽 활동 표시줄의 흑곰 아이콘을 누릅니다.
+3. 흑곰 CLI가 없으면 설치할지 묻습니다. **설치**를 누르면 사용자 폴더에 설치되고(관리자 권한 불필요) 터미널에서도 `blackbear`로 씁니다. 나중에는 명령 팔레트의 "흑곰: 흑곰 CLI 설치/업데이트"로 설치·업데이트합니다.
+   - MSI·관리자 배포·`blackbear.path`의 흑곰은 바꾸지 않고 그대로 씁니다.
 
 ## 사용
 

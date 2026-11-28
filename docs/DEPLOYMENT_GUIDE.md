@@ -124,14 +124,14 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 
 릴리스 파일은 다음과 같습니다(`npm run package:msi` 또는 GitHub 릴리스).
 
-| 파일                                        | 용도                           |
-| ------------------------------------------- | ------------------------------ |
-| `Blackbear-<버전>-x64.msi`                  | Windows, PC 전체 설치(관리자)  |
-| `Blackbear-<버전>-win-x64.zip`              | Windows, 사용자 단위 설치      |
-| `Blackbear-<버전>-linux-x64.tar.gz`         | Linux, 사용자 단위 설치        |
-| `Blackbear-vscode-<버전>.vsix`              | VS Code 확장(선택, CLI 필요)   |
-| `Blackbear-<버전>-server-kit.zip`·`.tar.gz` | 운영 서버 키트(미러·정책 서버) |
-| `SHA256SUMS.txt`                            | 위 파일들의 체크섬             |
+| 파일                                                        | 용도                                               |
+| ----------------------------------------------------------- | -------------------------------------------------- |
+| `Blackbear-<버전>-x64.msi`                                  | Windows, PC 전체 설치(관리자)                      |
+| `Blackbear-<버전>-win-x64.zip`                              | Windows, 사용자 단위 설치                          |
+| `Blackbear-<버전>-linux-x64.tar.gz`                         | Linux, 사용자 단위 설치                            |
+| `Blackbear-vscode-<버전>-win32-x64.vsix`, `-linux-x64.vsix` | VS Code 확장(선택, 흑곰 CLI 포함: 처음 열 때 설치) |
+| `Blackbear-<버전>-server-kit.zip`·`.tar.gz`                 | 운영 서버 키트(미러·정책 서버)                     |
+| `SHA256SUMS.txt`                                            | 위 파일들의 체크섬                                 |
 
 **한 줄 설치용 사내 미러와 정책 서버**: [운영 서버 가이드](SERVER_OPERATIONS.md)를 따릅니다. 서버에 운영 서버 키트를 풀고, 릴리스 파일을 받아 `make-mirror`로 미러를 채운 뒤, 흑곰 자체 서버·IIS·nginx 중 하나로 https로 내줍니다(Windows·Linux 모두).
 

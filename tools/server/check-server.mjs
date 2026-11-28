@@ -99,7 +99,8 @@ export async function checkMirror(base, { hash = false } = {}) {
       `Blackbear-${latest}-win-x64.zip`,
       `Blackbear-${latest}-linux-x64.tar.gz`,
       `Blackbear-${latest}-x64.msi`,
-      `Blackbear-vscode-${latest}.vsix`,
+      `Blackbear-vscode-${latest}-win32-x64.vsix`,
+      `Blackbear-vscode-${latest}-linux-x64.vsix`,
     ];
     for (const [i, name] of files.entries()) {
       const required = i < 2;

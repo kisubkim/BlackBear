@@ -108,7 +108,7 @@ blackbear                                # 대화 화면 실행
 
 ### VS Code에서 쓰기
 
-같은 릴리스의 `Blackbear-vscode-<버전>.vsix`를 설치하면 VS Code 왼쪽에 흑곰 대화 창이 생깁니다. **`.vsix` 파일은 두 번 눌러서는 설치되지 않습니다**(Windows가 VS Code에 연결해 두지 않음). VS Code 안에서 설치합니다.
+VS Code 확장만 설치하면 됩니다. **확장 안에 흑곰 CLI가 들어 있어**, 처음 열 때 흑곰이 없으면 설치할지 묻습니다([ADR 0041](ADR/0041-vscode-bundled-cli.md)). PC에 맞는 파일을 받으세요: Windows는 `Blackbear-vscode-<버전>-win32-x64.vsix`, Linux(원격 WSL·SSH 포함)는 `Blackbear-vscode-<버전>-linux-x64.vsix`. **`.vsix` 파일은 두 번 눌러서는 설치되지 않습니다**(Windows가 VS Code에 연결해 두지 않음). VS Code 안에서 설치합니다.
 
 **설치 (둘 중 하나)**
 
@@ -116,15 +116,20 @@ blackbear                                # 대화 화면 실행
    1. VS Code를 엽니다.
    2. 왼쪽의 **확장** 아이콘(블록 네 개, `Ctrl+Shift+X`)을 누릅니다.
    3. 확장 목록 위쪽 오른쪽의 **`…`**(추가 작업)을 누르고 **"VSIX에서 설치..."**(영문 "Install from VSIX...")를 고릅니다.
-   4. 받은 `Blackbear-vscode-<버전>.vsix`를 고릅니다.
+   4. 받은 `Blackbear-vscode-<버전>-win32-x64.vsix`를 고릅니다.
    - 명령 팔레트(`Ctrl+Shift+P`)에 "VSIX"를 입력해 **"확장: VSIX에서 설치..."**를 골라도 됩니다.
-2. 명령으로: vsix가 있는 폴더에서 `code --install-extension Blackbear-vscode-<버전>.vsix`
+2. 명령으로: vsix가 있는 폴더에서 `code --install-extension Blackbear-vscode-<버전>-win32-x64.vsix`
    - `code`를 찾을 수 없다고 나오면 VS Code 명령 팔레트에서 "Shell Command: Install 'code' command in PATH"를 실행하거나 1번을 씁니다.
 
-**설치 전에 확인할 것**
+**처음 열 때 (흑곰 CLI 설치)**
 
-- 확장은 PC에 설치된 흑곰을 뒤에서 띄워 씁니다. **흑곰을 먼저 설치하고**, 확장과 같은 버전으로 맞춥니다(터미널에서 `blackbear --version`).
-- 흑곰을 방금 설치했다면 **VS Code를 완전히 닫았다 다시 여세요.** 열려 있던 VS Code는 새 PATH를 모릅니다. 그래도 못 찾으면 VS Code 설정 `blackbear.path`에 실행 파일 경로를 넣습니다(예: `C:\Users\<사용자>\AppData\Local\Programs\Blackbear\blackbear.cmd`).
+- 흑곰이 없으면 "흑곰 CLI가 이 PC에 없습니다. … 설치할까요?"라고 묻습니다. **설치**를 누르면 한 줄 설치(zip)와 같은 곳(`%LOCALAPPDATA%\Programs\Blackbear`, Linux `~/.local/share/blackbear`)에 사용자 단위로 설치합니다. 관리자 권한이 필요 없고, 터미널의 `blackbear` 명령, Windows 앱 목록, 자동 업데이트도 그대로 됩니다.
+- 설치된 흑곰이 확장보다 낮은 버전이면 업데이트할지 묻습니다(터미널의 흑곰 창은 먼저 닫기). 거절하면 그 버전에서는 다시 묻지 않고, 명령 팔레트의 **"흑곰: 흑곰 CLI 설치/업데이트"**로 언제든 설치·업데이트할 수 있습니다.
+- MSI나 관리자가 배포한 흑곰, 설정 `blackbear.path`가 가리키는 흑곰은 확장이 바꾸지 않습니다. 낮은 버전이면 안내만 보입니다.
+- 설치 직후 VS Code의 새 터미널에서도 `blackbear`가 됩니다. 다른 터미널 프로그램은 새로 열어야 합니다.
+
+**확인할 것**
+
 - VS Code 1.90 이상, 그리고 작업 폴더를 "신뢰"해야 동작합니다(제한 모드에서는 꺼짐).
 
 **설치 뒤**: 작업 폴더를 열고(파일 → 폴더 열기) 왼쪽 활동 표시줄의 흑곰 아이콘을 누릅니다. 동작하지 않으면 명령 팔레트의 "흑곰: 진단 출력 보기"로 오류를 봅니다.

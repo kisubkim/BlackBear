@@ -4,17 +4,20 @@
 /**
  * VS Code extension package (ADR 0018):
  *
- *   dist/release/Blackbear-vscode-<version>.vsix
+ *   dist/release/Blackbear-vscode-<version>-win32-x64.vsix   (with the Windows CLI, ADR 0041)
+ *   dist/release/Blackbear-vscode-<version>-linux-x64.vsix   (with the Linux CLI)
+ *   dist/release/Blackbear-vscode-<version>.vsix             (no CLI: before package.mjs)
  *
  * The extension is bundled into one CommonJS file with esbuild (`vscode` is
  * provided by the editor) and written as a VSIX (an OPC zip) by this script,
  * so no packaging tool or Marketplace access is needed. Install it with
- * `code --install-extension Blackbear-vscode-<version>.vsix`.
+ * VS Code "Install from VSIX..." or `code --install-extension <file>`. Run after package.mjs.
  * The version must match the CLI (released together).
  */
 
 import { Buffer } from 'node:buffer';
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
@@ -56,10 +59,10 @@ const xml = (s) =>
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
 
-const vsixManifest = `<?xml version="1.0" encoding="utf-8"?>
+const vsixManifest = (target) => `<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011" xmlns:d="http://schemas.microsoft.com/developer/vsx-schema-design/2011">
   <Metadata>
-    <Identity Language="en-US" Id="${xml(manifest.name)}" Version="${xml(manifest.version)}" Publisher="${xml(manifest.publisher)}" />
+    <Identity Language="en-US" Id="${xml(manifest.name)}" Version="${xml(manifest.version)}" Publisher="${xml(manifest.publisher)}"${target ? ` TargetPlatform="${target}"` : ''} />
     <DisplayName>${xml(manifest.displayName)}</DisplayName>
     <Description xml:space="preserve">${xml(manifest.description)}</Description>
     <Tags></Tags>
@@ -94,11 +97,14 @@ const contentTypes = `<?xml version="1.0" encoding="utf-8"?>
   <Default Extension=".svg" ContentType="image/svg+xml" />
   <Default Extension=".md" ContentType="text/markdown" />
   <Default Extension=".txt" ContentType="text/plain" />
+  <Default Extension=".zip" ContentType="application/zip" />
+  <Default Extension=".gz" ContentType="application/gzip" />
+  <Default Extension=".ps1" ContentType="text/plain" />
+  <Default Extension=".sh" ContentType="text/x-sh" />
 </Types>
 `;
 
-const entries = [
-  { path: 'extension.vsixmanifest', data: Buffer.from(vsixManifest, 'utf8') },
+const common = [
   { path: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
   { path: 'extension/package.json', data: readFileSync(join(ext, 'package.json')) },
   { path: 'extension/README.md', data: readFileSync(join(ext, 'README.md')) },
@@ -110,7 +116,62 @@ const entries = [
   })),
 ];
 
+/**
+ * One VSIX per platform carries that platform's release archive and installs it
+ * on first use (ADR 0041); VS Code picks the matching one by TargetPlatform.
+ * Without the archives (package.mjs not run yet) a VSIX without the CLI is made
+ * for development.
+ */
+const platforms = [
+  {
+    target: 'win32-x64',
+    archive: `Blackbear-${manifest.version}-win-x64.zip`,
+    script: 'install-core.ps1',
+  },
+  {
+    target: 'linux-x64',
+    archive: `Blackbear-${manifest.version}-linux-x64.tar.gz`,
+    script: 'install-core.sh',
+  },
+];
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+const written = [];
 mkdirSync(release, { recursive: true });
-const name = `Blackbear-vscode-${manifest.version}.vsix`;
-writeFileSync(join(release, name), zip(entries));
-process.stdout.write(`dist/release/${name}\n`);
+const withCore = platforms.every((p) => existsSync(join(release, p.archive)));
+// A CLI-less VSIX of this version left from an earlier build would be published
+// next to the platform ones (the mirror copies it): it goes.
+if (withCore) rmSync(join(release, `Blackbear-vscode-${manifest.version}.vsix`), { force: true });
+for (const p of withCore ? platforms : [{ target: undefined }]) {
+  const entries = [
+    { path: 'extension.vsixmanifest', data: Buffer.from(vsixManifest(p.target), 'utf8') },
+    ...common,
+  ];
+  if (p.target) {
+    const archive = readFileSync(join(release, p.archive));
+    const core = {
+      version: manifest.version,
+      platform: p.target.split('-')[0],
+      archive: p.archive,
+      sha256: sha256(archive),
+    };
+    entries.push(
+      { path: 'extension/core/core.json', data: Buffer.from(`${JSON.stringify(core, null, 2)}\n`) },
+      { path: `extension/core/${p.archive}`, data: archive },
+      { path: `extension/core/${p.script}`, data: readFileSync(join(ext, 'core', p.script)) },
+    );
+  }
+  const name = `Blackbear-vscode-${manifest.version}${p.target ? `-${p.target}` : ''}.vsix`;
+  writeFileSync(join(release, name), zip(entries));
+  written.push(name);
+  process.stdout.write(`dist/release/${name}\n`);
+}
+
+// Release checksums (package.mjs writes the file, msi.mjs adds the MSI after this).
+const sumsPath = join(release, 'SHA256SUMS.txt');
+if (withCore && existsSync(sumsPath)) {
+  const lines = readFileSync(sumsPath, 'utf8')
+    .split('\n')
+    .filter((l) => l !== '' && !written.some((n) => l.endsWith(`  ${n}`)));
+  for (const n of written) lines.push(`${sha256(readFileSync(join(release, n)))}  ${n}`);
+  writeFileSync(sumsPath, `${lines.join('\n')}\n`);
+}

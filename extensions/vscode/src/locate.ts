@@ -15,6 +15,11 @@ export interface LocateInput {
   pathEnv: string;
   platform: NodeJS.Platform;
   exists: (path: string) => boolean;
+  /**
+   * Launchers tried after PATH: the per-user install folder, which a VS Code
+   * started before the install does not have on its PATH yet.
+   */
+  fallbacks?: readonly string[];
 }
 
 export type Located = { ok: true; launch: Launch; from: string } | { ok: false; message: string };
@@ -47,6 +52,7 @@ export function locateBlackbear(input: LocateInput): Located {
         break;
       }
     }
+    file ??= input.fallbacks?.find((p) => path.isAbsolute(p) && input.exists(p));
     if (!file) {
       return {
         ok: false,

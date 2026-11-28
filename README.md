@@ -80,7 +80,7 @@ Node.js를 따로 설치할 필요가 없습니다. 배포 파일에 Node.js 실
 - 압축 안에 `sbom.cdx.json`(CycloneDX SBOM), `THIRD_PARTY_NOTICES.txt`, 사용 설명서가 들어 있고, 릴리스의 `SHA256SUMS.txt`로 내려받은 파일을 확인할 수 있습니다. 코드 서명은 아직 하지 않았습니다.
 - 제거: 설치 폴더의 `uninstall.cmd` / `uninstall.sh` (설정·세션·로그 `~/.blackbear`는 남김).
 
-배포 파일 만들기(개발자): `npm run package` → `dist/release/`(두 압축 파일, VS Code 확장 `Blackbear-vscode-<버전>.vsix`, `SHA256SUMS.txt`. 확장만: `npm run package:vsix`), Windows에서 `npm run package:msi`는 MSI까지(WiX 5.0.2, `dotnet tool restore`로 받음, .NET SDK 필요). `npm run test:install`은 만든 패키지로 설치→doctor→대화→`bb` 충돌→제거 시나리오를 Windows(임시 프로필)와 WSL에서 돌립니다. 처음 한 번 Node.js 공식 배포본을 내려받아 체크섬(SHASUMS256)을 확인하고 `.cache/node/`에 보관합니다. 번들만 필요하면 `npm run bundle`(`dist/release/blackbear.mjs`, Node 22.13+로 `node blackbear.mjs` 실행).
+배포 파일 만들기(개발자): `npm run package` → `dist/release/`(두 압축 파일, VS Code 확장 `Blackbear-vscode-<버전>-win32-x64.vsix`·`-linux-x64.vsix`(각 플랫폼의 CLI 포함, ADR 0041), `SHA256SUMS.txt`. 확장만: 압축 파일을 만든 뒤 `npm run package:vsix`), Windows에서 `npm run package:msi`는 MSI까지(WiX 5.0.2, `dotnet tool restore`로 받음, .NET SDK 필요). `npm run test:install`은 만든 패키지로 설치→doctor→대화→`bb` 충돌→제거 시나리오를 Windows(임시 프로필)와 WSL에서 돌립니다. 처음 한 번 Node.js 공식 배포본을 내려받아 체크섬(SHASUMS256)을 확인하고 `.cache/node/`에 보관합니다. 번들만 필요하면 `npm run bundle`(`dist/release/blackbear.mjs`, Node 22.13+로 `node blackbear.mjs` 실행).
 
 ## 요구 사항 (개발)
 

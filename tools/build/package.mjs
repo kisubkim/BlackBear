@@ -8,7 +8,7 @@
  *
  *   dist/release/Blackbear-<version>-win-x64.zip
  *   dist/release/Blackbear-<version>-linux-x64.tar.gz
- *   dist/release/SHA256SUMS.txt          (checksums of the two archives)
+ *   dist/release/SHA256SUMS.txt          (checksums; vsix.mjs and msi.mjs add theirs)
  *
  * Both carry the CycloneDX SBOM of the shipped dependencies (sbom.cdx.json),
  * the third-party notices and the admin policy deployment scripts (ADR 0012).
@@ -331,14 +331,12 @@ writeFileSync(
 );
 
 // Checksums to publish with the release (`sha256sum -c` / Get-FileHash).
-// The VS Code extension (vsix.mjs, run before this script) is released with them (ADR 0018).
-const vsixName = `Blackbear-vscode-${version}.vsix`;
+// vsix.mjs (run after this script) adds the VS Code extensions, msi.mjs the MSI.
 const releaseSums = [
   `${winName}.zip`,
   `${linuxNameOut}.tar.gz`,
   `${kitName}.zip`,
   `${kitName}.tar.gz`,
-  ...(existsSync(join(release, vsixName)) ? [vsixName] : []),
 ]
   .map(
     (f) =>

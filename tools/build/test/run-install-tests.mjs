@@ -78,6 +78,8 @@ if (process.platform === 'win32') {
   run(process.execPath, [join(here, 'install-mirror.mjs')]);
   process.stdout.write('== Windows, update from a signed mirror ==\n');
   run(process.execPath, [join(here, 'install-update.mjs')]);
+  process.stdout.write('== Windows, CLI inside the VS Code extension ==\n');
+  run(process.execPath, [join(here, 'install-vsix.mjs')]);
   process.stdout.write('== Linux (WSL Ubuntu-24.04) ==\n');
   const toWsl = (p) => `/mnt/${p[0].toLowerCase()}${p.slice(2).replaceAll('\\', '/')}`;
   run(

@@ -10,7 +10,7 @@
  *   node make-mirror.mjs --release <folder with the release files> --url <mirror URL>
  *                        --out <mirror folder> [--version X.Y.Z]
  *
- *   <out>/Blackbear-<version>-*.{msi,zip,tar.gz}, Blackbear-vscode-<version>.vsix
+ *   <out>/Blackbear-<version>-*.{msi,zip,tar.gz}, Blackbear-vscode-<version>[-<platform>].vsix
  *   <out>/SHA256SUMS.txt     checksums of every version in the folder
  *   <out>/latest.txt         this version (what the one-line install picks)
  *   <out>/get.ps1, get.sh    one-line installers that point at <URL>; with
@@ -142,7 +142,13 @@ export function fillMirror({
   const releaseSums = readFileSync(sumsPath, 'utf8');
   const expected = sumsByName(releaseSums);
   const required = [`Blackbear-${version}-win-x64.zip`, `Blackbear-${version}-linux-x64.tar.gz`];
-  const optional = [`Blackbear-${version}-x64.msi`, `Blackbear-vscode-${version}.vsix`];
+  const optional = [
+    `Blackbear-${version}-x64.msi`,
+    // VS Code extensions with the CLI (ADR 0041); the one without it before 0.10.4.
+    `Blackbear-vscode-${version}-win32-x64.vsix`,
+    `Blackbear-vscode-${version}-linux-x64.vsix`,
+    `Blackbear-vscode-${version}.vsix`,
+  ];
   for (const f of required) {
     if (!existsSync(join(release, f))) throw new Error(`${f} 이 없습니다`);
   }
