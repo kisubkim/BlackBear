@@ -32,6 +32,19 @@ $repo = 'kisubkim/BlackBear'
 $mirror = ''
 $policyBase = ''
 
+# SHA-256 of a file, lower-case hex. Not Get-FileHash: Windows PowerShell started
+# from PowerShell 7 inherits its module path and then cannot load that cmdlet.
+function Get-Sha256([string]$Path) {
+  $sha = [Security.Cryptography.SHA256]::Create()
+  $stream = [IO.File]::OpenRead($Path)
+  try {
+    return ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace '-', '').ToLower()
+  } finally {
+    $stream.Dispose()
+    $sha.Dispose()
+  }
+}
+
 # Version of the Blackbear installed in $Dir, or '' when it cannot be read.
 function Get-InstalledVersion([string]$Dir) {
   # Windows PowerShell turns a native command's stderr into errors; 'Stop' would throw.
@@ -50,7 +63,7 @@ function Get-CheckedFile([string]$Name, [string]$Work, [string]$Sums) {
   if (-not $line) { return '' }
   $file = Join-Path $Work $Name
   Invoke-WebRequest "$base/$Name" -OutFile $file -UseBasicParsing
-  if ($line.Split(' ')[0] -ne (Get-FileHash -Algorithm SHA256 $file).Hash.ToLower()) {
+  if ($line.Split(' ')[0] -ne (Get-Sha256 $file)) {
     throw "체크섬이 맞지 않습니다($Name). 내려받은 파일을 쓰지 않았습니다."
   }
   return $file
@@ -242,7 +255,7 @@ try {
 
   $expected = (Get-Content (Join-Path $work 'SHA256SUMS.txt') | Where-Object { $_ -match "  $([regex]::Escape($name))$" } | Select-Object -First 1)
   if (-not $expected) { throw "SHA256SUMS.txt에 $name 이 없습니다" }
-  $actual = (Get-FileHash -Algorithm SHA256 (Join-Path $work $name)).Hash.ToLower()
+  $actual = Get-Sha256 (Join-Path $work $name)
   if ($expected.Split(' ')[0] -ne $actual) { throw '체크섬이 맞지 않습니다. 내려받은 파일을 쓰지 않았습니다.' }
   Write-Host '체크섬 확인'
 

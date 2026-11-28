@@ -10,6 +10,7 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 - 사람의 결정: 커밋·push하고 0.10.5로 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix 두 개, SHA256SUMS).
 - 포함: VS Code 설정 화면 1·2단계 — 서버·모델, 내 설정·적용 중인 정책 보기(ADR 0042).
+- 릴리스 중 고침: PowerShell 7에서 띄운 Windows PowerShell은 PowerShell 7의 모듈 경로를 물려받아 Get-FileHash를 못 불러 한 줄 설치가 체크섬 단계에서 실패(설치 테스트에서 발견). get.ps1이 .NET SHA256으로 직접 계산.
 - 의존성 변경: 없음.
 
 ## 2026-11-28 · VS Code 설정 화면 1·2단계: 서버·모델, 내 설정·정책 (ADR 0042)
