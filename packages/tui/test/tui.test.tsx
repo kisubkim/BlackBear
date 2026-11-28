@@ -760,6 +760,37 @@ describe('TUI', () => {
     app.unmount();
   });
 
+  it('answers views and settings during a reply at once, and holds a model change until it ends (ADR 0043)', async () => {
+    const { app, keys, agent } = setup({
+      script: [{ text: 'a b c d e f g h i j k l' }],
+      chunkDelayMs: 40,
+    });
+    keys.send('첫 질문');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('Esc 취소'));
+    keys.send('/status');
+    keys.send(ENTER);
+    // Shown while the reply is still being written, not queued.
+    await waitFor(() => frame(app).includes('프로젝트 파일'));
+    expect(frame(app)).toContain('Esc 취소');
+    expect(frame(app)).not.toContain('⏳ 대기');
+
+    keys.send('/model other');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('지금 응답이 끝나면 모델이 other'));
+    expect(agent.model).toBe('mock-echo');
+    expect(frame(app)).toContain('mock-echo → other');
+
+    // A command that changes the conversation still waits.
+    keys.send('/undo');
+    keys.send(ENTER);
+    await waitFor(() => frame(app).includes('⏳ 대기 › /undo'));
+
+    await waitFor(() => frame(app).includes('응답이 끝나 바꿨습니다: 모델 other'));
+    expect(agent.model).toBe('other');
+    app.unmount();
+  });
+
   it('on Esc cancels the reply and returns queued input to the editor', async () => {
     const { app, keys, agent } = setup({
       script: [{ text: 'a b c d e f g h i j k l m n o p' }],

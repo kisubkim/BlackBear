@@ -40,6 +40,8 @@ export function recordAgentTelemetry(
   const toolName = (name: string): string => (context.knownTool(name) ? name : 'unknown');
 
   return events.on('*', (event) => {
+    // Changes applied after a turn belong to no turn (ADR 0043).
+    if (event.type === 'changes_applied') return;
     const now = telemetry.now();
     if (event.type === 'turn_start') {
       const c = context.current();

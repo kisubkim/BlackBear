@@ -420,10 +420,6 @@ class Controller implements vscode.WebviewViewProvider {
       void vscode.window.showWarningMessage(`관리자 정책이 허용하지 않은 모델입니다: ${action.id}`);
       return;
     }
-    if (this.model.busy) {
-      void vscode.window.showWarningMessage('응답이 끝난 뒤에 모델을 바꿀 수 있습니다.');
-      return;
-    }
     try {
       const result = await vscode.window.withProgress(
         {
@@ -434,7 +430,9 @@ class Controller implements vscode.WebviewViewProvider {
       );
       this.applyState(result);
       this.model.addNotice(
-        `모델을 ${result.model}(으)로 바꿨습니다${action.connection ? ` (서버 ${action.connection})` : ''}. 다음 시작에도 이 모델을 씁니다.`,
+        result.pending?.model
+          ? `지금 응답이 끝나면 모델이 ${result.pending.model}(으)로 바뀝니다${action.connection ? ` (서버 ${action.connection})` : ''}.`
+          : `모델을 ${result.model}(으)로 바꿨습니다${action.connection ? ` (서버 ${action.connection})` : ''}. 다음 시작에도 이 모델을 씁니다.`,
       );
       this.render();
     } catch (err) {
@@ -446,10 +444,6 @@ class Controller implements vscode.WebviewViewProvider {
   async addServer(prefill?: { url: string; apiKeyEnv: string }): Promise<void> {
     const client = await this.settingsClient();
     if (!client) return;
-    if (this.model.busy) {
-      void vscode.window.showWarningMessage('응답이 끝난 뒤에 서버를 추가할 수 있습니다.');
-      return;
-    }
     const url =
       prefill?.url ??
       (await vscode.window.showInputBox({
@@ -1045,7 +1039,10 @@ class Controller implements vscode.WebviewViewProvider {
     if (!picked) return;
     try {
       await this.applyMode(picked.mode);
-      if (this.model.state?.mode !== picked.mode) {
+      const held = this.model.state?.pending?.mode;
+      if (held) {
+        this.model.addNotice(`지금 응답이 끝나면 ${MODE_LABELS[held] ?? held} 모드로 바뀝니다.`);
+      } else if (this.model.state?.mode !== picked.mode) {
         void vscode.window.showInformationMessage(
           `관리자 정책에 따라 ${MODE_LABELS[this.model.state?.mode ?? ''] ?? this.model.state?.mode} 모드로 정해졌습니다.`,
         );
@@ -1320,7 +1317,7 @@ class Controller implements vscode.WebviewViewProvider {
     }
     this.status.show();
     if (state) {
-      this.modelStatus.text = `$(server) ${state.model}`;
+      this.modelStatus.text = `$(server) ${state.model}${state.pending?.model ? ` → ${state.pending.model}` : ''}`;
       this.modelStatus.tooltip = '흑곰 모델. 클릭하면 서버·모델을 바꾸거나 서버를 추가합니다.';
       this.modelStatus.show();
     } else {

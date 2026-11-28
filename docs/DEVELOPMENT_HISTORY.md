@@ -6,6 +6,18 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-29 · 응답 중에도 명령은 바로, 모델·모드 변경은 응답 뒤 (ADR 0043)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 명령을 입력하면 응답이 끝날 때까지 기다렸다 들어감. config 같은 명령은 따로 처리해 늘 바로 반응하고, 모델·모드 변경은 지금 작업 뒤에 반영.
+- 산출
+  - core Agent: 응답 중 setModel·setConnection·setMode를 보류, 응답이 끝나면 적용하고 changes_applied 이벤트. busy, pendingChanges
+  - TUI: 명령별 whileBusy(보기·설정은 바로, 대화를 바꾸는 명령은 대기), /model·/mode·Shift+Tab의 보류 안내, 상태줄 "지금 → 다음", 적용 알림과 대화 비움
+  - 편집기 프로토콜: 응답 중 setMode·setModel 등 허용, 상태 pending, changes_applied 이벤트. VS Code 확장 표시
+  - 문서: ADR 0043, 사용 설명서, EDITOR_PROTOCOL
+- 확인: core 테스트 3개, TUI 테스트 1개, 편집기 테스트 1개.
+- 의존성 변경: 없음.
+
 ## 2026-11-29 · 0.10.6 릴리스
 
 - 사람의 결정: 커밋·push하고 0.10.6으로 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix 두 개, SHA256SUMS).

@@ -202,6 +202,13 @@ export class Agent {
   private contextTokens: number | undefined;
   private currentModel: string;
   private requestedMode: AgentMode;
+  /** A turn is running: model, mode and server changes wait for its end (ADR 0043). */
+  private turnActive = false;
+  private pending: {
+    connection?: { provider: LlmProvider; model: string; contextTokens: number | undefined };
+    model?: string;
+    mode?: AgentMode;
+  } = {};
   private readonly journal: ChangeJournal;
   private execRunner: ExecRunner | null;
   private project: ProjectFiles = NO_PROJECT_FILES;
@@ -276,6 +283,11 @@ export class Agent {
    * the endpoint and model against the policy first.
    */
   setConnection(provider: LlmProvider, model: string, contextTokens: number | undefined): void {
+    if (this.turnActive) {
+      this.pending.connection = { provider, model, contextTokens };
+      delete this.pending.model;
+      return;
+    }
     this.provider = provider;
     this.currentModel = model;
     this.contextTokens = contextTokens;
@@ -287,7 +299,58 @@ export class Agent {
   }
 
   setModel(model: string): void {
+    if (this.turnActive) {
+      if (this.pending.connection) this.pending.connection.model = model;
+      else this.pending.model = model;
+      return;
+    }
     this.currentModel = model;
+  }
+
+  /** A turn is running; changes of model, mode and server wait for its end. */
+  get busy(): boolean {
+    return this.turnActive;
+  }
+
+  /** What waits for the running turn to end (ADR 0043), for the screen. */
+  get pendingChanges(): { model?: string; mode?: AgentMode; server?: string } {
+    const model = this.pending.connection?.model ?? this.pending.model;
+    return {
+      ...(model !== undefined ? { model } : {}),
+      ...(this.pending.mode !== undefined ? { mode: this.modeAfterTurn(this.pending.mode) } : {}),
+      ...(this.pending.connection ? { server: this.pending.connection.provider.label } : {}),
+    };
+  }
+
+  /** The mode `mode` will be once the pending model (if any) is in use. */
+  private modeAfterTurn(mode: AgentMode): AgentMode {
+    const { policy } = this.options;
+    const model = this.pending.connection?.model ?? this.pending.model ?? this.currentModel;
+    const profile = modelProfileFor(model, policy) ?? fallbackProfile(policy);
+    const after = effectiveMode(mode, policy.modes, profile.maxMode);
+    return isResearch(after) && !this.researchAvailable ? 'plan' : after;
+  }
+
+  /** Applies what was asked for during the turn, in the order it would have been. */
+  private applyPending(): void {
+    const { connection, model, mode } = this.pending;
+    this.pending = {};
+    if (!connection && model === undefined && mode === undefined) return;
+    if (connection)
+      this.setConnection(connection.provider, connection.model, connection.contextTokens);
+    if (model !== undefined) this.setModel(model);
+    const hadMessages = this.conversation.length > 0;
+    const now = mode !== undefined ? this.setMode(mode) : undefined;
+    this.options.events.emit({
+      type: 'changes_applied',
+      ...(connection || model !== undefined ? { model: this.currentModel } : {}),
+      ...(now !== undefined ? { mode: now } : {}),
+      ...(connection ? { server: connection.provider.label } : {}),
+      conversationReset: hadMessages && this.conversation.length === 0,
+    });
+    this.logger.info('agent.changes_applied', {
+      data: { model: connection !== undefined || model !== undefined, mode: now ?? null },
+    });
   }
 
   /** Security profile of the current model. */
@@ -338,6 +401,11 @@ export class Agent {
    * change the workspace.
    */
   setMode(mode: AgentMode): AgentMode {
+    // During a turn: applied when it ends, so the turn keeps the mode it started in.
+    if (this.turnActive) {
+      this.pending.mode = mode;
+      return this.modeAfterTurn(mode);
+    }
     const before = this.mode;
     this.requestedMode = mode;
     const now = this.mode;
@@ -801,6 +869,20 @@ export class Agent {
     input: string,
     signal?: AbortSignal,
     images: readonly ImageAttachment[] = [],
+  ): Promise<TurnResult> {
+    this.turnActive = true;
+    try {
+      return await this.runTurnNow(input, signal, images);
+    } finally {
+      this.turnActive = false;
+      this.applyPending();
+    }
+  }
+
+  private async runTurnNow(
+    input: string,
+    signal: AbortSignal | undefined,
+    images: readonly ImageAttachment[],
   ): Promise<TurnResult> {
     const { events } = this.options;
     // Files edited since the last turn (or by /save) are picked up here.

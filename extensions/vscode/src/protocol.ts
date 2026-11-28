@@ -23,6 +23,8 @@ export interface ServerState {
   modes: string[];
   exec: ExecInfo | null;
   sessionId: string | null;
+  /** Model, mode or server changes held until the running answer ends (0.10.7+). */
+  pending?: { model?: string; mode?: string; server?: string };
 }
 
 /** `setMode` result: moving into or out of research mode empties the conversation. */
@@ -242,6 +244,14 @@ export type AgentEvent =
   | { type: 'context_trimmed'; droppedMessages: number }
   | { type: 'error'; code: string; message: string }
   | { type: 'turn_end'; status: string; iterations: number }
+  /** Changes asked for during the answer, now in effect (0.10.7+). */
+  | {
+      type: 'changes_applied';
+      model?: string;
+      mode?: string;
+      server?: string;
+      conversationReset: boolean;
+    }
   /** Sub-agents of delegate_tasks (feature "subagents"). */
   | { type: 'subagent_start'; callId: string; index: number; total: number; title: string }
   | {

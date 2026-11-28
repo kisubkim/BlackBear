@@ -329,6 +329,8 @@ export async function serve(options: ServeOptions): Promise<number> {
     modes: s.agent.modes,
     exec: s.agent.exec ? { label: s.agent.exec.label, level: s.agent.exec.level } : null,
     sessionId: s.recorder?.currentId ?? null,
+    // Changes held until the running answer ends (ADR 0043).
+    pending: s.agent.pendingChanges,
   });
 
   const initialize = async (id: Id, params: Record<string, unknown>): Promise<void> => {
@@ -428,7 +430,7 @@ export async function serve(options: ServeOptions): Promise<number> {
         paths: view.paths,
       });
     }
-    if (turn) return fail(id, RpcError.Busy, '응답 중에는 서버나 모델을 바꿀 수 없습니다.');
+    // During an answer the agent holds server and model changes until it ends (ADR 0043).
     const signal = AbortSignal.timeout(300_000);
     switch (method) {
       case 'setConfig': {
@@ -610,7 +612,7 @@ export async function serve(options: ServeOptions): Promise<number> {
         if (typeof mode !== 'string' || !(AGENT_MODES as readonly string[]).includes(mode)) {
           return fail(id, RpcError.InvalidParams, `알 수 없는 모드입니다: ${String(mode)}`);
         }
-        if (turn) return fail(id, RpcError.Busy, '응답 중에는 모드를 바꿀 수 없습니다.');
+        // During an answer the change waits for its end (ADR 0043; `pending` in the state).
         // Lowered to what the admin policy and the model profile allow, as in the TUI.
         // Moving into or out of research mode empties the conversation (ADR 0021 §8).
         const hadMessages = session.agent.conversation.length > 0;

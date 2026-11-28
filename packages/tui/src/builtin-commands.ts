@@ -392,6 +392,7 @@ const help: SlashCommand<AppContext> = {
   name: 'help',
   aliases: ['?'],
   description: '단축키와 명령 목록',
+  whileBusy: true,
   run: (_args, _ctx, io) => {
     const commands = registry
       .list()
@@ -423,6 +424,7 @@ const model: SlashCommand<AppContext> = {
   name: 'model',
   args: '[모델 ID] [@연결]',
   description: '모델 목록 보기 / 바꾸기 (저장된 모든 서버, 정책이 허용한 모델만)',
+  whileBusy: true,
   complete: (prefix, ctx) =>
     ctx.modelChoices
       .filter((m) => m.allowed && m.id.startsWith(prefix))
@@ -465,10 +467,19 @@ const model: SlashCommand<AppContext> = {
     ctx.reloadModels();
     io.print(
       'info',
-      `모델을 ${id}(으)로 바꿨습니다${connection ? ` (연결: ${connection})` : ''}. 모드: ${MODE_LABEL[ctx.agent.mode]}`,
+      ctx.agent.busy
+        ? `지금 응답이 끝나면 모델이 ${id}(으)로 바뀝니다${connection ? ` (연결: ${connection})` : ''}. 지금 응답은 ${ctx.agent.model}(으)로 마칩니다.`
+        : `모델을 ${id}(으)로 바꿨습니다${connection ? ` (연결: ${connection})` : ''}. 모드: ${MODE_LABEL[ctx.agent.mode]}`,
     );
   },
 };
+
+/** The note for a held mode change that will empty the conversation (ADR 0021 §8). */
+function crossesResearchText(before: AgentMode, after: AgentMode): string {
+  return isResearch(before) !== isResearch(after)
+    ? ' 그때 대화는 새로 시작합니다(이전 대화는 /resume).'
+    : '';
+}
 
 /** "/mode default auto" → start mode to save; otherwise null. */
 function defaultModeArg(args: string): string | null {
@@ -481,6 +492,7 @@ const mode: SlashCommand<AppContext> = {
   args: '[모드 | default <모드>]',
   description:
     '모드 보기 / 바꾸기 (research · plan · manual · auto-edit · auto), default로 시작 모드 저장',
+  whileBusy: true,
   complete: (prefix, ctx) => [
     ...ctx.agent.modes
       .filter((m) => m.startsWith(prefix))
@@ -540,9 +552,14 @@ const mode: SlashCommand<AppContext> = {
       return;
     }
     const hadMessages = ctx.agent.conversation.length > 0;
+    const busy = ctx.agent.busy;
     const now = ctx.agent.setMode(requested);
-    const line = `모드: ${MODE_LABEL[now]} - ${ctx.agent.describeMode(now)}`;
-    if (hadMessages && ctx.agent.conversation.length === 0) {
+    const line = busy
+      ? `지금 응답이 끝나면 ${MODE_LABEL[now]} 모드로 바뀝니다. 지금 응답은 ${MODE_LABEL[ctx.agent.mode]} 모드로 마칩니다.${crossesResearchText(ctx.agent.mode, now)}`
+      : `모드: ${MODE_LABEL[now]} - ${ctx.agent.describeMode(now)}`;
+    if (busy) {
+      io.print('info', line);
+    } else if (hadMessages && ctx.agent.conversation.length === 0) {
       // Research and workspace conversations never mix (ADR 0021 §8).
       ctx.resetScreen(
         [],
@@ -551,7 +568,7 @@ const mode: SlashCommand<AppContext> = {
     } else {
       io.print('info', line);
     }
-    if (isResearch(now) && saving === null) {
+    if (isResearch(now) && saving === null && !busy) {
       io.print(
         'info',
         `조사 폴더: ${ctx.agent.researchDir ?? '(없음)'} - 파일 도구는 이 폴더 안에서만 동작하고, 웹 검색은 켜져 있습니다.`,
@@ -605,6 +622,7 @@ const STATE_TEXT = {
 const changes: SlashCommand<AppContext> = {
   name: 'changes',
   description: '이 세션에서 바꾼 파일 목록',
+  whileBusy: true,
   run: async (_args, ctx, io) => {
     const records = ctx.agent.changes.list();
     if (records.length === 0) {
@@ -647,6 +665,7 @@ const server: SlashCommand<AppContext> = {
   aliases: ['servers'],
   args: '[이름 | add <주소> | remove <이름>]',
   description: 'LLM 서버 연결 목록 / 추가 / 전환',
+  whileBusy: true,
   complete: (prefix, ctx) => {
     if (!ctx.servers) return [];
     // "/server remove <name>": the saved connections to delete.
@@ -827,6 +846,7 @@ const sandbox: SlashCommand<AppContext> = {
   name: 'sandbox',
   args: '[use|write|git|home|net|check|status] [값]',
   description: '명령 실행 위치·격리 범위 보기 / 바꾸기 (값 없이 = 입력 창)',
+  whileBusy: (args) => ['', 'status'].includes(args.split(/\s+/)[0] ?? ''),
   runsBare: true,
   complete: (prefix, ctx) => {
     const v = ctx.sandbox?.view();
@@ -932,6 +952,7 @@ const sessions: SlashCommand<AppContext> = {
   name: 'sessions',
   args: '[all]',
   description: '저장된 세션 목록',
+  whileBusy: true,
   run: (args, ctx, io) => {
     if (!ctx.sessions) {
       io.print('info', '세션 저장이 꺼져 있습니다(정책·설정 또는 --ephemeral).');
@@ -1181,6 +1202,7 @@ const effort: SlashCommand<AppContext> = {
   aliases: ['level'],
   args: '[수준 | 1~100 | edit]',
   description: '추론 수준(effort) 보기 / 바꾸기, edit로 이 모델이 받는 수준 고치기',
+  whileBusy: true,
   complete: (prefix, ctx) => {
     const view = effortView(ctx);
     const now = ctx.agent.reasoningEffort ?? 'default';
@@ -1282,6 +1304,7 @@ const copy: SlashCommand<AppContext> = {
   name: 'copy',
   args: '[번호 | code]',
   description: '마지막 답변(번호: 그 전 답변, code: 마지막 코드 블록)을 클립보드에 복사',
+  whileBusy: true,
   complete: (prefix) =>
     [
       { value: '1', label: '1', description: '마지막 답변 (Markdown 원문)' },
@@ -1332,6 +1355,7 @@ const diagram: SlashCommand<AppContext> = {
   name: 'diagram',
   args: '[번호]',
   description: '답변의 Mermaid 그림을 브라우저에서 보기 (빼면 마지막 그림)',
+  whileBusy: true,
   run: async (args, ctx, io) => {
     const blocks = mermaidBlocks(ctx.agent.conversation.messages);
     if (blocks.length === 0) {
@@ -1366,6 +1390,7 @@ const markdown: SlashCommand<AppContext> = {
   aliases: ['raw'],
   args: '[on|off]',
   description: '답변을 서식(on) / Markdown 원문(off)으로 보기',
+  whileBusy: true,
   complete: (prefix, ctx) => {
     const on = ctx.markdownOn();
     return [
@@ -1399,6 +1424,7 @@ const markdown: SlashCommand<AppContext> = {
 const alerts: SlashCommand<AppContext> = {
   name: 'alerts',
   description: '알림 목록 보기',
+  whileBusy: true,
   run: (_args, ctx) => ctx.openAlerts(),
 };
 
@@ -1415,6 +1441,7 @@ const config: SlashCommand<AppContext> = {
   aliases: ['settings'],
   args: '[항목 값 | policy]',
   description: '내 설정 보기·바꾸기, 관리자 정책 확인',
+  whileBusy: true,
   runsBare: true,
   complete: (prefix, ctx) => {
     const port = ctx.config;
@@ -1534,6 +1561,7 @@ const task: SlashCommand<AppContext> = {
   aliases: ['tasks'],
   args: '[add <요청>|show|diff|apply|discard <번호>|cancel <번호|all>]',
   description: '백그라운드 작업: 요청을 따로 돌리고 이 대화는 계속 (값 없이 = 목록)',
+  whileBusy: (args) => ['', 'list', 'add', 'show'].includes(args.split(/\s+/)[0] ?? ''),
   runsBare: true,
   complete: (prefix, ctx) => {
     const list = ctx.tasks?.list() ?? [];
@@ -1695,6 +1723,7 @@ const task: SlashCommand<AppContext> = {
 const status: SlashCommand<AppContext> = {
   name: 'status',
   description: '모델·서버·정책·세션 상태',
+  whileBusy: true,
   run: (_args, ctx, io) => io.table('상태', ctx.statusRows()),
 };
 
@@ -1710,6 +1739,7 @@ const skill: SlashCommand<AppContext> = {
   aliases: ['skills'],
   args: '[이름 [요청] | add <주소> | update [이름] | remove <이름> | sources]',
   description: '스킬 목록, 스킬을 골라 요청, 주소에서 스킬 받기·다시 받기·지우기',
+  whileBusy: (args) => ['', 'sources'].includes(args.split(/\s+/)[0] ?? ''),
   runsBare: true,
   complete: (prefix, ctx) =>
     ctx.agent.skills
@@ -1789,6 +1819,7 @@ const terminalSetup: SlashCommand<AppContext> = {
   name: 'terminal-setup',
   args: '[apply]',
   description: 'Shift+Enter로 줄바꿈하도록 터미널 설정 (Windows Terminal, VS Code)',
+  whileBusy: true,
   runsBare: true,
   complete: (prefix) =>
     [
@@ -1847,6 +1878,7 @@ const personal: SlashCommand<AppContext> = {
   name: 'personal',
   args: '[on|off]',
   description: '개인 모드: 회사 정책이 없는 PC에서 사용자가 정책을 정함(책임도 사용자)',
+  whileBusy: true,
   runsBare: true,
   complete: (prefix) =>
     [
@@ -1867,6 +1899,7 @@ const backup: SlashCommand<AppContext> = {
   name: 'backup',
   args: '[list]',
   description: '사용자 설정·정책 폴더 백업 (list: 백업 목록)',
+  whileBusy: true,
   runsBare: true,
   complete: (prefix) =>
     [{ value: 'list', label: 'list', description: '백업 목록' }].filter((i) =>
@@ -1961,6 +1994,7 @@ const mcp: SlashCommand<AppContext> = {
   name: 'mcp',
   args: '[reconnect|prompts|prompt]',
   description: 'MCP 서버·도구 목록, 다시 연결, 서버의 프롬프트(관리자 정책 mcp.servers)',
+  whileBusy: (args) => ['', 'status', 'prompts'].includes(args.split(/\s+/)[0] ?? ''),
   runsBare: true,
   complete: (prefix) =>
     [

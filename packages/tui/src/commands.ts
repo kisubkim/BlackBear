@@ -42,7 +42,20 @@ export interface SlashCommand<Ctx> {
    * instead of opening the choice list; the list still opens after "/name ".
    */
   runsBare?: boolean;
+  /**
+   * Runs at once while an answer is being written instead of waiting in the
+   * queue (ADR 0043): views and settings. Model, mode and server changes made
+   * then are held by the agent and applied when the answer ends. A function
+   * decides per argument (e.g. `/skill` lists at once, a request waits).
+   */
+  whileBusy?: boolean | ((args: string) => boolean);
   run(args: string, ctx: Ctx, io: CommandIo): void | Promise<void>;
+}
+
+/** Whether `command` with `args` runs at once during an answer (ADR 0043). */
+export function runsWhileBusy<Ctx>(command: SlashCommand<Ctx>, args: string): boolean {
+  const rule = command.whileBusy;
+  return typeof rule === 'function' ? rule(args.trim()) : rule === true;
 }
 
 export interface ArgChoice {

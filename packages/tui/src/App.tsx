@@ -50,7 +50,7 @@ import type {
   ServerPort,
   SessionPort,
 } from './builtin-commands.js';
-import { parseSlash } from './commands.js';
+import { parseSlash, runsWhileBusy } from './commands.js';
 import type { CommandIo, CommandRegistry, OutputKind } from './commands.js';
 import {
   EMPTY_EDITOR,
@@ -1278,6 +1278,26 @@ export function App(props: AppProps) {
   useEffect(() => {
     const offs = [
       events.on('iteration_start', (e) => setIteration({ n: e.iteration, max: e.maxIterations })),
+      // Changes asked for during the answer, now in effect (ADR 0043).
+      events.on('changes_applied', (e) => {
+        const parts = [
+          e.model !== undefined ? `모델 ${e.model}${e.server ? ` (${e.server})` : ''}` : '',
+          e.mode !== undefined ? `${MODE_LABEL[e.mode]} 모드` : '',
+        ].filter((t) => t !== '');
+        const text = `응답이 끝나 바꿨습니다: ${parts.join(' · ')}`;
+        if (e.conversationReset) {
+          setLines([
+            { id: nextId.current++, kind: 'banner', text: '' },
+            {
+              id: nextId.current++,
+              kind: 'info',
+              text: `${text}\n${e.mode !== undefined && isResearch(e.mode) ? '자료 조사는' : '작업 폴더 작업은'} 새 대화로 시작합니다. 이전 대화는 /resume 으로 다시 열 수 있습니다.`,
+            },
+          ]);
+        } else {
+          push('info', text);
+        }
+      }),
       events.on('turn_start', () => {
         buffer.current = '';
         const verb =
@@ -1670,11 +1690,31 @@ export function App(props: AppProps) {
         exit();
         return;
       }
+      // Views and settings answer at once; model, mode and server changes are
+      // held by the agent until the answer ends (ADR 0043). The rest waits.
+      const now = parseSlash(expandPastes(text));
+      if (now && found && runsWhileBusy(found, now.args)) {
+        scrollToEnd();
+        void commands.dispatch(now, context, commandIo).finally(refresh);
+        return;
+      }
       setQueued([...queueRef.current, text]);
       return;
     }
     run(text);
-  }, [active, commands, edit, exit, expandPastes, run, setQueued]);
+  }, [
+    active,
+    commandIo,
+    commands,
+    context,
+    edit,
+    exit,
+    expandPastes,
+    refresh,
+    run,
+    scrollToEnd,
+    setQueued,
+  ]);
 
   /** Cancels the running turn and returns queued inputs to the editor so nothing is lost. */
   const cancel = useCallback(() => {
@@ -1704,9 +1744,16 @@ export function App(props: AppProps) {
       push('info', `모드: ${MODE_LABEL[agent.mode]} (관리자 정책이 다른 모드를 허용하지 않습니다)`);
       return;
     }
-    const next = modes[(modes.indexOf(agent.mode) + 1) % modes.length] ?? 'plan';
+    // During an answer the change is held (ADR 0043): cycle from the held mode.
+    const from = agent.pendingChanges.mode ?? agent.mode;
+    const next = modes[(modes.indexOf(from) + 1) % modes.length] ?? 'plan';
     const now = agent.setMode(next);
-    push('info', `모드: ${MODE_LABEL[now]} - ${agent.describeMode(now)}`);
+    push(
+      'info',
+      agent.busy
+        ? `지금 응답이 끝나면 ${MODE_LABEL[now]} 모드로 바뀝니다.`
+        : `모드: ${MODE_LABEL[now]} - ${agent.describeMode(now)}`,
+    );
     refresh();
   }, [agent, push, refresh]);
 
@@ -2634,8 +2681,14 @@ export function App(props: AppProps) {
   const statusRow = inputTop + inputRows + 1; // below the input and its lower separator
 
   // ---- Status line: mode · model level · folder · title, alerts and context right ----
+  // Held changes (ADR 0043) show as "지금 → 다음" until the answer ends.
+  const pendingChange = agent.pendingChanges;
   const mode = agent.mode;
-  const modelText = truncateToWidth(agent.model, Math.max(8, Math.floor(columns / 3)));
+  const modeShown = `${MODE_LABEL[mode]}${pendingChange.mode && pendingChange.mode !== mode ? ` → ${MODE_LABEL[pendingChange.mode]}` : ''}`;
+  const modelText = truncateToWidth(
+    `${agent.model}${pendingChange.model && pendingChange.model !== agent.model ? ` → ${pendingChange.model}` : ''}`,
+    Math.max(8, Math.floor(columns / 3)),
+  );
   const levelText = agent.reasoningEffort ?? '기본';
   const contextShown = contextStatus(contextUsage);
   const firstQuestion = agent.conversation.messages.find((m) => m.role === 'user')?.content ?? '';
@@ -2654,7 +2707,7 @@ export function App(props: AppProps) {
   // Web search on for this session (ADR 0009): the model may search and open pages.
   const webOn = agent.webSearch === 'on' ? WEB_MARK : '';
   const leftFixed = textWidth(
-    `${MODE_LABEL[mode]}${webOn ? ` ${webOn}` : ''}${unisolated ? `${sep}${unisolated}` : ''}${personalMark ? `${sep}${personalMark}` : ''}${sep}${modelText} ${levelText}`,
+    `${modeShown}${webOn ? ` ${webOn}` : ''}${unisolated ? `${sep}${unisolated}` : ''}${personalMark ? `${sep}${personalMark}` : ''}${sep}${modelText} ${levelText}`,
   );
   // Right end: alerts (when any), then the context fill level at the very end.
   const alertGap = '  ';
@@ -2874,7 +2927,7 @@ export function App(props: AppProps) {
       <Text wrap="truncate">
         {/* Mode first, colored by how much runs without a question. */}
         <Text color={MODE_COLOR[mode]} bold>
-          {MODE_LABEL[mode]}
+          {modeShown}
         </Text>
         {webOn ? <Text color="blueBright">{` ${webOn}`}</Text> : null}
         {unisolated ? <Text dimColor>{sep}</Text> : null}

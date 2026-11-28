@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
 import type { ErrorCode } from '@blackbear/shared';
-import type { ApprovalOutcome, ChangePreview, ToolDenyReason } from '@blackbear/policy';
+import type { AgentMode, ApprovalOutcome, ChangePreview, ToolDenyReason } from '@blackbear/policy';
 
 /** Why a tool call did not run: a permission check, an unknown name, or the approval step. */
 export type ToolDeniedReason =
@@ -117,6 +117,18 @@ export type AgentEvent =
       status: TurnStatus;
       iterations: number;
       usage?: Usage;
+    }
+  | {
+      /**
+       * Model, mode or server changes asked for during a turn, applied once it
+       * ended (ADR 0043). `conversationReset`: the mode change emptied the
+       * conversation (into or out of research mode).
+       */
+      type: 'changes_applied';
+      model?: string;
+      mode?: AgentMode;
+      server?: string;
+      conversationReset: boolean;
     };
 
 export type AgentEventType = AgentEvent['type'];

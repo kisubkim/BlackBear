@@ -180,7 +180,9 @@ VS Code 확장만 설치하면 됩니다. **확장 안에 흑곰 CLI가 들어 �
   - 설정 전에도 Ctrl+Enter(Windows Terminal), Ctrl+J, Alt+Enter, 줄 끝 `\` + Enter로 줄을 바꿀 수 있습니다.
 - 답은 Markdown 서식(제목·목록·표·코드)으로 보입니다. `/markdown off`로 원문을 볼 수 있습니다.
 - 답변의 Mermaid 그림(순서도·시퀀스도 등)은 글자 그림으로 바로 보이고, `/diagram`으로 브라우저에서 정확한 그림을 볼 수 있습니다(인터넷 연결 없이 PC 안에서만 그림).
-- 작업 중에 입력하면 대기열에 쌓였다가 차례로 보내집니다. **Esc**는 진행 중인 답을 멈춥니다.
+- 작업 중에 입력한 질문은 대기열에 쌓였다가 차례로 보내집니다. **Esc**는 진행 중인 답을 멈춥니다.
+- **보기·설정 명령은 작업 중에도 바로 동작합니다**([ADR 0043](ADR/0043-commands-during-answer.md)): `/status`, `/config`, `/model`, `/mode`, `/server`, `/help`, `/sessions`, `/changes`, `/effort`, `/copy`, 목록만 보는 `/skill`·`/mcp`·`/task`·`/sandbox` 등. 대화를 바꾸는 명령(`/new`, `/resume`, `/compact`, `/undo`, `/init`, `/save`, 스킬로 요청 등)은 지금처럼 대기열에서 기다립니다.
+- **작업 중에 모델·모드·서버를 바꾸면 그 작업이 끝난 뒤 적용됩니다.** 지금 답은 시작한 모델과 모드로 마치고, 상태줄에 `수동 → 자동`, `gemma4:12b → qwen`처럼 다음 값이 보입니다. 끝나면 "응답이 끝나 바꿨습니다"가 나옵니다. Shift+Tab도 같습니다. VS Code 확장도 같습니다.
 
 ---
 

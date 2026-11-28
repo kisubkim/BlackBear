@@ -100,6 +100,15 @@ const SUBAGENT_STATUS_TEXT: Readonly<Record<string, string>> = {
 /** Longest tool result preview kept for the view. */
 const DETAIL_LIMIT = 4000;
 
+/** Mode names for notices. */
+const MODE_TEXT: Readonly<Record<string, string>> = {
+  research: '자료 조사',
+  plan: 'Plan',
+  manual: '수동',
+  'auto-edit': '편집 자동',
+  auto: '자동',
+};
+
 export class ChatModel {
   connection: Connection = 'stopped';
   problem: string | null = null;
@@ -251,6 +260,25 @@ export class ChatModel {
       case 'error':
         this.addError(`${event.message} (${event.code})`);
         return;
+      case 'changes_applied': {
+        if (this.state) {
+          this.state = {
+            ...this.state,
+            ...(event.model !== undefined ? { model: event.model } : {}),
+            ...(event.mode !== undefined ? { mode: event.mode } : {}),
+            pending: {},
+          };
+        }
+        const parts = [
+          event.model !== undefined ? `모델 ${event.model}` : '',
+          event.mode !== undefined ? `${MODE_TEXT[event.mode] ?? event.mode} 모드` : '',
+        ].filter((t) => t !== '');
+        if (event.conversationReset) this.clear();
+        this.addNotice(
+          `응답이 끝나 바꿨습니다: ${parts.join(' · ')}${event.conversationReset ? '. 새 대화로 시작합니다.' : ''}`,
+        );
+        return;
+      }
       case 'turn_end': {
         this.busy = false;
         for (const row of this.rows) if (row.kind === 'assistant') row.streaming = false;

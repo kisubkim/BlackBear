@@ -314,7 +314,11 @@
     const meta = $('meta');
     if (s.state) {
       const mode = MODE_LABELS[s.state.mode] || s.state.mode;
-      meta.textContent = `${s.state.model} · ${mode}${unisolated ? ' · 격리 없음' : ''}`;
+      // Changes held until the answer ends show as "지금 → 다음" (0.10.7+).
+      const pending = s.state.pending || {};
+      const model = pending.model ? `${s.state.model} → ${pending.model}` : s.state.model;
+      const next = pending.mode ? ` → ${MODE_LABELS[pending.mode] || pending.mode}` : '';
+      meta.textContent = `${model} · ${mode}${next}${unisolated ? ' · 격리 없음' : ''}`;
     } else {
       meta.textContent = '';
     }
