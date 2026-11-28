@@ -10,6 +10,8 @@ import type {
   ApprovalRequest,
   ConfigResult,
   InitializeResult,
+  McpPromptsResult,
+  McpResult,
   ModelsResult,
   PolicyResult,
   PromptResult,
@@ -20,6 +22,9 @@ import type {
   SessionList,
   SetConfigResult,
   SetModeResult,
+  SkillPreview,
+  SkillsResult,
+  UsageResult,
   UserQuestion,
 } from './protocol.js';
 import { SUPPORTED_PROTOCOL_VERSIONS } from './protocol.js';
@@ -206,6 +211,52 @@ export class BlackbearClient {
 
   policy(): Promise<PolicyResult> {
     return this.call('policy') as Promise<PolicyResult>;
+  }
+
+  // ---- Skills, MCP servers and usage (ADR 0042 stage 3) ----
+
+  skills(): Promise<SkillsResult> {
+    return this.call('skills') as Promise<SkillsResult>;
+  }
+
+  skillPreview(url: string): Promise<SkillPreview> {
+    return this.call('skillPreview', { url }) as Promise<SkillPreview>;
+  }
+
+  skillAdd(url: string): Promise<SkillsResult> {
+    return this.call('skillAdd', { url }) as Promise<SkillsResult>;
+  }
+
+  skillUpdate(name?: string): Promise<SkillsResult> {
+    return this.call('skillUpdate', name ? { name } : {}) as Promise<SkillsResult>;
+  }
+
+  skillRemove(name: string): Promise<SkillsResult> {
+    return this.call('skillRemove', { name }) as Promise<SkillsResult>;
+  }
+
+  mcp(): Promise<McpResult> {
+    return this.call('mcp') as Promise<McpResult>;
+  }
+
+  mcpReconnect(name?: string): Promise<McpResult> {
+    return this.call('mcpReconnect', name ? { name } : {}) as Promise<McpResult>;
+  }
+
+  mcpPrompts(server: string): Promise<McpPromptsResult> {
+    return this.call('mcpPrompts', { server }) as Promise<McpPromptsResult>;
+  }
+
+  mcpPrompt(
+    server: string,
+    prompt: string,
+    args: Record<string, string>,
+  ): Promise<{ text: string }> {
+    return this.call('mcpPrompt', { server, prompt, args }) as Promise<{ text: string }>;
+  }
+
+  usage(): Promise<UsageResult> {
+    return this.call('usage') as Promise<UsageResult>;
   }
 
   answerQuestion(id: string, answer: QuestionAnswer): void {

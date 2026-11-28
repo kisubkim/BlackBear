@@ -1,13 +1,13 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import type { Agent } from '@blackbear/core';
-import type { Runtime, SettingsPort } from '@blackbear/engine';
+import type { Runtime, Session, SettingsPort } from '@blackbear/engine';
 import { personalModeBlocked } from '@blackbear/policy';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
 import { ConnectionManager } from './connections.js';
 import { createConfigPort } from './config-port.js';
 import { createModelPort } from './model-port.js';
+import { statusRows } from './status-rows.js';
 
 /** The hint an editor looks for to offer turning personal mode on (ADR 0042). */
 export const PERSONAL_HINT =
@@ -29,9 +29,10 @@ export function editorNote(note: string): string {
  */
 export function createSettingsPort(
   runtime: Runtime,
-  agent: Agent,
+  session: Session,
   fetchImpl?: typeof fetch,
 ): SettingsPort {
+  const agent = session.agent;
   const connections = new ConnectionManager(runtime, agent, fetchImpl);
   const models = createModelPort(runtime, agent, connections);
   const config = createConfigPort(runtime, agent);
@@ -100,5 +101,6 @@ export function createSettingsPort(
     }),
     setConfig: (key, value) => config.set(key, value),
     policyText: () => config.policyText(),
+    statusRows: () => statusRows(runtime, session),
   };
 }

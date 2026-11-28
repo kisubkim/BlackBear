@@ -27,8 +27,12 @@ import {
   checkServerUrl,
   checkSettingValue,
   configRows,
+  mcpRows,
   modelRows,
   policyDocument,
+  skillPrompt,
+  skillRows,
+  usageDocument,
   wantsPersonalMode,
 } from './settings.js';
 import type { PickRow } from './settings.js';
@@ -38,6 +42,8 @@ import type {
   ApprovalRequest,
   ChangePreview,
   ConfigEntry,
+  McpServer,
+  SkillEntry,
   InitializeResult,
   QuestionAnswer,
   ServerState,
@@ -545,6 +551,9 @@ class Controller implements vscode.WebviewViewProvider {
     if (!picked) return;
     const action = picked.row.action;
     if (action.kind === 'servers') return this.chooseModel();
+    if (action.kind === 'skills') return this.openSkills();
+    if (action.kind === 'mcp') return this.openMcp();
+    if (action.kind === 'usage') return this.showUsage();
     if (action.kind === 'policy') return this.showPolicy();
     if (action.kind === 'file') {
       await vscode.window.showTextDocument(vscode.Uri.file(view.paths.user));
@@ -599,6 +608,319 @@ class Controller implements vscode.WebviewViewProvider {
     try {
       const policy = await client.policy();
       const uri = this.info.show('적용 중인 정책.md', policyDocument(policy));
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.languages.setTextDocumentLanguage(doc, 'markdown');
+      await vscode.window.showTextDocument(doc, { preview: true });
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  // ---- Skills, MCP servers and usage (ADR 0042 stage 3) ----
+
+  /** The connected Blackbear, when it has the skill and MCP panels. */
+  private async panelsClient(): Promise<BlackbearClient | undefined> {
+    await this.ensureStarted();
+    if (!this.client) return undefined;
+    if (!this.features.includes('panels')) {
+      void vscode.window.showWarningMessage(
+        '설치된 흑곰이 이 기능을 지원하지 않습니다. "흑곰: 흑곰 CLI 설치/업데이트"로 업데이트하거나 터미널의 /skill, /mcp를 쓰세요.',
+      );
+      return undefined;
+    }
+    return this.client;
+  }
+
+  /** Puts text into the chat input to look over before sending. */
+  private async fillInput(text: string): Promise<void> {
+    await vscode.commands.executeCommand('blackbear.chat.focus');
+    void this.view?.webview.postMessage({ type: 'fill', text });
+  }
+
+  /** "흑곰: 스킬": the skills the model can read; a pick offers a request or (for mine) updates. */
+  async openSkills(): Promise<void> {
+    const client = await this.panelsClient();
+    if (!client) return;
+    let skills: SkillEntry[];
+    try {
+      skills = (await client.skills()).skills;
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+      return;
+    }
+    const items = skillRows(skills).map((row) =>
+      row.action.kind === 'separator'
+        ? { label: row.label, kind: vscode.QuickPickItemKind.Separator, row }
+        : { label: row.label, description: row.description ?? '', detail: row.detail ?? '', row },
+    );
+    const picked = await vscode.window.showQuickPick(items, {
+      title: '흑곰 스킬 (회사·내·프로젝트 스킬, 관리자 정책 skills.sources)',
+      placeHolder: '스킬을 골라 요청하거나 주소에서 받으세요',
+      matchOnDescription: true,
+      matchOnDetail: true,
+    });
+    if (!picked) return;
+    const action = picked.row.action;
+    if (action.kind === 'add') return this.addSkill();
+    if (action.kind === 'updateAll') return this.updateSkills(client);
+    if (action.kind !== 'skill') return;
+    const skill = action.skill;
+    const choices = [
+      { label: '$(comment) 이 스킬로 요청하기…', id: 'ask' },
+      ...(skill.url
+        ? [
+            { label: '$(sync) 다시 받기', description: skill.url, id: 'update' },
+            { label: '$(trash) 지우기', description: '내 스킬 폴더에서', id: 'remove' },
+          ]
+        : []),
+    ];
+    const next = await vscode.window.showQuickPick(choices, {
+      title: `흑곰 스킬: ${skill.name}`,
+      placeHolder: skill.description,
+    });
+    if (!next) return;
+    if (next.id === 'ask') {
+      if (this.model.busy) {
+        void vscode.window.showWarningMessage('응답이 끝난 뒤에 요청할 수 있습니다.');
+        return;
+      }
+      const request = await vscode.window.showInputBox({
+        title: `흑곰: ${skill.name} 스킬로 요청`,
+        prompt: '무엇을 할지 적으세요. 비워 두면 이 스킬로 할 수 있는 일을 먼저 알려 줍니다.',
+        ignoreFocusOut: true,
+      });
+      if (request === undefined) return;
+      await vscode.commands.executeCommand('blackbear.chat.focus');
+      await this.send(skillPrompt(skill.name, request));
+      return;
+    }
+    if (next.id === 'update') return this.updateSkills(client, skill.name);
+    const ok = await vscode.window.showWarningMessage(
+      `스킬 ${skill.name}을(를) 지울까요?`,
+      {
+        modal: true,
+        detail: `내 스킬 폴더에서 지웁니다. 주소(${skill.url ?? ''})에서 다시 받을 수 있습니다.`,
+      },
+      '지우기',
+    );
+    if (ok !== '지우기') return;
+    try {
+      await client.skillRemove(skill.name);
+      this.model.addNotice(`스킬을 지웠습니다: ${skill.name}`);
+      this.render();
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  private async updateSkills(client: BlackbearClient, name?: string): Promise<void> {
+    if (this.model.busy) {
+      void vscode.window.showWarningMessage('응답이 끝난 뒤에 스킬을 다시 받을 수 있습니다.');
+      return;
+    }
+    try {
+      const result = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: '흑곰: 스킬을 다시 받는 중…' },
+        () => client.skillUpdate(name),
+      );
+      const text = (result.lines ?? []).join(' · ') || '바뀐 스킬이 없습니다.';
+      this.model.addNotice(`스킬 다시 받기: ${text}`);
+      this.render();
+      void vscode.window.showInformationMessage(`흑곰: ${text}`);
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  /** "흑곰: 주소에서 스킬 받기": shows what the address holds, then puts it in place on a yes. */
+  async addSkill(): Promise<void> {
+    const client = await this.panelsClient();
+    if (!client) return;
+    if (this.model.busy) {
+      void vscode.window.showWarningMessage('응답이 끝난 뒤에 스킬을 받을 수 있습니다.');
+      return;
+    }
+    const url = await vscode.window.showInputBox({
+      title: '흑곰: 주소에서 스킬 받기',
+      prompt: 'SKILL.md 파일 또는 스킬 zip의 http(s) 주소. 넣기 전에 내용을 먼저 보여 줍니다.',
+      placeHolder: 'https://.../SKILL.md',
+      ignoreFocusOut: true,
+      validateInput: checkServerUrl,
+    });
+    if (!url) return;
+    let preview;
+    try {
+      preview = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: '흑곰: 스킬을 받아 확인하는 중…' },
+        () => client.skillPreview(url.trim()),
+      );
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+      return;
+    }
+    const list = preview.skills
+      .map((s) => `• ${s.name}: ${s.description} (파일 ${s.files}개)`)
+      .join('\n');
+    if (preview.conflicts.length > 0) {
+      void vscode.window.showWarningMessage(`같은 이름의 스킬이 이미 있어 넣지 않습니다`, {
+        modal: true,
+        detail: `${list}\n\n이미 있는 스킬(직접 만들었거나 다른 주소): ${preview.conflicts.join(', ')}`,
+      });
+      return;
+    }
+    const yes = '넣기';
+    const answer = await vscode.window.showWarningMessage(
+      `이 주소에 스킬 ${preview.skills.length}개가 있습니다. 내 스킬 폴더에 넣을까요?`,
+      {
+        modal: true,
+        detail: `${list}\n\n스킬은 모델이 따르는 지시문입니다. 믿을 수 있는 곳의 것만 넣으세요.`,
+      },
+      yes,
+    );
+    if (answer !== yes) return;
+    try {
+      const result = await client.skillAdd(url.trim());
+      const names = (result.added ?? []).join(', ');
+      this.model.addNotice(`내 스킬 폴더에 넣었습니다: ${names}`);
+      this.render();
+      void vscode.window.showInformationMessage(`흑곰: 스킬을 넣었습니다: ${names}`);
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  /** "흑곰: MCP 서버": servers of the admin policy; a pick reconnects or uses one of its prompts. */
+  async openMcp(): Promise<void> {
+    const client = await this.panelsClient();
+    if (!client) return;
+    let servers: McpServer[];
+    try {
+      servers = (await client.mcp()).servers;
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+      return;
+    }
+    const items = mcpRows(servers).map((row) =>
+      row.action.kind === 'separator'
+        ? { label: row.label, kind: vscode.QuickPickItemKind.Separator, row }
+        : { label: row.label, description: row.description ?? '', detail: row.detail ?? '', row },
+    );
+    const picked = await vscode.window.showQuickPick(items, {
+      title: '흑곰 MCP 서버 (관리자 정책이 정한 서버만)',
+      placeHolder: servers.length === 0 ? '관리자 정책에 MCP 서버가 없습니다' : '서버를 고르세요',
+      matchOnDescription: true,
+    });
+    if (!picked) return;
+    const action = picked.row.action;
+    if (action.kind === 'reconnectAll') return this.reconnectMcp(client);
+    if (action.kind !== 'server') return;
+    const server = action.server;
+    const choices = [
+      ...(server.prompts && !server.error
+        ? [{ label: '$(comment) 서버의 프롬프트 쓰기…', id: 'prompt' }]
+        : []),
+      { label: '$(refresh) 다시 연결', id: 'reconnect' },
+      ...(server.tools.length > 0
+        ? [{ label: '$(tools) 도구 목록', description: server.tools.join(', '), id: 'tools' }]
+        : []),
+    ];
+    const next = await vscode.window.showQuickPick(choices, { title: `흑곰 MCP: ${server.name}` });
+    if (!next) return;
+    if (next.id === 'reconnect') return this.reconnectMcp(client, server.name);
+    if (next.id === 'tools') {
+      void vscode.window.showInformationMessage(`${server.name} 도구: ${server.tools.join(', ')}`, {
+        modal: true,
+        detail:
+          '모델이 mcp__<서버>__<도구> 이름으로 부릅니다. 승인은 모드와 관리자 정책을 따릅니다.',
+      });
+      return;
+    }
+    return this.useMcpPrompt(client, server.name);
+  }
+
+  private async reconnectMcp(client: BlackbearClient, name?: string): Promise<void> {
+    if (this.model.busy) {
+      void vscode.window.showWarningMessage('응답이 끝난 뒤에 다시 연결할 수 있습니다.');
+      return;
+    }
+    try {
+      const result = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: '흑곰: MCP 서버에 다시 연결하는 중…',
+        },
+        () => client.mcpReconnect(name),
+      );
+      const failed = result.servers.filter((s) => s.error && (!name || s.name === name));
+      const text =
+        failed.length === 0
+          ? `연결했습니다${name ? `: ${name}` : ''}`
+          : `연결하지 못했습니다: ${failed.map((s) => `${s.name}(${s.error ?? ''})`).join(', ')}`;
+      this.model.addNotice(`MCP ${text}`);
+      this.render();
+      void (failed.length === 0
+        ? vscode.window.showInformationMessage(`흑곰 MCP: ${text}`)
+        : vscode.window.showWarningMessage(`흑곰 MCP: ${text}`));
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  /** A prompt of the server: its arguments one by one, the text into the input to look over. */
+  private async useMcpPrompt(client: BlackbearClient, server: string): Promise<void> {
+    let prompts;
+    try {
+      const listed = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Window, title: '흑곰: MCP 프롬프트 목록 받는 중' },
+        () => client.mcpPrompts(server),
+      );
+      const entry = listed.servers.find((s) => s.server === server);
+      if (entry?.error) throw new Error(entry.error);
+      prompts = entry?.prompts ?? [];
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+      return;
+    }
+    if (prompts.length === 0) {
+      void vscode.window.showInformationMessage(`${server}에 프롬프트가 없습니다.`);
+      return;
+    }
+    const picked = await vscode.window.showQuickPick(
+      prompts.map((p) => ({ label: p.name, description: p.description, prompt: p })),
+      { title: `흑곰 MCP 프롬프트: ${server}` },
+    );
+    if (!picked) return;
+    const args: Record<string, string> = {};
+    for (const arg of picked.prompt.arguments) {
+      const value = await vscode.window.showInputBox({
+        title: `${picked.prompt.name}: ${arg.name}${arg.required ? '' : ' (선택)'}`,
+        prompt: arg.description,
+        ignoreFocusOut: true,
+        validateInput: (v) =>
+          arg.required && v.trim() === '' ? '꼭 넣어야 하는 값입니다.' : undefined,
+      });
+      if (value === undefined) return;
+      if (value.trim() !== '') args[arg.name] = value.trim();
+    }
+    try {
+      const result = await client.mcpPrompt(server, picked.prompt.name, args);
+      await this.fillInput(result.text);
+      void vscode.window.showInformationMessage(
+        'MCP 서버가 준 프롬프트를 입력 칸에 넣었습니다. 내용을 확인하고 보내세요.',
+      );
+    } catch (err) {
+      void vscode.window.showErrorMessage(errorText(err));
+    }
+  }
+
+  /** "흑곰: 사용 현황": the terminal's /status as a read-only document. */
+  async showUsage(): Promise<void> {
+    const client = await this.settingsClient();
+    if (!client) return;
+    try {
+      const usage = await client.usage();
+      this.applyState(usage);
+      const uri = this.info.show('사용 현황.md', usageDocument(usage));
       const doc = await vscode.workspace.openTextDocument(uri);
       await vscode.languages.setTextDocumentLanguage(doc, 'markdown');
       await vscode.window.showTextDocument(doc, { preview: true });
@@ -1193,6 +1515,10 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     vscode.commands.registerCommand('blackbear.removeServer', () => c.removeServer()),
     vscode.commands.registerCommand('blackbear.settings', () => c.openSettings()),
     vscode.commands.registerCommand('blackbear.showPolicy', () => c.showPolicy()),
+    vscode.commands.registerCommand('blackbear.skills', () => c.openSkills()),
+    vscode.commands.registerCommand('blackbear.addSkill', () => c.addSkill()),
+    vscode.commands.registerCommand('blackbear.mcp', () => c.openMcp()),
+    vscode.commands.registerCommand('blackbear.usage', () => c.showUsage()),
     vscode.workspace.registerTextDocumentContentProvider(INFO_SCHEME, info),
     // A changed executable or config file takes effect on the next start.
     vscode.workspace.onDidChangeConfiguration((e) => {

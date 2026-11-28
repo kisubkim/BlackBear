@@ -100,6 +100,26 @@
         "category": "흑곰"
       },
       {
+        "command": "blackbear.skills",
+        "title": "스킬",
+        "category": "흑곰"
+      },
+      {
+        "command": "blackbear.addSkill",
+        "title": "주소에서 스킬 받기",
+        "category": "흑곰"
+      },
+      {
+        "command": "blackbear.mcp",
+        "title": "MCP 서버",
+        "category": "흑곰"
+      },
+      {
+        "command": "blackbear.usage",
+        "title": "사용 현황",
+        "category": "흑곰"
+      },
+      {
         "command": "blackbear.installCore",
         "title": "흑곰 CLI 설치/업데이트",
         "category": "흑곰"

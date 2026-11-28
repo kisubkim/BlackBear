@@ -6,6 +6,18 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-11-28 · VS Code 설정 화면 3단계: 스킬, MCP 서버, 사용 현황 (ADR 0042)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 설정 화면 3단계(기능 패널) 진행.
+- 산출
+  - 프로토콜: skills, skillPreview, skillAdd, skillUpdate, skillRemove, mcp, mcpReconnect, mcpPrompts, mcpPrompt(엔진이 직접, features "panels"), usage(설정 포트, /status와 같은 status-rows.ts로 옮김)
+  - 확장: "흑곰: 스킬"(목록, 이 스킬로 요청하기, 주소에서 받기는 미리 보고 승인, 다시 받기, 지우기), "흑곰: MCP 서버"(상태·도구, 다시 연결, 서버 프롬프트는 입력 칸에 넣어 확인 후 보냄), "흑곰: 사용 현황"(읽기 전용 문서). 내 설정의 "더 보기"에서 엶
+  - 스킬·MCP의 일반 오류는 BB_TOOL_FAILED와 사람이 읽을 메시지로
+  - 문서: EDITOR_PROTOCOL §2.4, ADR 0042 3단계, 사용 설명서, 확장 README
+- 확인: 엔진 테스트 3개(스킬 미리 보기 → 승인 요청으로만 넣기 → 지우기, 정책이 개인 스킬을 막으면 거부, MCP 목록·usage는 설정 포트 필요), CLI 테스트에 usage, 확장 테스트 3개.
+- 의존성 변경: 없음.
+
 ## 2026-11-28 · 0.10.5 릴리스
 
 - 사람의 결정: 커밋·push하고 0.10.5로 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix 두 개, SHA256SUMS).

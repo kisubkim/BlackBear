@@ -7,8 +7,12 @@ import {
   checkServerUrl,
   checkSettingValue,
   configRows,
+  mcpRows,
   modelRows,
   policyDocument,
+  skillPrompt,
+  skillRows,
+  usageDocument,
   wantsPersonalMode,
 } from '../src/settings.js';
 
@@ -97,6 +101,9 @@ describe('my settings and the policy (ADR 0042 stage 2)', () => {
       'setting',
       'separator',
       'servers',
+      'skills',
+      'mcp',
+      'usage',
       'policy',
       'file',
     ]);
@@ -118,5 +125,62 @@ describe('my settings and the policy (ADR 0042 stage 2)', () => {
     expect(doc).toContain(`도구 : read_file\n${' '.repeat(5)}list_dir`);
     expect(doc).toContain('관리자 정책 파일 : /etc/blackbear/policy.json');
     expect(doc).toContain('http://10.0.0.5:8000/v1');
+  });
+});
+
+describe('skills, MCP servers and usage (ADR 0042 stage 3)', () => {
+  it('lists skills by origin and offers getting skills from an address', () => {
+    const rows = skillRows([
+      { name: 'code-review', source: 'admin', description: '코드 리뷰' },
+      { name: 'docs', source: 'user', description: '문서', url: 'https://x.test/docs.md' },
+    ]);
+    expect(rows.map((r) => r.label)).toEqual([
+      '스킬 2개 (요청에 맞으면 모델이 스스로 읽음)',
+      'code-review',
+      'docs',
+      '스킬 받기',
+      '$(cloud-download) 주소에서 스킬 받기…',
+      '$(sync) 주소에서 받은 스킬 모두 다시 받기',
+    ]);
+    expect(rows[1]?.description).toBe('회사');
+    expect(rows[2]?.description).toBe('내 · 주소에서 받음');
+    expect(skillRows([]).map((r) => r.action.kind)).toEqual(['separator', 'separator', 'add']);
+    expect(skillPrompt('docs', '')).toContain('"docs" 스킬을 먼저 읽고');
+    expect(skillPrompt('docs', 'README 정리')).toMatch(/README 정리$/);
+  });
+
+  it('shows MCP servers with their tools or why they failed', () => {
+    const base = { url: 'https://mcp.test', category: 'read', description: null, resources: false };
+    const rows = mcpRows([
+      { ...base, name: 'jira', kind: 'http', tools: ['search', 'get'], prompts: true, error: null },
+      { ...base, name: 'db', kind: 'stdio', tools: [], prompts: false, error: '연결 거부' },
+    ]);
+    expect(rows.map((r) => r.label)).toEqual([
+      'MCP 서버 2개 (관리자 정책)',
+      '$(pass) jira',
+      '$(error) db',
+      '$(refresh) 연결 안 된 서버 다시 연결',
+    ]);
+    expect(rows[1]?.description).toBe('HTTP · 도구 2개 · 프롬프트');
+    expect(rows[2]?.description).toBe('연결 안 됨: 연결 거부');
+    expect(mcpRows([])[0]?.label).toContain('mcp.servers');
+  });
+
+  it('lays out the usage document', () => {
+    const doc = usageDocument({
+      rows: [
+        { label: '모델', value: 'gemma4:12b' },
+        { label: 'context', value: '약 1,000 / 8,000 토큰\n오래된 메시지 2개 제외' },
+      ],
+      model: 'gemma4:12b',
+      mode: 'manual',
+      modes: [],
+      exec: null,
+      sessionId: null,
+    });
+    expect(doc).toContain(`모델${' '.repeat(5)} : gemma4:12b`);
+    expect(doc).toContain(
+      `context : 약 1,000 / 8,000 토큰\n${' '.repeat(10)}오래된 메시지 2개 제외`,
+    );
   });
 });

@@ -326,6 +326,12 @@
       snapshot = message.snapshot;
       render();
     }
+    // Text to look over before sending (an MCP prompt, ADR 0042 stage 3).
+    if (message && message.type === 'fill' && typeof message.text === 'string') {
+      input.value = message.text;
+      draft = message.text;
+      input.focus();
+    }
   });
 
   function submit() {

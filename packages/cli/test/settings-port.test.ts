@@ -182,6 +182,11 @@ describe('servers and models from the editor (ADR 0042)', () => {
     const saved = JSON.parse(readFileSync(s.config, 'utf8')) as { agent: Record<string, unknown> };
     expect(saved.agent['maxIterations']).toBe(12);
 
+    // Usage (stage 3): the terminal's /status rows.
+    const usage = await s.call('usage');
+    const labels = (usage.result?.['rows'] as { label: string }[]).map((r) => r.label);
+    expect(labels).toEqual(expect.arrayContaining(['모델', '서버', 'context', '관리자 정책']));
+
     const policy = await s.call('policy');
     expect(String(policy.result?.['text'])).toContain('10.0.0.5');
     expect(Array.isArray(policy.result?.['adminRows'])).toBe(true);

@@ -104,6 +104,63 @@ export interface PolicyResult {
   paths: { user: string; admin: string };
 }
 
+/** A skill the model can read (ADR 0042 stage 3, feature "panels"). */
+export interface SkillEntry {
+  name: string;
+  /** admin (company), user (mine), project. */
+  source: string;
+  description: string;
+  /** The address it came from, for skills added from an address. */
+  url?: string;
+}
+
+export interface SkillsResult {
+  skills: SkillEntry[];
+  /** skillAdd: the names put in place. */
+  added?: string[];
+  /** skillUpdate: what happened to each. */
+  lines?: string[];
+}
+
+export interface SkillPreview {
+  skills: { name: string; description: string; files: number }[];
+  /** Names already taken by a skill of another origin: nothing is put in place then. */
+  conflicts: string[];
+}
+
+/** An MCP server of the admin policy and how it is doing. */
+export interface McpServer {
+  name: string;
+  url: string;
+  kind: 'http' | 'stdio';
+  category: string;
+  description: string | null;
+  tools: string[];
+  resources: boolean;
+  prompts: boolean;
+  error: string | null;
+}
+
+export interface McpResult {
+  servers: McpServer[];
+}
+
+export interface McpPromptsResult {
+  servers: {
+    server: string;
+    prompts: {
+      name: string;
+      description: string;
+      arguments: { name: string; description: string; required: boolean }[];
+    }[];
+    error: string | null;
+  }[];
+}
+
+export interface UsageResult extends ServerState {
+  rows: { label: string; value: string }[];
+}
+
 /** User and assistant text of a saved conversation. */
 export interface ShownMessage {
   role: 'user' | 'assistant';

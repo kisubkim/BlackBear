@@ -29,7 +29,7 @@ export async function serveStdio(
       deps,
       sessionOptions,
       // Servers and models from the editor (ADR 0042), as /server and /model.
-      settings: (agent) => createSettingsPort(runtime, agent, deps.fetch),
+      settings: (session) => createSettingsPort(runtime, session, deps.fetch),
       input: lines,
       write: (line) => runtime.io.stdout.write(`${line}\n`),
     });

@@ -4,13 +4,19 @@
 import { AGENT_MODES } from '@blackbear/policy';
 import type { AgentMode, ApprovalAnswer, ApprovalPort, ApprovalRequest } from '@blackbear/policy';
 import { BlackbearError, ErrorCode, toBlackbearError } from '@blackbear/shared';
-import type { Agent } from '@blackbear/core';
 import type { ChatMessage } from '@blackbear/providers';
 import type { UserAnswer, UserQuestion, UserQuestionPort } from '@blackbear/tools';
 import type { Telemetry } from '@blackbear/telemetry';
 import { createProvider, createTelemetry } from './runtime.js';
 import type { ProviderSetup, Runtime, RuntimeDeps } from './runtime.js';
 import { createSession } from './session.js';
+import {
+  installSkills,
+  installedSkills,
+  previewSkills,
+  removeSkill,
+  updateSkills,
+} from './skills-sync.js';
 import type { Session, SessionOptions } from './session.js';
 
 /**
@@ -28,10 +34,17 @@ export const PROTOCOL_VERSION = 1;
  * whose change may empty the conversation: `setMode` then says
  * `conversationReset: true`), and sub-agents (`subagent_start`, `_step`,
  * `_end` events of delegate_tasks, ADR 0024; older clients ignore them).
- * `settings` (servers and models, ADR 0042) is added when the CLI gives a
- * settings port.
+ * `panels` (skills, MCP servers, ADR 0042 stage 3) is the engine's own.
+ * `settings` (servers, models, my settings, usage, ADR 0042) is added when the
+ * CLI gives a settings port.
  */
-export const PROTOCOL_FEATURES = ['questions', 'sessions', 'research', 'subagents'] as const;
+export const PROTOCOL_FEATURES = [
+  'questions',
+  'sessions',
+  'research',
+  'subagents',
+  'panels',
+] as const;
 
 /** Longest typed answer accepted for a model question. */
 const ANSWER_MAX_CHARS = 2000;
@@ -68,8 +81,8 @@ export interface ServeOptions {
   write: (line: string) => void;
   /** Test hook: replaces the configured provider (a scripted mock). */
   provider?: ProviderSetup;
-  /** Server and model settings for this session's agent (ADR 0042); the CLI gives it. */
-  settings?: (agent: Agent) => SettingsPort;
+  /** Server and model settings for this session (ADR 0042); the CLI gives it. */
+  settings?: (session: Session) => SettingsPort;
 }
 
 /** A saved LLM server connection as the editor sees it. */
@@ -146,6 +159,8 @@ export interface SettingsPort {
   setConfig(key: string, value: string): string;
   /** The whole effective policy, as `blackbear policy show` prints it. */
   policyText(): string;
+  /** /status rows: model, server, context, tools, policy, session, update (stage 3). */
+  statusRows(): readonly { label: string; value: string }[];
 }
 
 const isId = (v: unknown): v is Id => typeof v === 'string' || typeof v === 'number';
@@ -342,7 +357,7 @@ export async function serve(options: ServeOptions): Promise<number> {
     } catch (err) {
       return failWith(id, err);
     }
-    settings = options.settings?.(session.agent);
+    settings = options.settings?.(session);
     const events = session.events;
     events.on('*', (event) => send({ jsonrpc: '2.0', method: 'event', params: event }));
     logger.info('serve.initialized', { data: { protocolVersion: PROTOCOL_VERSION } });
@@ -404,6 +419,7 @@ export async function serve(options: ServeOptions): Promise<number> {
     if (method === 'servers') return reply(id, current());
     if (method === 'models') return reply(id, { models: await settings.models(), ...state(s) });
     if (method === 'config') return reply(id, { ...settings.config(), ...state(s) });
+    if (method === 'usage') return reply(id, { rows: settings.statusRows(), ...state(s) });
     if (method === 'policy') {
       const view = settings.config();
       return reply(id, {
@@ -460,6 +476,92 @@ export async function serve(options: ServeOptions): Promise<number> {
           throw new BlackbearError(ErrorCode.PolicyModelDenied, result.reason);
         }
         return reply(id, current());
+      }
+    }
+  };
+
+  /**
+   * Skills and MCP servers (ADR 0042 stage 3): the same engine functions as
+   * the terminal's /skill and /mcp. Skills from an address are shown first
+   * (skillPreview) and put in place only by a separate skillAdd.
+   */
+  const panelRequest = async (
+    id: Id,
+    method: string,
+    params: Record<string, unknown>,
+    s: Session,
+  ): Promise<void> => {
+    const text = (key: string): string | undefined => {
+      const v = params[key];
+      return typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
+    };
+    const fetchImpl = deps.fetch ?? fetch;
+    const skillList = async (): Promise<object> => {
+      await s.agent.refreshProject();
+      const fromAddress = new Map(installedSkills(runtime).map((x) => [x.name, x.source.url]));
+      return {
+        skills: s.agent.skills.map((k) => ({
+          name: k.name,
+          source: k.source,
+          description: k.description,
+          ...(fromAddress.has(k.name) ? { url: fromAddress.get(k.name) } : {}),
+        })),
+      };
+    };
+    const changes = ['skillAdd', 'skillUpdate', 'skillRemove', 'mcpReconnect'];
+    if (turn && changes.includes(method)) {
+      return fail(id, RpcError.Busy, '응답 중에는 스킬이나 MCP 서버를 바꿀 수 없습니다.');
+    }
+    const signal = AbortSignal.timeout(120_000);
+    switch (method) {
+      case 'skills':
+        return reply(id, await skillList());
+      case 'skillPreview': {
+        const url = text('url');
+        if (!url) return fail(id, RpcError.InvalidParams, 'url이 비어 있습니다.');
+        const preview = await previewSkills(runtime, url, fetchImpl);
+        return reply(id, {
+          skills: preview.skills.map((k) => ({
+            name: k.name,
+            description: k.description,
+            files: k.files.length,
+          })),
+          conflicts: preview.conflicts,
+        });
+      }
+      case 'skillAdd': {
+        const url = text('url');
+        if (!url) return fail(id, RpcError.InvalidParams, 'url이 비어 있습니다.');
+        const names = await installSkills(runtime, url, fetchImpl);
+        return reply(id, { added: names, ...(await skillList()) });
+      }
+      case 'skillUpdate': {
+        const lines = await updateSkills(runtime, text('name'), fetchImpl);
+        return reply(id, { lines, ...(await skillList()) });
+      }
+      case 'skillRemove': {
+        const name = text('name');
+        if (!name) return fail(id, RpcError.InvalidParams, 'name이 비어 있습니다.');
+        await removeSkill(runtime, name);
+        return reply(id, await skillList());
+      }
+      case 'mcp':
+        return reply(id, { servers: s.mcp.status() });
+      case 'mcpReconnect':
+        return reply(id, { servers: await s.mcp.reconnect(s.tools, text('name')) });
+      case 'mcpPrompts':
+        return reply(id, { servers: await s.mcp.prompts(signal, text('server')) });
+      default: {
+        const server = text('server');
+        const prompt = text('prompt');
+        if (!server || !prompt) {
+          return fail(id, RpcError.InvalidParams, 'server와 prompt가 필요합니다.');
+        }
+        const args: Record<string, string> = {};
+        for (const [k, v] of Object.entries(record(params['args']))) {
+          if (typeof v === 'string') args[k] = v;
+        }
+        return reply(id, { text: await s.mcp.promptText(server, prompt, args, signal) });
       }
     }
   };
@@ -567,7 +669,24 @@ export async function serve(options: ServeOptions): Promise<number> {
       case 'config':
       case 'setConfig':
       case 'policy':
+      case 'usage':
         return settingsRequest(id, method, params, session);
+      case 'skills':
+      case 'skillPreview':
+      case 'skillAdd':
+      case 'skillUpdate':
+      case 'skillRemove':
+      case 'mcp':
+      case 'mcpReconnect':
+      case 'mcpPrompts':
+      case 'mcpPrompt':
+        // Skill and MCP failures are written for the person (as /skill and /mcp print them).
+        return panelRequest(id, method, params, session).catch((err: unknown) => {
+          if (err instanceof Error && !(err instanceof BlackbearError)) {
+            throw new BlackbearError(ErrorCode.ToolFailed, err.message, { cause: err });
+          }
+          throw err;
+        });
       default:
         return fail(id, RpcError.MethodNotFound, `알 수 없는 메서드입니다: ${method}`);
     }

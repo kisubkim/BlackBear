@@ -1,7 +1,15 @@
 // Copyright (c) 2026 Kisub Kim. All Rights Reserved.
 // SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
 
-import type { ConfigEntry, ModelEntry, PolicyResult, ServerEntry } from './protocol.js';
+import type {
+  ConfigEntry,
+  McpServer,
+  ModelEntry,
+  PolicyResult,
+  ServerEntry,
+  SkillEntry,
+  UsageResult,
+} from './protocol.js';
 
 /**
  * Servers and models in VS Code (ADR 0042): what the picker shows. The
@@ -125,6 +133,9 @@ export type ConfigAction =
   | { kind: 'policy' }
   | { kind: 'file' }
   | { kind: 'servers' }
+  | { kind: 'skills' }
+  | { kind: 'mcp' }
+  | { kind: 'usage' }
   | { kind: 'separator' };
 
 export interface ConfigRow {
@@ -150,6 +161,13 @@ export function configRows(settings: readonly ConfigEntry[]): ConfigRow[] {
   rows.push(
     { label: '더 보기', action: { kind: 'separator' } },
     { label: '$(server) 서버·모델…', action: { kind: 'servers' } },
+    { label: '$(book) 스킬…', action: { kind: 'skills' } },
+    { label: '$(plug) MCP 서버…', action: { kind: 'mcp' } },
+    {
+      label: '$(pulse) 사용 현황',
+      description: '모델, context, 도구, 정책, 세션',
+      action: { kind: 'usage' },
+    },
     {
       label: '$(shield) 적용 중인 정책 보기',
       description: '관리자 정책과 내 설정을 합친 결과',
@@ -189,6 +207,130 @@ export function policyDocument(policy: PolicyResult): string {
     '## 전체 (blackbear policy show 와 같음)',
     '',
     policy.text,
+    '',
+  ].join('\n');
+}
+
+// ---- Skills, MCP servers and usage (stage 3) ----
+
+export const SKILL_SOURCE_LABEL: Readonly<Record<string, string>> = {
+  admin: '회사',
+  user: '내',
+  project: '프로젝트',
+};
+
+export type SkillAction =
+  | { kind: 'skill'; skill: SkillEntry }
+  | { kind: 'add' }
+  | { kind: 'updateAll' }
+  | { kind: 'separator' };
+
+export interface SkillRow {
+  label: string;
+  description?: string;
+  detail?: string;
+  action: SkillAction;
+}
+
+/** The skills the model can read, then getting skills from an address. */
+export function skillRows(skills: readonly SkillEntry[]): SkillRow[] {
+  const rows: SkillRow[] = [
+    {
+      label:
+        skills.length === 0
+          ? '쓸 수 있는 스킬이 없습니다'
+          : `스킬 ${skills.length}개 (요청에 맞으면 모델이 스스로 읽음)`,
+      action: { kind: 'separator' },
+    },
+  ];
+  for (const skill of skills) {
+    rows.push({
+      label: skill.name,
+      description: `${SKILL_SOURCE_LABEL[skill.source] ?? skill.source}${skill.url ? ' · 주소에서 받음' : ''}`,
+      detail: skill.description,
+      action: { kind: 'skill', skill },
+    });
+  }
+  rows.push(
+    { label: '스킬 받기', action: { kind: 'separator' } },
+    {
+      label: '$(cloud-download) 주소에서 스킬 받기…',
+      description: 'SKILL.md 또는 zip 주소',
+      action: { kind: 'add' },
+    },
+  );
+  if (skills.some((s) => s.url)) {
+    rows.push({
+      label: '$(sync) 주소에서 받은 스킬 모두 다시 받기',
+      action: { kind: 'updateAll' },
+    });
+  }
+  return rows;
+}
+
+/** The request "이 스킬로 요청하기" sends, as the terminal's /skill <이름> <요청>. */
+export function skillPrompt(name: string, request: string): string {
+  const text =
+    request.trim() !== ''
+      ? request.trim()
+      : '이 스킬로 할 수 있는 일을 짧게 알려 주고 무엇을 할지 물어봐 주세요.';
+  return `use_skill 도구로 "${name}" 스킬을 먼저 읽고 그 지시를 따라 다음 요청을 처리하세요.\n\n${text}`;
+}
+
+export type McpAction =
+  { kind: 'server'; server: McpServer } | { kind: 'reconnectAll' } | { kind: 'separator' };
+
+export interface McpRow {
+  label: string;
+  description?: string;
+  detail?: string;
+  action: McpAction;
+}
+
+/** MCP servers of the admin policy: connected ones with their tools, failed ones with why. */
+export function mcpRows(servers: readonly McpServer[]): McpRow[] {
+  if (servers.length === 0) {
+    return [
+      {
+        label: 'MCP 서버가 없습니다 (관리자 정책 mcp.servers)',
+        action: { kind: 'separator' },
+      },
+    ];
+  }
+  const rows: McpRow[] = [
+    { label: `MCP 서버 ${servers.length}개 (관리자 정책)`, action: { kind: 'separator' } },
+  ];
+  for (const server of servers) {
+    const extras = [server.prompts ? '프롬프트' : '', server.resources ? '자료' : '']
+      .filter(Boolean)
+      .join('·');
+    rows.push({
+      label: `${server.error ? '$(error)' : '$(pass)'} ${server.name}`,
+      description: server.error
+        ? `연결 안 됨: ${server.error}`
+        : `${server.kind === 'stdio' ? '로컬 프로그램' : 'HTTP'} · 도구 ${server.tools.length}개${extras ? ` · ${extras}` : ''}`,
+      detail: server.description ?? server.url,
+      action: { kind: 'server', server },
+    });
+  }
+  if (servers.some((s) => s.error)) {
+    rows.push({ label: '$(refresh) 연결 안 된 서버 다시 연결', action: { kind: 'reconnectAll' } });
+  }
+  return rows;
+}
+
+/** The read-only document "사용 현황" opens (the terminal's /status). */
+export function usageDocument(usage: UsageResult): string {
+  const width = Math.max(0, ...usage.rows.map((r) => r.label.length));
+  const indent = ' '.repeat(width + 3);
+  return [
+    '# 흑곰: 사용 현황',
+    '',
+    '터미널의 /status와 같은 내용입니다. 다시 열면 새로 읽습니다.',
+    '',
+    ...usage.rows.map(
+      (r) => `${r.label.padEnd(width)} : ${r.value.split('\n').join(`\n${indent}`)}`,
+    ),
     '',
   ].join('\n');
 }
