@@ -1,7 +1,7 @@
 # OpenTelemetry Collector 예시 설정 (흑곰 텔레메트리 수집용, docs/TELEMETRY_AND_UPDATES.md)
 # - 흑곰은 OTLP/HTTP(JSON)로 보냅니다: <endpoint>/v1/traces, /v1/metrics, /v1/logs
 # - 이 예시는 받은 것을 파일로 남기고 수집기 로그에도 요약을 찍습니다.
-#   실제 운영에서는 exporters를 사내 관측 시스템(Prometheus, Jaeger/Tempo, Loki, Elastic 등)으로 바꾸세요.
+#   실제 운영에서는 exporters를 자체 관측 시스템(Prometheus, Jaeger/Tempo, Loki, Elastic 등)으로 바꾸세요.
 # - 토큰 검사: 흑곰 정책의 headersEnv(Authorization)로 보낸 값을 수집기 앞단(nginx 등)이나
 #   수집기의 인증 확장(bearertokenauth)으로 확인하세요.
 

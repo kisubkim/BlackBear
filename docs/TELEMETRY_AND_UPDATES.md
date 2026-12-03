@@ -157,7 +157,7 @@ blackbear release sign <미러 폴더> C:\BlackbearAdmin\keys\corp-2026.private.
 
 **가장 쉬운 방법: 운영 콘솔로 받기**([ADR 0036](ADR/0036-console-otlp.md)). 운영 서버 키트의 콘솔(`start-console`)이 OTLP를 받아 관리 화면 "사용 현황"에 모읍니다. 정책 `endpoint`에 콘솔 주소(예: `https://files.corp.local:8090`)를 넣으면 끝입니다. 토큰·보관 기간은 [운영 서버 가이드 6.4](SERVER_OPERATIONS.md#64-운영-콘솔-웹-화면)에 있습니다.
 
-사내 관측 시스템(Prometheus, Grafana 등)으로 보내려면 OpenTelemetry Collector(OTLP/HTTP 수신)를 사내에 하나 둡니다. 흑곰은 `<endpoint>/v1/traces`, `/v1/metrics`, `/v1/logs`로 JSON을 보냅니다.
+자체 관측 시스템(Prometheus, Grafana 등)으로 보내려면 OpenTelemetry Collector(OTLP/HTTP 수신)를 내부에 하나 둡니다. 흑곰은 `<endpoint>/v1/traces`, `/v1/metrics`, `/v1/logs`로 JSON을 보냅니다.
 
 ```bash
 # 예: Docker로 띄우기 (설정은 examples/otel-collector.example.yaml)
@@ -167,8 +167,8 @@ docker run -d --name otelcol -p 4318:4318 \
   otel/opentelemetry-collector-contrib:latest
 ```
 
-- 예시 설정은 받은 것을 파일(`/var/lib/otelcol/blackbear.jsonl`)로 남깁니다. 운영에서는 내보낼 곳을 사내 관측 시스템(Prometheus, Grafana Tempo·Loki, Elastic 등)으로 바꾸세요.
-- 사내망 밖으로 나가지 않게 사내 서버에 두세요. 정책의 `network.model.deny`에 있는 호스트로는 보내지 않습니다.
+- 예시 설정은 받은 것을 파일(`/var/lib/otelcol/blackbear.jsonl`)로 남깁니다. 운영에서는 내보낼 곳을 자체 관측 시스템(Prometheus, Grafana Tempo·Loki, Elastic 등)으로 바꾸세요.
+- 내부망 밖으로 나가지 않게 내부 서버에 두세요. 정책의 `network.model.deny`에 있는 호스트로는 보내지 않습니다.
 - `network.model.requireTls: true`인 정책이면 수집기 주소도 `https://`여야 합니다.
 
 ### 3.3 정책에 켜기

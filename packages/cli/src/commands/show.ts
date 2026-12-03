@@ -79,7 +79,7 @@ export function webLines(policy: EffectivePolicy): string[] {
   if (!search) return ['  웹 검색: 없음 (관리자 정책 web.search)'];
   return [
     `  검색 서비스: ${[search, ...search.fallbacks].map((s) => `${searchServiceLabel(s)}${s.provider === 'searxng' ? (s.engines.length > 0 ? ` (엔진 ${s.engines.join(', ')})` : ' (엔진 서버 기본값)') : ` (키 ${s.apiKeyEnv ?? ''})`}`).join(' → ')} · 결과 ${search.maxResults}개`,
-    `  페이지 열기: ${fetch.enabled ? `검색 결과·사용자 메시지의 주소만, 사내망 주소 제외, ${Math.round(fetch.maxBytes / 1000)}KB까지${fetch.deny.length > 0 ? `, 차단 ${fetch.deny.join(', ')}` : ''}` : '꺼짐'}`,
+    `  페이지 열기: ${fetch.enabled ? `검색 결과·사용자 메시지의 주소만, 내부망 주소 제외, ${Math.round(fetch.maxBytes / 1000)}KB까지${fetch.deny.length > 0 ? `, 차단 ${fetch.deny.join(', ')}` : ''}` : '꺼짐'}`,
     `  승인 규칙: ${RULE_TEXT[policy.approval.network ?? 'ask']} (모드대로 = 사용자가 /search on 하면 묻지 않음)`,
     '  ※ 사용자가 세션마다 /search on 으로 켜야 동작합니다. 검색어는 외부 검색 서버로 전송됩니다.',
   ];

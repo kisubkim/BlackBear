@@ -9,7 +9,7 @@
         { "url": "http://127.0.0.1:8000/v1", "description": "이 PC의 vLLM" },
         {
           "url": "http://10.0.0.5:8000/v1",
-          "description": "사내 vLLM (예시 주소, 실제 주소로 바꾸기)"
+          "description": "로컬 vLLM (예시 주소, 실제 주소로 바꾸기)"
         }
       ],
       "deny": [],

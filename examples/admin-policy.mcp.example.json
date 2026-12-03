@@ -5,7 +5,7 @@
       "allow": [
         {
           "url": "http://10.0.0.5:8000/v1",
-          "description": "사내 vLLM (예시 주소)"
+          "description": "로컬 vLLM (예시 주소)"
         }
       ],
       "deny": ["openai.com", "anthropic.com", "googleapis.com"],
@@ -93,13 +93,13 @@
         "url": "https://mcp.corp.local/jira/mcp",
         "category": "execute",
         "apiKeyEnv": "JIRA_MCP_TOKEN",
-        "description": "사내 Jira: 이슈 찾기·만들기 (예시 주소)"
+        "description": "Jira: 이슈 찾기·만들기 (예시 주소)"
       },
       "docs": {
         "url": "https://mcp.corp.local/docs/mcp",
         "category": "read",
         "tools": ["search_docs", "get_page"],
-        "description": "사내 문서 검색, 읽기 전용 (예시 주소)"
+        "description": "내부 문서 검색, 읽기 전용 (예시 주소)"
       },
       "local-wiki": {
         "command": "C:\\Program Files\\nodejs\\node.exe",
@@ -122,7 +122,7 @@
         },
         "platforms": ["win32"],
         "category": "read",
-        "description": "이 PC에서 띄우는 사내 위키 서버(예시: 경로와 해시는 blackbear mcp hash 로 바꿀 것)"
+        "description": "이 PC에서 띄우는 내부 위키 서버(예시: 경로와 해시는 blackbear mcp hash 로 바꿀 것)"
       }
     }
   }

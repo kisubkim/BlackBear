@@ -44,7 +44,7 @@ export async function checkMirror(base, { hash = false } = {}) {
     lines.push(`[FAIL] ${text}`);
   };
   const warn = (text) => lines.push(`[WARN] ${text}`);
-  if (url.startsWith('http://')) warn('http입니다. 사내 운영은 https를 쓰세요');
+  if (url.startsWith('http://')) warn('http입니다. 실제 운영은 https를 쓰세요');
 
   const text = async (name) => {
     const r = await get(`${url}/${name}`);
@@ -153,7 +153,7 @@ export async function checkPolicy(url, now = new Date()) {
     ok = false;
     lines.push(`[FAIL] ${text}`);
   };
-  if (url.startsWith('http://')) lines.push('[WARN] http입니다. 사내 운영은 https를 쓰세요');
+  if (url.startsWith('http://')) lines.push('[WARN] http입니다. 실제 운영은 https를 쓰세요');
   const r = await get(url);
   if (r.status >= 300 && r.status < 400) {
     fail(
@@ -225,8 +225,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
         process.stderr.write(
           [
             '인증서를 믿지 못했습니다.',
-            '- 서버 인증서를 발급한 사내 CA 인증서를 이 PC의 "신뢰할 수 있는 루트 인증 기관"(Linux: /usr/local/share/ca-certificates)에 넣으세요.',
-            '- 백신·프록시가 HTTPS를 검사하면 그 제품의 루트 인증서로 다시 서명합니다. 자체 서명 인증서는 이때 믿을 수 없는 인증서로 바뀌니, 사내 CA 인증서를 쓰세요.',
+            '- 서버 인증서를 발급한 사설 CA 인증서를 이 PC의 "신뢰할 수 있는 루트 인증 기관"(Linux: /usr/local/share/ca-certificates)에 넣으세요.',
+            '- 백신·프록시가 HTTPS를 검사하면 그 제품의 루트 인증서로 다시 서명합니다. 자체 서명 인증서는 이때 믿을 수 없는 인증서로 바뀌니, 사설 CA 인증서를 쓰세요.',
             '',
           ].join('\n'),
         );

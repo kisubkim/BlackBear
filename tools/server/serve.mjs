@@ -219,7 +219,7 @@ async function main() {
     `폴더: ${resolve(options.root)} (읽기 전용, 목록 없음, 리디렉션 없음)`,
   ];
   if (scheme === 'http') {
-    lines.push('주의: http입니다. 사내 운영은 https를 쓰세요(docs/SERVER_OPERATIONS.md).');
+    lines.push('주의: http입니다. 실제 운영은 https를 쓰세요(docs/SERVER_OPERATIONS.md).');
   }
   lines.push('끝내려면 Ctrl+C');
   process.stdout.write(`${lines.join('\n')}\n`);

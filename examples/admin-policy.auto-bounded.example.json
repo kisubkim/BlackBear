@@ -2,7 +2,7 @@
   "schemaVersion": 3,
   "network": {
     "model": {
-      "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM (예시 주소)" }],
+      "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "로컬 vLLM (예시 주소)" }],
       "deny": ["openai.com", "anthropic.com", "googleapis.com"],
       "requireTls": false
     },

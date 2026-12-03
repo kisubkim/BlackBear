@@ -62,7 +62,7 @@ function logText(): string {
     .join('');
 }
 
-const SECRET = '사내기밀질문';
+const SECRET = '기밀질문';
 const collector = (endpoint: string) => ({
   schemaVersion: 3,
   telemetry: { otlp: { endpoint, headersEnv: { authorization: 'OTEL_TOKEN' } } },

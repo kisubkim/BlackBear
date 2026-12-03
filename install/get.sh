@@ -39,7 +39,7 @@ install_policy() {
     echo "회사 정책이 이미 있습니다($PDIR/policy.json). 흑곰이 정책 서버에서 새 정책을 받아 쓰므로 그대로 둡니다."
     return 0
   fi
-  case "$pbase" in http://*) echo "주의: 정책 서버가 http입니다. 사내 운영은 https를 쓰세요." >&2 ;; esac
+  case "$pbase" in http://*) echo "주의: 정책 서버가 http입니다. 실제 운영은 https를 쓰세요." >&2 ;; esac
   for name in policy.json policy-signing.json; do
     # Like Blackbear itself: redirects are not followed (no -L), only 200 counts.
     code=$(curl -sS -o "$WORK/$name" -w '%{http_code}' "$pbase/$name" 2> /dev/null) || code=000

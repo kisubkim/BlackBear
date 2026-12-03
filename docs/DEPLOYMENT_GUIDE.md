@@ -9,7 +9,7 @@
 | 3. 검색 서비스               | 서버 관리자           | 아니요 |
 | 4. 수집기                    | 운영 담당             | 아니요 |
 | 5. 관리자 정책 만들기·서명   | 보안 담당             | 예     |
-| 6. 배포 파일 준비(사내 미러) | 배포 담당             | 권장   |
+| 6. 배포 파일 준비(내부 미러) | 배포 담당             | 권장   |
 | 7. PC 설치와 정책 배포       | 배포 담당 / 각 사용자 | 예     |
 | 8. 사용자 설정               | 각 사용자             | 예     |
 | 9. 확인                      | 배포 담당 + 사용자    | 예     |
@@ -47,13 +47,13 @@
 
 `/search on`일 때 모델이 웹을 검색하고 결과 페이지를 열 수 있게 합니다. 검색어는 외부로 나가므로 보안 담당과 함께 정하세요.
 
-| 방식                         | 준비                                                            | 정책 설정                                                                         |
-| ---------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| SearXNG (사내, 예: AIBridge) | `settings.yml`의 `search.formats`에 `json` 추가, 쓸 엔진만 켜기 | `"web": { "search": { "url": "http://<searxng>:18080", "engines": ["google"] } }` |
-| Brave Search API             | API 키 발급 → PC 환경 변수(예: `BRAVE_SEARCH_KEY`)              | `{ "provider": "brave", "apiKeyEnv": "BRAVE_SEARCH_KEY" }`                        |
-| Google 검색 API              | Programmable Search 엔진 ID(`cx`)와 API 키                      | `{ "provider": "google", "apiKeyEnv": "GOOGLE_SEARCH_KEY", "cx": "<ID>" }`        |
+| 방식                              | 준비                                                            | 정책 설정                                                                         |
+| --------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| SearXNG (자체 운영, 예: AIBridge) | `settings.yml`의 `search.formats`에 `json` 추가, 쓸 엔진만 켜기 | `"web": { "search": { "url": "http://<searxng>:18080", "engines": ["google"] } }` |
+| Brave Search API                  | API 키 발급 → PC 환경 변수(예: `BRAVE_SEARCH_KEY`)              | `{ "provider": "brave", "apiKeyEnv": "BRAVE_SEARCH_KEY" }`                        |
+| Google 검색 API                   | Programmable Search 엔진 ID(`cx`)와 API 키                      | `{ "provider": "google", "apiKeyEnv": "GOOGLE_SEARCH_KEY", "cx": "<ID>" }`        |
 
-- 사내 SearXNG를 기본으로 두고 회사 밖용으로 `web.fallback`에 Brave·Google을 두면, SearXNG에 연결되지 않을 때 다음 서비스를 씁니다.
+- 자체 SearXNG를 기본으로 두고 회사 밖용으로 `web.fallback`에 Brave·Google을 두면, SearXNG에 연결되지 않을 때 다음 서비스를 씁니다.
 - 정책의 `tools.allowed`에 `web_search`, `web_fetch`를 넣어야 합니다.
 
 ## 4. 수집기 (선택)
@@ -120,7 +120,7 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 - 정책을 바꿀 때마다 버전을 올리고, 만료 전에 다시 서명해 배포하세요. 만료 14일 전부터 사용자 화면에 경고가 나옵니다.
 - 개인 키가 유출되면 키를 새로 만들고 `policy-signing.json`을 바꿔 배포하세요.
 
-## 6. 배포 파일 준비 (사내 미러)
+## 6. 배포 파일 준비 (내부 미러)
 
 릴리스 파일은 다음과 같습니다(`npm run package:msi` 또는 GitHub 릴리스).
 
@@ -133,7 +133,7 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 | `Blackbear-<버전>-server-kit.zip`·`.tar.gz`                 | 운영 서버 키트(미러·정책 서버)                     |
 | `SHA256SUMS.txt`                                            | 위 파일들의 체크섬                                 |
 
-**한 줄 설치용 사내 미러와 정책 서버**: [운영 서버 가이드](SERVER_OPERATIONS.md)를 따릅니다. 서버에 운영 서버 키트를 풀고, 릴리스 파일을 받아 `make-mirror`로 미러를 채운 뒤, 흑곰 자체 서버·IIS·nginx 중 하나로 https로 내줍니다(Windows·Linux 모두).
+**한 줄 설치용 내부 미러와 정책 서버**: [운영 서버 가이드](SERVER_OPERATIONS.md)를 따릅니다. 서버에 운영 서버 키트를 풀고, 릴리스 파일을 받아 `make-mirror`로 미러를 채운 뒤, 흑곰 자체 서버·IIS·nginx 중 하나로 https로 내줍니다(Windows·Linux 모두).
 
 - 개발 PC에서는 `npm run mirror -- https://files.corp.local/blackbear`로 `dist/mirror` 폴더를 만들어 웹 서버의 그 주소 폴더에 그대로 올려도 됩니다.
   - 위 파일들, `latest.txt`(최신 버전 번호), 미러 주소가 들어 있는 `get.ps1`·`get.sh`가 들어 있습니다.
@@ -171,12 +171,12 @@ msiexec /i Blackbear-0.3.0-x64.msi /qn ALLUSERS=1
 
 ```powershell
 irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 | iex
-# 사내 미러(운영 서버 키트의 make-mirror 로 만든 폴더):
+# 내부 미러(운영 서버 키트의 make-mirror 로 만든 폴더):
 irm https://files.corp.local/blackbear/mirror/get.ps1 | iex
 ```
 
 - 사용자 단위로 설치합니다(`%LOCALAPPDATA%\Programs\Blackbear`, 사용자 PATH). 프로그램 설치에는 관리자 권한이 필요 없습니다.
-- 사내 미러의 한 줄 설치는 **정책 서버의 정책도 함께 설치**합니다. 정책은 PC 전체에 적용되어 Windows 승인 창(Linux는 sudo)이 뜹니다. 승인하지 못하면 프로그램만 설치되고, 관리자가 정책만 설치하는 명령이 안내됩니다([운영 서버 가이드 6.3](SERVER_OPERATIONS.md#63-한-줄-설치로-정책까지-설치)).
+- 내부 미러의 한 줄 설치는 **정책 서버의 정책도 함께 설치**합니다. 정책은 PC 전체에 적용되어 Windows 승인 창(Linux는 sudo)이 뜹니다. 승인하지 못하면 프로그램만 설치되고, 관리자가 정책만 설치하는 명령이 안내됩니다([운영 서버 가이드 6.3](SERVER_OPERATIONS.md#63-한-줄-설치로-정책까지-설치)).
 - **PC 전체 설치(MSI)가 있는 PC**: MSI는 시스템 PATH에 들어가고 Windows는 시스템 PATH를 사용자 PATH보다 먼저 찾으므로, 사용자 설치를 더해도 MSI 쪽 흑곰이 실행됩니다. 그래서 한 줄 설치는 MSI가 있으면 사용자 설치 대신 미러의 MSI(체크섬 확인)로 PC 전체 설치를 올립니다(관리자 승인). 미러에 MSI가 있어야 합니다. 승인하지 못하면 아무것도 바꾸지 않고 관리자에게 요청할 명령을 보여 줍니다. MSI가 최신이 되면, 그동안 쓰이지 않던 사용자 설치(`%LOCALAPPDATA%\Programs\Blackbear`)는 지웁니다(설정·세션·로그는 남김). MSI 설치는 한 줄 설치가 지우지 않습니다.
 - 정책을 직접 배포할 때는 zip 안의 `install-policy.cmd policy.json [policy-signing.json]`를 관리자 권한으로 실행합니다.
 
@@ -185,7 +185,7 @@ irm https://files.corp.local/blackbear/mirror/get.ps1 | iex
 ```bash
 curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh | sh
 sudo ./install-policy.sh policy.json policy-signing.json   # tar.gz 안의 스크립트, /etc/blackbear
-# 사내 미러: 정책 서버의 정책도 함께 설치(sudo 암호를 물음)
+# 내부 미러: 정책 서버의 정책도 함께 설치(sudo 암호를 물음)
 curl -fsSL https://files.corp.local/blackbear/mirror/get.sh | sh
 ```
 
@@ -198,7 +198,7 @@ curl -fsSL https://files.corp.local/blackbear/mirror/get.sh | sh
 
 ```
 /server add                                  # 입력 창에서 주소·이름·모델 등을 넣어 서버 등록(정책이 허용한 주소만)
-/server add http://10.0.0.5:8000 사내vllm     # 한 줄로 등록
+/server add http://10.0.0.5:8000 local-vllm     # 한 줄로 등록
 /model                                       # 모델 고르기
 /config                                      # 내 설정(호출 한도, 시간 제한, 시작 모드, 보관 기간)을 입력 창에서
 ```

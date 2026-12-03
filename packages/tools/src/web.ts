@@ -391,7 +391,7 @@ async function checkTarget(web: WebAccess, url: URL): Promise<{ address: string;
     throw failed(`주소를 찾을 수 없습니다: ${host}`);
   }
   if (!web.addressAllowed(resolved.address)) {
-    throw failed('사내망·내부 주소는 열 수 없습니다.');
+    throw failed('내부망·내부 주소는 열 수 없습니다.');
   }
   return resolved;
 }

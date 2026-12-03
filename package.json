@@ -2,7 +2,7 @@
   "name": "blackbear-monorepo",
   "version": "0.1.0",
   "private": true,
-  "description": "Blackbear: 사내 로컬 LLM용 터미널 코딩 에이전트 (Phase 1)",
+  "description": "Blackbear: 로컬 LLM용 터미널 코딩 에이전트 (Phase 1)",
   "license": "MIT",
   "type": "module",
   "workspaces": [

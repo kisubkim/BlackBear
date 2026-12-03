@@ -157,7 +157,7 @@ function Install-CompanyPolicy([string]$Pkg, [string]$Work) {
     Write-Host "회사 정책이 이미 있습니다($installed). 흑곰이 정책 서버에서 새 정책을 받아 쓰므로 그대로 둡니다."
     return $true
   }
-  if ($pbase.StartsWith('http://')) { Write-Host '주의: 정책 서버가 http입니다. 사내 운영은 https를 쓰세요.' -ForegroundColor Yellow }
+  if ($pbase.StartsWith('http://')) { Write-Host '주의: 정책 서버가 http입니다. 실제 운영은 https를 쓰세요.' -ForegroundColor Yellow }
   $files = @{}
   foreach ($name in 'policy.json', 'policy-signing.json') {
     $file = Join-Path $Work $name

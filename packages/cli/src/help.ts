@@ -15,7 +15,7 @@ const GLOBAL = `전역 옵션:
   -h, --help             도움말
   -v, --version          버전`;
 
-const MAIN = `blackbear - 사내 로컬 LLM용 터미널 코딩 에이전트
+const MAIN = `blackbear - 로컬 LLM용 터미널 코딩 에이전트
 
 사용법:
   blackbear [옵션]                 대화형 TUI 시작
@@ -97,7 +97,7 @@ vLLM은 context 길이를 알려 주고, Ollama·llama.cpp는 context=<토큰 �
   update: `blackbear update
 blackbear update check
 
-관리자 정책 updates가 켜져 있을 때 사내 미러(updates.source)에서 새 버전을 확인합니다.
+관리자 정책 updates가 켜져 있을 때 내부 미러(updates.source)에서 새 버전을 확인합니다.
 check는 확인만 하고, update는 받아서 확인(서명된 release.json 또는 체크섬)한 뒤
 흑곰이 끝나면 사용자 설치 폴더에 설치합니다(MSI로 설치했으면 새 MSI로). 지금보다 높은 버전만 설치합니다.
 PC 전체 설치(Program Files)는 관리자 배포로 업데이트되므로 설치하지 않습니다.

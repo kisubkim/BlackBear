@@ -247,7 +247,7 @@ describe('web_fetch (ADR 0009)', () => {
     rememberUrls(access(), '');
     const strict = access({ addressAllowed: isPublicAddress });
     rememberUrls(strict, `${base}/page`);
-    expect(await failure(run(webFetchTool, { url: `${base}/page` }, strict))).toContain('사내망');
+    expect(await failure(run(webFetchTool, { url: `${base}/page` }, strict))).toContain('내부망');
     const denied = access({ fetch: { enabled: true, deny: ['example.com'], maxBytes: 1000 } });
     rememberUrls(denied, 'https://docs.example.com/a');
     expect(

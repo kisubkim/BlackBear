@@ -133,7 +133,7 @@ L1은 흑곰 자체를 우회하는 프로그램을 막지 못합니다. 정책�
 - 질문 없이 진행합니다(모드를 고른 것이 웹 검색 동의). 관리자가 `approval.network`·`write`를 `ask`로 두면 그대로 묻습니다.
 - 들어가거나 나올 때 새 대화로 시작합니다. 작업 폴더에서 읽은 내용이 검색어로 나가거나, 웹 페이지의 글(프롬프트 인젝션)이 쓰기·명령 도구가 있는 대화에 남지 않게 하려는 것입니다.
 - `web.search`가 없으면 고를 수 없습니다. `modes.allowed`를 적지 않은 정책은 이 모드도 허용하고, 적은 정책은 `"research"`를 넣어야 합니다.
-- 사내 자료는 범위가 아닙니다(페이지 열기는 사내망 주소를 거부).
+- 내부 자료는 범위가 아닙니다(페이지 열기는 내부망 주소를 거부).
 
 ### `files.deny`: 민감 파일
 
@@ -175,7 +175,7 @@ AppContainer의 허용 목록(0.8.2부터, [ADR 0021](ADR/0021-boundaries-instea
 - 명령에는 `HTTP_PROXY`·`HTTPS_PROXY`가 컨테이너 안 전달기 주소로 설정됩니다. npm, pip, git, curl처럼 이 환경 변수를 따르는 도구는 `allow`의 주소에만 나갑니다. 따르지 않는 도구는 네트워크가 없는 것처럼 실패합니다(예: 시스템 프록시 설정을 보는 Windows PowerShell 5.1의 `Invoke-WebRequest`).
 - 허용 목록 검사와 `unlisted`(묻기/거부)는 컨테이너 밖 프록시가 합니다. 파이프는 실행마다 새 이름이고, 열 수 있는 것은 현재 사용자와 그 작업 폴더의 컨테이너뿐입니다. 관리자 권한은 필요 없습니다.
 - `hostPorts`(이 PC의 포트 전달)는 AppContainer에서 지원하지 않습니다. 컨테이너가 이 PC와 같은 포트 공간을 쓰기 때문입니다. 필요하면 WSL 격리를 쓰세요.
-- 사내 프록시나 백신이 HTTPS를 가로채는 환경에서는 도구가 그 루트 인증서를 믿어야 합니다(npm `cafile`, pip `cert` 등). 흑곰이 인증서를 바꾸지는 않습니다.
+- 기업 프록시나 백신이 HTTPS를 가로채는 환경에서는 도구가 그 루트 인증서를 믿어야 합니다(npm `cafile`, pip `cert` 등). 흑곰이 인증서를 바꾸지는 않습니다.
 
 | 항목       | 기본   | 설명                                                                                                       |
 | ---------- | ------ | ---------------------------------------------------------------------------------------------------------- |
@@ -193,7 +193,7 @@ AppContainer의 허용 목록(0.8.2부터, [ADR 0021](ADR/0021-boundaries-instea
 
 | 항목                                                     | 설명                                                  |
 | -------------------------------------------------------- | ----------------------------------------------------- |
-| `search.provider`                                        | `searxng`(사내 서버, `url` 필요) / `brave` / `google` |
+| `search.provider`                                        | `searxng`(내부 서버, `url` 필요) / `brave` / `google` |
 | `search.url`, `engines`, `apiKeyEnv`, `cx`, `maxResults` | 서비스별 설정. API 키는 **환경 변수 이름**만 적음     |
 | `fallback`                                               | 앞 서비스가 실패하면 차례로 쓸 서비스(최대 3)         |
 | `fetch.enabled`                                          | 검색 결과·사용자가 준 주소의 페이지 열기(기본 true)   |
@@ -312,7 +312,7 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 
 ### 3.7 모든 기능 허용 (시험용, 보안상 가장 위험)
 
-[`examples/admin-policy.allow-all.example.json`](../examples/admin-policy.allow-all.example.json)은 정책에 있는 스위치를 모두 연 예시입니다. 어떤 항목을 어떻게 적어야 기능이 열리는지 찾을 때, 그리고 혼자 쓰는 시험 PC에서 기능을 확인할 때 씁니다. **사내 배포용이 아닙니다.** 배포할 정책은 [`admin-policy.example.json`](../examples/admin-policy.example.json)이나, 묻지 않고 계속 진행하게 하려면 [3.8](#38-묻지-않고-계속-진행-경계-안에서-권장)에서 시작하고, 필요한 부분만 이 파일에서 가져오세요.
+[`examples/admin-policy.allow-all.example.json`](../examples/admin-policy.allow-all.example.json)은 정책에 있는 스위치를 모두 연 예시입니다. 어떤 항목을 어떻게 적어야 기능이 열리는지 찾을 때, 그리고 혼자 쓰는 시험 PC에서 기능을 확인할 때 씁니다. **기업 배포용이 아닙니다.** 배포할 정책은 [`admin-policy.example.json`](../examples/admin-policy.example.json)이나, 묻지 않고 계속 진행하게 하려면 [3.8](#38-묻지-않고-계속-진행-경계-안에서-권장)에서 시작하고, 필요한 부분만 이 파일에서 가져오세요.
 
 `blackbear policy check`와 `blackbear doctor`는 이 파일에 "위험한 조합" 경고를 표시합니다(자동 모드 + 격리 없는 명령 실행).
 
@@ -326,7 +326,7 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 | `execution`          | `shell: enabled`, `isolation: ["none"]`               | **격리 없음(L0)**: 명령이 PC의 모든 파일과 네트워크에 닿음. 화면에 빨간 "격리 없음"이 표시됨    |
 | `execution.sandbox`  | `.git` 쓰기, 홈 폴더 보임                             | 격리를 쓸 때(`isolation`에 `wsl` 등을 넣었을 때) 가장 넓은 값                                   |
 | `network.tools`      | `allowlist`(npm, PyPI, GitHub), 5432, 목록 밖은 `ask` | 격리 없음에서는 쓰이지 않음. 격리로 바꿨을 때 명령이 나갈 수 있는 곳과 목록 밖 주소 묻기의 예시 |
-| `network.model`      | 이 PC의 Ollama·llama.cpp·vLLM, 사내 예시              | 모델 서버는 적은 주소만 허용(와일드카드 없음). `10.0.0.5`는 실제 주소로 바꾸기                  |
+| `network.model`      | 이 PC의 Ollama·llama.cpp·vLLM, 내부 예시              | 모델 서버는 적은 주소만 허용(와일드카드 없음). `10.0.0.5`는 실제 주소로 바꾸기                  |
 | `web`                | 이 PC의 SearXNG(`127.0.0.1:18080`)                    | 검색어가 검색 서버를 거쳐 밖으로 나감. 사용자가 `/search on`을 해야 동작                        |
 | `files.deny`         | 비움                                                  | 내장 민감 파일 목록(`.env`, 키 파일 등)은 그대로 막힘                                           |
 | `session`, `logging` | 보관 3650일                                           | 대화와 로그가 PC에 오래 남음                                                                    |
@@ -334,7 +334,7 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 
 이 파일로도 열리지 않는 것:
 
-- 내장 잠금: 민감 파일 목록, 비밀값 가리기, 페이지 열기는 검색 결과·사용자 메시지의 주소만, 사내망 주소의 페이지 열기 거부
+- 내장 잠금: 민감 파일 목록, 비밀값 가리기, 페이지 열기는 검색 결과·사용자 메시지의 주소만, 내부망 주소의 페이지 열기 거부
 - 설정 없이 켜지지 않는 것: 업데이트(`updates`, 미러 주소가 필요), 수집기 전송(`telemetry.otlp`), 대체 검색 서비스(`web.fallback`, API 키 필요)
 - 사용자는 여전히 자기 설정으로 좁힐 수만 있습니다.
 
@@ -350,15 +350,15 @@ WSL 없이 Windows 명령과 PowerShell을 격리해 실행합니다.
 | --------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | `modes`         | 자동 모드까지 허용, 모든 범주 `allow`         | 자동 모드에서 읽기·쓰기·커밋·명령·웹을 묻지 않고 진행                                                    |
 | `execution`     | `isolation: ["wsl", "appcontainer", "linux"]` | 명령은 **항상 격리 안에서** 실행. `none`(격리 없음)은 넣지 않음                                          |
-| `network.tools` | `allowlist`에 사내 미러만                     | 명령은 사내 미러에만 나감(WSL·Linux는 중계기, AppContainer는 프록시). 그 밖의 주소는 묻지 않고 거부      |
-| `network.model` | 사내 LLM 서버만                               | 대화 내용은 사내 서버로만 감                                                                             |
-| `web`           | 사내 SearXNG                                  | 사용자가 `/search on`을 하면 검색어가 SearXNG를 거쳐 밖으로 나감. 열 수 있는 페이지는 검색 결과의 주소뿐 |
+| `network.tools` | `allowlist`에 내부 미러만                     | 명령은 내부 미러에만 나감(WSL·Linux는 중계기, AppContainer는 프록시). 그 밖의 주소는 묻지 않고 거부      |
+| `network.model` | 로컬 LLM 서버만                               | 대화 내용은 내부 서버로만 감                                                                             |
+| `web`           | 자체 SearXNG                                  | 사용자가 `/search on`을 하면 검색어가 SearXNG를 거쳐 밖으로 나감. 열 수 있는 페이지는 검색 결과의 주소뿐 |
 | `agent`         | 호출 한도 없음, `askToContinue: true`         | 진전이 없을 때(같은 동작 반복, 연속 실패)만 계속할지 물음                                                |
 
 Windows에서 실행 위치 고르기:
 
-- **WSL(기본)**: 패키지 설치처럼 네트워크가 필요한 명령도 사내 미러로 실행됩니다. PC 준비는 [3.3](#33-명령-실행-허용-wsl-격리)을 보세요.
-- **AppContainer**: WSL이 없는 PC용입니다. 0.8.2부터 같은 허용 목록으로 사내 미러에 나갈 수 있어(프록시를 따르는 도구만), 패키지 설치도 됩니다. 사용자가 `/sandbox use appcontainer`로 고르고, 쓰는 도구 폴더(Node, Python 등)를 `sandbox.readable`에 넣습니다([3.4](#34-격리된-powershell-appcontainer)).
+- **WSL(기본)**: 패키지 설치처럼 네트워크가 필요한 명령도 내부 미러로 실행됩니다. PC 준비는 [3.3](#33-명령-실행-허용-wsl-격리)을 보세요.
+- **AppContainer**: WSL이 없는 PC용입니다. 0.8.2부터 같은 허용 목록으로 내부 미러에 나갈 수 있어(프록시를 따르는 도구만), 패키지 설치도 됩니다. 사용자가 `/sandbox use appcontainer`로 고르고, 쓰는 도구 폴더(Node, Python 등)를 `sandbox.readable`에 넣습니다([3.4](#34-격리된-powershell-appcontainer)).
 - WSL 격리를 쓸 수 없는 PC에서 WSL이 기본이면 명령 실행이 실패합니다. 그런 PC가 많으면 `isolation`을 `["appcontainer"]`로 두세요.
 
 모델이 막힌 곳에 계속 부딪히지 않도록, 차단된 도구와 명령의 연결 오류에는 "같은 시도를 되풀이하지 말라"는 안내가 붙고, 기본 시스템 프롬프트도 같은 내용을 알립니다. 그래도 차단이 되풀이되면 진전 감지가 계속할지 묻습니다.
@@ -449,7 +449,7 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 1 2027-
 | ------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------- |
 | A. 배포 도구로 파일 배포  | Intune(Win32 앱·스크립트)·SCCM(패키지)·GPO(파일 기본 설정)로 `policy.json`을 `C:\ProgramData\Blackbear\`에 복사 | 이미 배포 도구가 있는 회사   |
 | B. MSI와 함께             | 새 버전 MSI를 배포할 때 `POLICYDIR`을 함께 지정                                                                 | 버전 업데이트와 함께 바꿀 때 |
-| C. 예약 작업으로 가져오기 | SYSTEM 예약 작업이 사내 파일 서버에서 주기적으로 `policy.json`을 복사                                           | 배포 도구가 없는 회사        |
+| C. 예약 작업으로 가져오기 | SYSTEM 예약 작업이 내부 파일 서버에서 주기적으로 `policy.json`을 복사                                           | 배포 도구가 없는 회사        |
 | D. Linux                  | 구성 관리 도구(Ansible 등)나 root cron으로 `/etc/blackbear/policy.json` 교체                                    | Linux PC                     |
 
 **C. 예약 작업 예** (Windows, 관리자 PowerShell에서 한 번 등록):
@@ -476,7 +476,7 @@ Register-ScheduledTask -TaskName 'Blackbear policy sync' -Action $action -Trigge
 
 ### 6.3 흑곰이 정책 서버에서 직접 받기 (ADR 0016)
 
-사내 웹 서버에 서명된 정책 파일 하나를 올려 두면, 각 PC의 흑곰이 시작할 때 받아 옵니다. 서버 프로그램은 필요 없습니다(정적 파일). 서버를 띄우고 정책을 올리는 방법(Windows·Linux, IIS·nginx·흑곰 자체 서버, https)은 [운영 서버 가이드](SERVER_OPERATIONS.md)에 있습니다.
+내부 웹 서버에 서명된 정책 파일 하나를 올려 두면, 각 PC의 흑곰이 시작할 때 받아 옵니다. 서버 프로그램은 필요 없습니다(정적 파일). 서버를 띄우고 정책을 올리는 방법(Windows·Linux, IIS·nginx·흑곰 자체 서버, https)은 [운영 서버 가이드](SERVER_OPERATIONS.md)에 있습니다.
 
 1. 정책 서버 주소를 **서명 공개 키 파일**(`policy-signing.json`)에 넣어 배포합니다(처음 한 번, MSI `POLICYDIR`이나 배포 도구로):
 
@@ -509,10 +509,10 @@ Register-ScheduledTask -TaskName 'Blackbear policy sync' -Action $action -Trigge
 | 설치 방식    | 업데이트 방법                                                                                                                              |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | MSI, PC 전체 | 새 버전 MSI를 같은 방식(배포 도구 또는 `msiexec /i ... /qn`)으로 배포. 이전 버전은 자동으로 교체되고, 낮은 버전으로 되돌리는 설치는 거부됨 |
-| 사용자 설치  | 정책 `updates`가 켜져 있으면 흑곰이 스스로(사용자 MSI는 새 MSI로). 또는 한 줄 설치를 다시 실행(사내 미러의 `latest.txt`가 가리키는 버전)   |
+| 사용자 설치  | 정책 `updates`가 켜져 있으면 흑곰이 스스로(사용자 MSI는 새 MSI로). 또는 한 줄 설치를 다시 실행(내부 미러의 `latest.txt`가 가리키는 버전)   |
 | Linux        | 한 줄 설치 재실행 또는 구성 관리 도구로 tar.gz 배포                                                                                        |
 
-**사내 미러 만들기**: 운영 서버 키트(릴리스의 `server-kit.zip`)의 `make-mirror`로 릴리스 파일에서 바로 만들 수 있습니다. 서버 실행, https, IIS·nginx, 자동 시작은 [운영 서버 가이드](SERVER_OPERATIONS.md)를 따르세요. 개발 PC(저장소)에서는 다음처럼 미러 폴더를 만들어 웹 서버 한 폴더(예: `https://files.corp.local/blackbear/`)에 그대로 올립니다.
+**내부 미러 만들기**: 운영 서버 키트(릴리스의 `server-kit.zip`)의 `make-mirror`로 릴리스 파일에서 바로 만들 수 있습니다. 서버 실행, https, IIS·nginx, 자동 시작은 [운영 서버 가이드](SERVER_OPERATIONS.md)를 따르세요. 개발 PC(저장소)에서는 다음처럼 미러 폴더를 만들어 웹 서버 한 폴더(예: `https://files.corp.local/blackbear/`)에 그대로 올립니다.
 
 ```bash
 npm run package:msi                                            # dist/release 에 배포 파일
@@ -537,7 +537,7 @@ npm run mirror -- https://files.corp.local/blackbear          # dist/mirror 에 
 
 ### 7.2 흑곰이 스스로 확인·설치 (`updates`, ADR 0015)
 
-흑곰은 사내 미러에서 새 버전을 확인합니다. 정책에 `updates`를 적지 않아도 `policy-signing.json`에 미러(`updates.source`, `prepare-policy`가 넣음)가 있으면 **자동 설치(`auto`)가 기본**입니다([ADR 0028](ADR/0028-update-notice-default.md)). 미러가 없거나 `"mode": "off"`면 흑곰은 업데이트를 찾으러 어디에도 접속하지 않습니다. 처음부터 순서대로 하는 방법은 [텔레메트리·업데이트 설정 가이드](TELEMETRY_AND_UPDATES.md)에 있습니다.
+흑곰은 내부 미러에서 새 버전을 확인합니다. 정책에 `updates`를 적지 않아도 `policy-signing.json`에 미러(`updates.source`, `prepare-policy`가 넣음)가 있으면 **자동 설치(`auto`)가 기본**입니다([ADR 0028](ADR/0028-update-notice-default.md)). 미러가 없거나 `"mode": "off"`면 흑곰은 업데이트를 찾으러 어디에도 접속하지 않습니다. 처음부터 순서대로 하는 방법은 [텔레메트리·업데이트 설정 가이드](TELEMETRY_AND_UPDATES.md)에 있습니다.
 
 ```json
 "updates": {
@@ -631,16 +631,16 @@ MSI로 배포한 회사는 `mode: "notify"`로 새 버전 소식만 알리고, �
 
 ### 자주 나오는 문제
 
-| 증상                                              | 원인과 조치                                                                                                                                                                                                                             |
-| ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "관리자 정책이 없어 기본 거부"                    | 정책 경로·파일 이름 확인                                                                                                                                                                                                                |
-| "비관리형" 경고                                   | 정책 폴더를 일반 사용자가 쓸 수 있음. MSI·`install-policy`·SYSTEM 작업으로 다시 배포                                                                                                                                                    |
-| "서명이 일치하지 않습니다"                        | 전달 중 파일이 바뀌었거나 다른 키로 서명. 다시 서명해 배포                                                                                                                                                                              |
-| "만료"                                            | 다시 서명(버전 올림)해 배포. 만료 14일 전부터 경고가 뜸                                                                                                                                                                                 |
-| "버전이 낮음"(rollback)                           | 예전 파일이 배포됨. 최신 서명 파일로 교체                                                                                                                                                                                               |
-| 정책을 바꿨는데 그대로                            | 흑곰을 다시 시작하지 않음, 또는 예약 작업이 아직 돌지 않음                                                                                                                                                                              |
-| 명령 실행이 안 됨                                 | `execution.shell: "enabled"`, `tools.allowed`에 `run_command`, 모드가 Plan이 아님, `doctor`의 격리 항목                                                                                                                                 |
-| AppContainer 명령이 사내 앱과 충돌(드라이브 문자) | 흑곰은 쓰고 있는 문자와 **기억된 네트워크 드라이브**(연결이 끊겨 있어도)는 쓰지 않고 R:부터 고릅니다. 사내 앱이 그때그때 만드는 문자와 겹치면, 환경 변수 `BLACKBEAR_APPCONTAINER_DRIVES`로 쓸 문자를 정하세요(예: `PQ`, 그 문자들만 씀) |
-| AppContainer에서 도구(node 등)를 못 찾음          | `sandbox.readable`에 설치 폴더 추가, `C:\Program Files` 아래면 한 번 권한 부여([README](../README.md#명령-실행-run_command-adr-0006))                                                                                                   |
+| 증상                                                | 원인과 조치                                                                                                                                                                                                                               |
+| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "관리자 정책이 없어 기본 거부"                      | 정책 경로·파일 이름 확인                                                                                                                                                                                                                  |
+| "비관리형" 경고                                     | 정책 폴더를 일반 사용자가 쓸 수 있음. MSI·`install-policy`·SYSTEM 작업으로 다시 배포                                                                                                                                                      |
+| "서명이 일치하지 않습니다"                          | 전달 중 파일이 바뀌었거나 다른 키로 서명. 다시 서명해 배포                                                                                                                                                                                |
+| "만료"                                              | 다시 서명(버전 올림)해 배포. 만료 14일 전부터 경고가 뜸                                                                                                                                                                                   |
+| "버전이 낮음"(rollback)                             | 예전 파일이 배포됨. 최신 서명 파일로 교체                                                                                                                                                                                                 |
+| 정책을 바꿨는데 그대로                              | 흑곰을 다시 시작하지 않음, 또는 예약 작업이 아직 돌지 않음                                                                                                                                                                                |
+| 명령 실행이 안 됨                                   | `execution.shell: "enabled"`, `tools.allowed`에 `run_command`, 모드가 Plan이 아님, `doctor`의 격리 항목                                                                                                                                   |
+| AppContainer 명령이 업무용 앱과 충돌(드라이브 문자) | 흑곰은 쓰고 있는 문자와 **기억된 네트워크 드라이브**(연결이 끊겨 있어도)는 쓰지 않고 R:부터 고릅니다. 업무용 앱이 그때그때 만드는 문자와 겹치면, 환경 변수 `BLACKBEAR_APPCONTAINER_DRIVES`로 쓸 문자를 정하세요(예: `PQ`, 그 문자들만 씀) |
+| AppContainer에서 도구(node 등)를 못 찾음            | `sandbox.readable`에 설치 폴더 추가, `C:\Program Files` 아래면 한 번 권한 부여([README](../README.md#명령-실행-run_command-adr-0006))                                                                                                     |
 
 사용자에게 문제를 받을 때는 `blackbear doctor` 결과와 화면의 오류 코드(`BB_...`)를 받으세요. 로그에는 대화 내용이 없으므로 그대로 받아도 됩니다.

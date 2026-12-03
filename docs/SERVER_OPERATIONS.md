@@ -1,4 +1,4 @@
-# 운영 서버 가이드: 사내 미러와 정책 서버
+# 운영 서버 가이드: 내부 미러와 정책 서버
 
 흑곰을 회사에 퍼뜨리고 관리하는 데 쓰는 서버 두 가지를 실제로 띄우고 운영하는 방법입니다. 정책의 내용과 서명은 [관리자 매뉴얼](ADMIN_GUIDE.md)에, PC 쪽 설치는 [배포 가이드](DEPLOYMENT_GUIDE.md)에 있습니다.
 
@@ -38,7 +38,7 @@
 | Windows 서버, IIS 없이               | 흑곰 자체 서버 + https + 부팅 시 자동 실행                                             | 4.2, 4.3 |
 | Linux 서버, 웹 서버 표준이 nginx     | **nginx + https**                                                                      | 5.4      |
 | Linux 서버, 웹 서버 없이             | 흑곰 자체 서버(node 또는 python) + https + systemd                                     | 5.2, 5.3 |
-| 이미 사내 웹·파일 서버가 있음        | 그 서버의 한 폴더에 `mirror`, `policy`를 올리고 1.1의 규칙만 맞춤(7장의 점검으로 확인) | 7        |
+| 이미 내부 웹·파일 서버가 있음        | 그 서버의 한 폴더에 `mirror`, `policy`를 올리고 1.1의 규칙만 맞춤(7장의 점검으로 확인) | 7        |
 
 어느 구성이든 **운영 콘솔**(6.4)을 옆에 띄우면 정책 요약·통계·파일 목록을 웹에서 보고, 정책과 config.json을 웹 양식으로 만들 수 있습니다.
 
@@ -125,7 +125,7 @@ Node.js: 흑곰을 서버에 설치하면 함께 들어 있습니다(Windows `no
 
 > 처음이라면 [https 설정 가이드](HTTPS_SETUP.md)를 순서대로 따라 하세요.
 
-인증서는 **사내 CA가 서버 이름으로 발급한 것**을 씁니다(8장). 두 가지 형식을 받습니다.
+인증서는 **사설 CA가 서버 이름으로 발급한 것**을 씁니다(8장). 두 가지 형식을 받습니다.
 
 - **PFX**(Windows에서 흔함): `settings.ps1`에 `$BB_PFX = 'C:\BlackbearServer\certs\server.pfx'`. 암호는 파일에 적지 않고 **시스템 환경 변수** `BB_PFX_PASSWORD`(`$BB_PFX_PASSWORD_ENV`로 이름 변경 가능)에 둡니다.
 
@@ -162,7 +162,7 @@ install-autostart.cmd -OpenFirewall
 
 IIS는 인증서를 Windows 인증서 저장소에서 쓰므로 키 파일이나 암호를 따로 다루지 않아도 됩니다.
 
-1. 인증서를 **로컬 컴퓨터\개인** 저장소에 가져옵니다(사내 CA가 준 PFX를 두 번 눌러 "로컬 컴퓨터"로 가져오기, 또는 `certlm.msc`). 지문(Thumbprint)을 적어 둡니다.
+1. 인증서를 **로컬 컴퓨터\개인** 저장소에 가져옵니다(사설 CA가 준 PFX를 두 번 눌러 "로컬 컴퓨터"로 가져오기, 또는 `certlm.msc`). 지문(Thumbprint)을 적어 둡니다.
 2. 관리자 명령 프롬프트에서:
 
    ```bat
@@ -407,7 +407,7 @@ sudo ./install-service.sh --console      # systemd(blackbear-console)
 
 1. 정책 `telemetry.otlp.endpoint`에 콘솔 주소를 넣고 배포합니다. 예: `"endpoint": "https://files.corp.local:8090"`([텔레메트리 가이드 3장](TELEMETRY_AND_UPDATES.md#3-텔레메트리-opentelemetry)). PC는 1분마다 보냅니다.
 2. (권장) 토큰: 서버에 환경 변수(예: `BB_OTLP_TOKEN`)를 두고 `BB_CONSOLE_OTLP_TOKEN_ENV = 'BB_OTLP_TOKEN'`. PC에는 정책 `"headersEnv": { "Authorization": "BLACKBEAR_OTEL_TOKEN" }`과 환경 변수 `BLACKBEAR_OTEL_TOKEN=Bearer <같은 토큰>`.
-3. 자체 서명 인증서(`BB_CONSOLE_AUTO_CERT`)로 띄웠다면 PC가 그 인증서를 믿어야 https로 보낼 수 있습니다(`console.cer`을 PC 신뢰 목록에, 또는 사내 CA 인증서 사용).
+3. 자체 서명 인증서(`BB_CONSOLE_AUTO_CERT`)로 띄웠다면 PC가 그 인증서를 믿어야 https로 보낼 수 있습니다(`console.cer`을 PC 신뢰 목록에, 또는 사설 CA 인증서 사용).
 
 | 설정                        | 뜻                                                                       |
 | --------------------------- | ------------------------------------------------------------------------ |
@@ -447,7 +447,7 @@ check-server.cmd -Hash                       :: Windows, BB_PUBLIC_URL 기준
 | 증상                                                             | 원인과 해결                                                                                                               |
 | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | 흑곰: "정책 서버가 다른 주소로 보내려 해서 따르지 않았습니다"    | 서버가 리디렉션함(http→https, 끝의 `/` 붙이기, 로드밸런서). `remote.url`·`updates.source`에 **최종 https 주소**를 씀      |
-| 인증서 오류(`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `SELF_SIGNED` 등) | 8장. 사내 CA 인증서가 PC의 신뢰 저장소에 있어야 함. 백신·프록시의 HTTPS 검사도 확인                                       |
+| 인증서 오류(`UNABLE_TO_VERIFY_LEAF_SIGNATURE`, `SELF_SIGNED` 등) | 8장. 사설 CA 인증서가 PC의 신뢰 저장소에 있어야 함. 백신·프록시의 HTTPS 검사도 확인                                       |
 | IIS 404.3                                                        | MIME 형식이 없음. 키트의 `web.config`가 `BB_ROOT`에 있는지 확인                                                           |
 | IIS 403.14, nginx 403(폴더 주소)                                 | 정상. 폴더 목록을 보이지 않게 막은 것                                                                                     |
 | 한 줄 설치가 "체크섬이 맞지 않습니다"                            | 미러의 파일이 바뀌었거나 덜 올라감. `make-mirror`로 다시 채우고 `check-server -Hash`                                      |
@@ -462,11 +462,11 @@ check-server.cmd -Hash                       :: Windows, BB_PUBLIC_URL 기준
 
 처음 하는 사람을 위한 단계별 안내(인증서 요청부터 IIS·nginx·콘솔 설정, PC 신뢰, 갱신까지)는 [https 설정 가이드](HTTPS_SETUP.md)에 있습니다.
 
-### 8.1 사내 CA 인증서 (운영)
+### 8.1 사설 CA 인증서 (운영)
 
-서버 이름(예: `files.corp.local`)을 SAN에 넣어 사내 CA에 발급받습니다. 도메인에 가입한 Windows PC는 보통 사내 CA를 이미 믿습니다. Linux PC는 CA 인증서를 `/usr/local/share/ca-certificates/`에 넣고 `update-ca-certificates`(RHEL 계열 `/etc/pki/ca-trust/source/anchors/` + `update-ca-trust`)를 실행합니다.
+서버 이름(예: `files.corp.local`)을 SAN에 넣어 사설 CA에 발급받습니다. 도메인에 가입한 Windows PC는 보통 사설 CA를 이미 믿습니다. Linux PC는 CA 인증서를 `/usr/local/share/ca-certificates/`에 넣고 `update-ca-certificates`(RHEL 계열 `/etc/pki/ca-trust/source/anchors/` + `update-ca-trust`)를 실행합니다.
 
-**흑곰은 0.8.4부터 운영체제의 인증서 저장소를 믿습니다.** Windows 인증서 저장소나 Linux의 시스템 CA에 있는 사내 CA를 별도 설정 없이 씁니다. 그 전에는 Node.js에 들어 있는 공개 CA 목록만 믿었습니다. 이것은 정책 서버, 업데이트 미러, https LLM 서버에 모두 적용됩니다.
+**흑곰은 0.8.4부터 운영체제의 인증서 저장소를 믿습니다.** Windows 인증서 저장소나 Linux의 시스템 CA에 있는 사설 CA를 별도 설정 없이 씁니다. 그 전에는 Node.js에 들어 있는 공개 CA 목록만 믿었습니다. 이것은 정책 서버, 업데이트 미러, https LLM 서버에 모두 적용됩니다.
 
 - 끄기(Node.js 목록만 믿기): 환경 변수 `BLACKBEAR_SYSTEM_CA=0`
 - 저장소에 넣지 않고 CA 하나만 더하기: `NODE_EXTRA_CA_CERTS=<CA 인증서 PEM 파일>`
@@ -476,7 +476,7 @@ check-server.cmd -Hash                       :: Windows, BB_PUBLIC_URL 기준
 
 `new-test-cert.cmd`(Windows, 관리자)나 `new-test-cert.sh`(Linux)로 만들 수 있습니다. 접속하는 시험 PC마다 그 인증서를 신뢰 저장소에 넣어야 합니다.
 
-**백신·보안 프록시가 HTTPS를 검사하는 PC에서는 자체 서명 인증서가 동작하지 않을 수 있습니다.** 이런 제품은 연결을 중간에서 풀어 자기 루트 인증서로 다시 서명하는데, 원래 인증서가 자체 서명이면 일부러 믿을 수 없는 인증서로 바꿔 줍니다(개발 PC의 Norton에서 확인). 이때는 사내 CA 인증서를 쓰거나 그 제품에서 서버 주소를 검사 예외로 둡니다. 사내 CA 인증서는 백신이 자기 루트로 다시 서명해도 그 루트가 시스템 저장소에 있으므로 흑곰 0.8.4 이상에서 동작합니다.
+**백신·보안 프록시가 HTTPS를 검사하는 PC에서는 자체 서명 인증서가 동작하지 않을 수 있습니다.** 이런 제품은 연결을 중간에서 풀어 자기 루트 인증서로 다시 서명하는데, 원래 인증서가 자체 서명이면 일부러 믿을 수 없는 인증서로 바꿔 줍니다(개발 PC의 Norton에서 확인). 이때는 사설 CA 인증서를 쓰거나 그 제품에서 서버 주소를 검사 예외로 둡니다. 사설 CA 인증서는 백신이 자기 루트로 다시 서명해도 그 루트가 시스템 저장소에 있으므로 흑곰 0.8.4 이상에서 동작합니다.
 
 ---
 

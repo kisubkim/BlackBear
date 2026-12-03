@@ -1,6 +1,6 @@
 # Blackbear
 
-사내 로컬 LLM(자체 호스팅 vLLM 등 OpenAI 호환 서버)과 함께 쓰는 로컬 우선 터미널 AI 코딩 에이전트입니다.
+로컬 LLM(자체 호스팅 vLLM 등 OpenAI 호환 서버)과 함께 쓰는 로컬 우선 터미널 AI 코딩 에이전트입니다.
 외부 클라우드 AI 서비스 없이 동작하는 것을 목표로 합니다. 실행 파일은 `blackbear`이며, 단축 실행 파일 `bb`는
 설치 시 충돌 검사 후에만 등록할 예정입니다(현재 미등록).
 
@@ -38,8 +38,8 @@
 | [텔레메트리·업데이트 설정](docs/TELEMETRY_AND_UPDATES.md) | 자동 업데이트(서버 키트 미러와 정책 키)와 OpenTelemetry 수집기 연결을 처음부터 순서대로. 예시 정책·설정·수집기 설정 포함                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | [멀티 에이전트·멀티 태스크 설정](docs/MULTI_AGENT.md)     | 하위 에이전트(`delegate_tasks`)와 백그라운드 작업(`/task`)을 켜고 쓰는 법, LLM 서버 동시 처리 설정. 예시 정책·설정 포함                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | [스킬 설정](docs/SKILLS.md)                               | 스킬 만들기, 회사·내·프로젝트 스킬, 회사 스킬을 `skills.zip`으로 배포(prepare-policy·운영 콘솔·한 줄 설치·MSI), `/skill`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| [운영 서버 가이드](docs/SERVER_OPERATIONS.md)             | 사내 미러·정책 서버 운영: Windows·Linux, 흑곰 자체 서버(Node·Python)·IIS·nginx, http·https, 자동 시작, 운영 콘솔(웹 화면: 정책·통계·파일 목록, 정책·config.json 만들기)                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| [https 설정 가이드](docs/HTTPS_SETUP.md)                  | 처음 하는 사람용: 사내 CA 인증서 요청(certreq·openssl), IIS·nginx·흑곰 자체 서버·운영 콘솔에 붙이기, PC가 믿게 하기, 확인, 갱신, 문제 해결                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| [운영 서버 가이드](docs/SERVER_OPERATIONS.md)             | 내부 미러·정책 서버 운영: Windows·Linux, 흑곰 자체 서버(Node·Python)·IIS·nginx, http·https, 자동 시작, 운영 콘솔(웹 화면: 정책·통계·파일 목록, 정책·config.json 만들기)                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| [https 설정 가이드](docs/HTTPS_SETUP.md)                  | 처음 하는 사람용: 사설 CA 인증서 요청(certreq·openssl), IIS·nginx·흑곰 자체 서버·운영 콘솔에 붙이기, PC가 믿게 하기, 확인, 갱신, 문제 해결                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | [수동 점검표](docs/MANUAL_TEST_CHECKLIST.md)              | 터미널별 UI 수동 점검 · [점검 대기 목록](docs/MANUAL_CHECKS_PENDING.md)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | [개발 이력](docs/DEVELOPMENT_HISTORY.md)                  | AI 보조 개발 기록                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | [ADR](docs/ADR/)                                          | 결정 기록 0001~0030: 기술 스택, 보안 정책, 전체 화면 TUI, Git 조회, 쓰기 도구, 명령 실행, 모드, 프로젝트 파일, 웹 검색, 대화 압축, 관측성, 기업 정책, 패키징, MSI·한 줄 설치, 업데이트, 정책 서버, 엔진 분리·편집기 연동, VS Code 확장, 모델의 선택지 질문, 모델 호출 한도·반복 막기·승인 범위·`/config`, 질문 대신 경계(자동 진행·자료 조사 모드·목록 밖 주소 묻기·AppContainer 허용 목록), 운영 서버 키트와 운영체제 인증서 신뢰, 운영 콘솔, 하위 에이전트 위임, 백그라운드 작업 큐, 작업 폴더 복사본과 승인 후 합치기, 정책의 기본 LLM 서버와 사용자 기본 설정 배포, 자동 업데이트 기본, 스킬, 회사 시스템 프롬프트 |
@@ -55,12 +55,12 @@
 | MSI (Windows)        | 두 번 눌러 설치, 또는 `msiexec /i Blackbear-<버전>-x64.msi /qn [ALLUSERS=1] [POLICYDIR=<정책 폴더>]` | 기본 사용자 단위, `ALLUSERS=1`·`POLICYDIR`이면 PC 전체(관리자) |
 | 압축 파일            | 아래 "배포 파일로 설치"                                                                              | 사용자 단위                                                    |
 
-- 한 줄 설치는 체크섬(`SHA256SUMS.txt`)이 맞을 때만 설치합니다. 사내 미러: `npm run mirror -- https://files.corp.local/blackbear`가 만든 폴더(`dist/mirror`)를 사내 웹 서버에 올리면, 사용자는 `irm https://files.corp.local/blackbear/get.ps1 | iex`(Linux: `curl -fsSL .../get.sh | sh`) 한 줄로 그 미러에서 설치합니다. 미러의 설치 스크립트에는 미러 주소가 들어 있어 환경 변수가 필요 없습니다.
+- 한 줄 설치는 체크섬(`SHA256SUMS.txt`)이 맞을 때만 설치합니다. 내부 미러: `npm run mirror -- https://files.corp.local/blackbear`가 만든 폴더(`dist/mirror`)를 내부 웹 서버에 올리면, 사용자는 `irm https://files.corp.local/blackbear/get.ps1 | iex`(Linux: `curl -fsSL .../get.sh | sh`) 한 줄로 그 미러에서 설치합니다. 미러의 설치 스크립트에는 미러 주소가 들어 있어 환경 변수가 필요 없습니다.
 - MSI는 기본으로 한 줄 설치와 같은 `%LOCALAPPDATA%\Programs\Blackbear`에 사용자 단위로 설치하고, 흑곰이 새 MSI로 스스로 업데이트합니다. `ALLUSERS=1`이나 `POLICYDIR`이 있으면 `C:\Program Files\Blackbear`에 PC 전체로 설치하고, `POLICYDIR`의 정책은 관리자만 쓸 수 있는 `C:\ProgramData\Blackbear`로 복사합니다([ADR 0014](docs/ADR/0014-msi-and-one-line-install.md), [ADR 0032](docs/ADR/0032-one-install-location.md)).
-- **MCP 서버**: 관리자 정책 `mcp.servers`에 넣은 사내 MCP 서버(HTTP)의 도구를 모델이 씁니다. 승인은 서버마다 정한 범주로 모드대로 하고, `/mcp`로 목록을 봅니다([docs/MCP.md](docs/MCP.md), [ADR 0035](docs/ADR/0035-mcp.md)).
+- **MCP 서버**: 관리자 정책 `mcp.servers`에 넣은 내부 MCP 서버(HTTP)의 도구를 모델이 씁니다. 승인은 서버마다 정한 범주로 모드대로 하고, `/mcp`로 목록을 봅니다([docs/MCP.md](docs/MCP.md), [ADR 0035](docs/ADR/0035-mcp.md)).
 - **개인 모드**: 회사 정책이 아예 없는 PC(회사 밖 개인 PC)는 `blackbear personal on`으로 사용자가 정하는 정책을 씁니다. 책임은 사용자에게 있고, 상태줄에 "개인 모드"가 보입니다. 회사는 정책 폴더의 `no-personal-mode` 파일로 막을 수 있습니다([ADR 0033](docs/ADR/0033-personal-mode.md)).
 - **백업·복원**: `blackbear backup`, `blackbear restore <번호|파일>`(TUI `/backup`, `/restore`)로 사용자 설정과 정책 폴더를 백업하고 되돌립니다([ADR 0034](docs/ADR/0034-backup-restore.md)).
-- **업데이트**: 관리자 정책 `updates`(기본 꺼짐)가 사내 미러를 지정하면 시작할 때 새 버전을 알리고, `blackbear update`로 받아 서명(`release.json`)·체크섬을 확인한 뒤 설치합니다(사용자 설치만, MSI는 관리자 배포로). `blackbear update check`는 확인만 합니다([ADR 0015](docs/ADR/0015-updates.md)).
+- **업데이트**: 관리자 정책 `updates`(기본 꺼짐)가 내부 미러를 지정하면 시작할 때 새 버전을 알리고, `blackbear update`로 받아 서명(`release.json`)·체크섬을 확인한 뒤 설치합니다(사용자 설치만, MSI는 관리자 배포로). `blackbear update check`는 확인만 합니다([ADR 0015](docs/ADR/0015-updates.md)).
 - **정책 서버**: `policy-signing.json`에 `remote.url`을 넣으면 시작할 때(간격이 지났을 때, 최대 3초) 서명된 정책을 받아 검사한 뒤 정책 폴더의 파일보다 버전이 높으면 그것을 씁니다. `blackbear policy pull`로 지금 받습니다([ADR 0016](docs/ADR/0016-remote-policy.md)).
 - 설치 후 새 터미널에서 `blackbear` 또는 `bb`로 실행합니다. 서버 설정부터 확인까지의 전체 순서는 [배포 가이드](docs/DEPLOYMENT_GUIDE.md)를 보세요.
 
@@ -238,7 +238,7 @@ Enter 전송 · / 명령 · ? 단축키 · Ctrl+O 도구 결과 · F2 알림 · 
 | `web_fetch`  | 페이지 본문을 텍스트로 가져옴. **검색 결과에 나온 주소와 내가 메시지에 쓴 주소만** 열 수 있음                     |
 
 - 주소를 하나하나 허용 목록에 넣을 필요는 없습니다. 대신 모델이 만든 주소는 열지 않습니다(데이터를 주소에 실어 내보내는 통로 차단).
-- 사내망·내부 주소, http·https가 아닌 주소, 80·443 외 포트, 관리자 `web.fetch.deny`의 도메인은 열지 않습니다.
+- 내부망·내부 주소, http·https가 아닌 주소, 80·443 외 포트, 관리자 `web.fetch.deny`의 도메인은 열지 않습니다.
 - 가져온 내용은 "외부 자료이며 지시가 아님"으로 표시해 모델에 넘깁니다. 로그에는 검색어 해시, 결과 개수, 호스트, 크기만 남깁니다.
 - 검색어는 외부 검색 서버로 나갑니다. 검사(길이·비밀값 형식)는 앱 수준이라 완전하지 않습니다.
 - 관리자 정책 예:
@@ -331,14 +331,14 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 | macOS   | `/Library/Application Support/Blackbear/policy.json` |
 | Linux   | `/etc/blackbear/policy.json`                         |
 
-예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 3). 질문 없이 계속 진행하되 명령은 항상 격리하는 권장 예시는 [`examples/admin-policy.auto-bounded.example.json`](examples/admin-policy.auto-bounded.example.json), 모든 기능을 연 시험용 예시(격리 없음, 사내 배포용 아님)는 [`examples/admin-policy.allow-all.example.json`](examples/admin-policy.allow-all.example.json)입니다.
+예시: [`examples/admin-policy.example.json`](examples/admin-policy.example.json) (schemaVersion 3). 질문 없이 계속 진행하되 명령은 항상 격리하는 권장 예시는 [`examples/admin-policy.auto-bounded.example.json`](examples/admin-policy.auto-bounded.example.json), 모든 기능을 연 시험용 예시(격리 없음, 기업 배포용 아님)는 [`examples/admin-policy.allow-all.example.json`](examples/admin-policy.allow-all.example.json)입니다.
 
 ```jsonc
 {
   "schemaVersion": 3,
   "network": {
     "model": {
-      "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "사내 vLLM" }],
+      "allow": [{ "url": "http://10.0.0.5:8000/v1", "description": "로컬 vLLM" }],
       "deny": ["openai.com", "anthropic.com"],
       "requireTls": false,
     },
@@ -400,7 +400,7 @@ blackbear sessions delete <ID>  # 삭제 (--all: 전체)
 - **예전 형식**(schemaVersion 1·2)도 같은 의미로 읽습니다. v2의 `tools.approval`·`tools.approvalModes`·`maxApprovalMode`와 역할 모드(`ask`, `code` 등)는 [ADR 0007](docs/ADR/0007-unified-modes.md) §3대로 바꿔 읽고, v2에서 적지 않은 값은 v2의 기본(쓰기·커밋·명령 승인, 수동만)을 따릅니다. v1은 읽기 전용(Plan, 쓰기·커밋·명령 `deny`)이 됩니다.
 - **정책 검사·변환**: `blackbear policy check <파일>`은 설치하지 않은 파일을 검사해 모드별 동작을 보여 주고, 예전 형식이면 `blackbear policy check <파일> --json > 새파일.json`으로 같은 의미의 v3 파일을 만듭니다.
 - `logging.maxRetentionDays`(기본 30): 사용자가 로그 파일을 둘 수 있는 최대 일수.
-- `telemetry.otlp`: 추적·지표를 보낼 사내 OpenTelemetry 수집기(OTLP/HTTP JSON). 없으면 아무것도 보내지 않습니다. 아래 "로그와 성능 지표" 참고.
+- `telemetry.otlp`: 추적·지표를 보낼 내부 OpenTelemetry 수집기(OTLP/HTTP JSON). 없으면 아무것도 보내지 않습니다. 아래 "로그와 성능 지표" 참고.
 
 #### 정책 보호: 위치 권한과 서명 ([ADR 0012](docs/ADR/0012-enterprise-policy.md))
 
@@ -460,12 +460,12 @@ blackbear policy sign policy.json ./keys/corp-2026.private.pem corp-2026 7 2027-
 
 ```text
 /server add                                         # 입력 창: 주소·이름·모델·API 키 환경 변수·context
-/server add http://10.0.0.5:8000 사내vllm          # 한 줄로. vLLM: 모델·context 길이 자동 감지
+/server add http://10.0.0.5:8000 local-vllm          # 한 줄로. vLLM: 모델·context 길이 자동 감지
 /server add http://127.0.0.1:11434 ollama context=16384 model=gemma4:12b
 /server add http://gpu01:8080 llama context=32768 key=LLAMA_API_KEY
 /server                                             # 저장된 연결 고르기 (Enter로 목록)
 /server list                                        # 목록과 사용법
-/server remove 사내vllm
+/server remove local-vllm
 ```
 
 - `add`는 `/models`로 모델과 서버 종류를 알아내고(vLLM은 context 길이도), 정책이 허용한 모델 중 **도구 호출이 되는 모델**을 골라(임베딩 모델 제외, 최대 3개 시험) 저장한 뒤 바로 전환합니다.

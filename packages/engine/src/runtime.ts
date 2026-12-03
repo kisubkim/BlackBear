@@ -265,7 +265,7 @@ export const PERSONAL_MODE_HINT =
 
 /** What to do first when no LLM server is set (shown at the start of the screen). */
 export const NO_SERVER_GUIDE =
-  'LLM 서버가 아직 없습니다. 먼저 /server add 를 입력해 OpenAI 호환 서버(vLLM·Ollama·llama.cpp)를 추가하세요. 입력 창에서 주소·이름·모델을 넣거나, 한 줄로: /server add http://<서버>:8000/v1 사내 model=<모델>. 관리자가 정책에 기본 서버(defaults.provider)를 넣어 두면 이 단계가 필요 없습니다.';
+  'LLM 서버가 아직 없습니다. 먼저 /server add 를 입력해 OpenAI 호환 서버(vLLM·Ollama·llama.cpp)를 추가하세요. 입력 창에서 주소·이름·모델을 넣거나, 한 줄로: /server add http://<서버>:8000/v1 local-vllm model=<모델>. 관리자가 정책에 기본 서버(defaults.provider)를 넣어 두면 이 단계가 필요 없습니다.';
 
 /**
  * Stands in until a server is added (`/server add` swaps it out): the screen

@@ -168,7 +168,7 @@ function start(script: MockTurn[] = [], options: { web?: boolean } = {}): Shot {
       banner={{
         name: 'Blackbear',
         version: '0.2.0',
-        tagline: '사내 로컬 LLM 코딩 에이전트',
+        tagline: '로컬 LLM 코딩 에이전트',
         target: `${MODEL} · ollama @ http://127.0.0.1:11434/v1`,
         hint: '/ 명령 · /status 상태 · Alt+Enter 줄바꿈 · 휠/PgUp 스크롤',
       }}

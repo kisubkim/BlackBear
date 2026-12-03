@@ -199,7 +199,7 @@ def main(argv=None):
     print("흑곰 운영 서버: %s://%s:%d%s/" % (scheme, host, httpd.server_address[1], Handler.prefix))
     print("폴더: %s (읽기 전용, 목록 없음, 리디렉션 없음)" % Handler.root)
     if scheme == "http":
-        print("주의: http입니다. 사내 운영은 https를 쓰세요(docs/SERVER_OPERATIONS.md).")
+        print("주의: http입니다. 실제 운영은 https를 쓰세요(docs/SERVER_OPERATIONS.md).")
     print("끝내려면 Ctrl+C", flush=True)
     try:
         httpd.serve_forever()

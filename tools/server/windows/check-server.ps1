@@ -1,6 +1,6 @@
 # 운영 중인 미러와 정책 서버를 흑곰과 같은 방식으로 점검합니다.
 #   check-server.cmd [-Hash] [-Url <주소, 기본 BB_PUBLIC_URL>]
-# 사내 CA로 발급한 HTTPS도 이 PC의 인증서 저장소로 확인합니다(--use-system-ca).
+# 사설 CA로 발급한 HTTPS도 이 PC의 인증서 저장소로 확인합니다(--use-system-ca).
 param([switch]$Hash, [string]$Url = '')
 . (Join-Path $PSScriptRoot 'common.ps1')
 try {

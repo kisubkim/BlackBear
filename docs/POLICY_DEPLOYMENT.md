@@ -177,7 +177,7 @@ PC가 정책 서버를 알고 서명을 확인하려면 `policy.json`과 `policy
 
 | 방법                          | 명령                                                                                                | 맞는 곳                            |
 | ----------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| **A. 사내 미러의 한 줄 설치** | 사용자가 `irm https://files.corp.local/blackbear/mirror/get.ps1 \| iex` → 승인 창에서 "예"          | 사용자가 직접 설치하는 회사        |
+| **A. 내부 미러의 한 줄 설치** | 사용자가 `irm https://files.corp.local/blackbear/mirror/get.ps1 \| iex` → 승인 창에서 "예"          | 사용자가 직접 설치하는 회사        |
 | **B. MSI + POLICYDIR**        | `msiexec /i Blackbear-<버전>-x64.msi /qn POLICYDIR=\\fileserver\blackbear\deploy\`                  | 배포 도구(Intune·SCCM)가 있는 회사 |
 | C. install-policy             | 관리자 권한으로 `install-policy.cmd policy.json policy-signing.json`(zip 패키지나 MSI 설치 폴더 안) | 몇 대만 손으로                     |
 | D. Linux                      | `curl -fsSL https://…/mirror/get.sh \| sh`(sudo 암호) 또는 `sudo ./install-policy.sh …`             | Linux PC                           |
@@ -278,6 +278,6 @@ prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys -Publish
 | PC `doctor`: "버전이 낮음"                                | 그 PC가 더 높은 버전을 본 적이 있음. 더 높은 버전으로 다시 만들어 올리세요                                                     |
 | PC `doctor`: "정책 위치 권한 비관리형"                    | 사용자가 정책 폴더를 쓸 수 있음. `install-policy`나 MSI로 다시 넣으면 권한이 바로잡힙니다                                      |
 | PC `doctor`: "정책 서버 받기 실패", 리디렉션              | `remote.url`이 최종 https 주소가 아님(http→https, 끝의 `/`). [운영 서버 가이드 7.2](SERVER_OPERATIONS.md#72-자주-나오는-문제)  |
-| PC `doctor`: 인증서 오류                                  | 사내 CA 인증서가 PC의 신뢰 저장소에 있는지(흑곰 0.8.4+는 운영체제 저장소를 믿음)                                               |
+| PC `doctor`: 인증서 오류                                  | 사설 CA 인증서가 PC의 신뢰 저장소에 있는지(흑곰 0.8.4+는 운영체제 저장소를 믿음)                                               |
 | MSI로 넣었는데 정책이 이상함                              | `POLICYDIR`에 다른 `policy*.json`(서명 전 원본 등)이 같이 있었음. `deploy`의 두 파일만 두세요                                  |
 | 정책을 올렸는데 PC에 반영되지 않음                        | `refreshMinutes`가 지나지 않았거나 흑곰을 다시 시작하지 않음. `blackbear policy pull` 후 다시 시작                             |

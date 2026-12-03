@@ -61,7 +61,7 @@ function runtimeWith(servers: Record<string, unknown>) {
 describe('MCP servers in a session (ADR 0035)', () => {
   it('connects at start and reports a server that does not answer', async () => {
     const rt = runtimeWith({
-      lookup: { url, category: 'read', description: '사내 검색' },
+      lookup: { url, category: 'read', description: '내부 검색' },
       down: { url: 'http://127.0.0.1:9/mcp' },
     });
     const session = await createSession(rt, createProvider(rt), { ephemeral: true });

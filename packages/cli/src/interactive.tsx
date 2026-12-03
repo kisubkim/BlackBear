@@ -243,7 +243,7 @@ export async function runInteractive(
   const banner: BannerInfo = {
     name: 'Blackbear',
     version: cliVersion(),
-    tagline: '사내 로컬 LLM 코딩 에이전트',
+    tagline: '로컬 LLM 코딩 에이전트',
     target: `${session.model} · ${serverLabel(runtime, setup)}`,
     hint: '/ 명령 · /status 상태 · Shift+Enter 줄바꿈 · 휠/PgUp 스크롤',
   };

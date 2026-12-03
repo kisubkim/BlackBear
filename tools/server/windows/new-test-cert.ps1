@@ -1,4 +1,4 @@
-# 시험용 자체 서명 인증서를 만듭니다(관리자 권한). 운영에는 사내 CA가 발급한 인증서를 쓰세요.
+# 시험용 자체 서명 인증서를 만듭니다(관리자 권한). 운영에는 사설 CA가 발급한 인증서를 쓰세요.
 #   new-test-cert.cmd [-HostName files.corp.local] [-OutDir C:\BlackbearServer\certs]
 # 결과
 #  - 로컬 컴퓨터\개인 저장소의 인증서(IIS: setup-iis.cmd -CertThumbprint <지문>)
@@ -33,7 +33,7 @@ try {
   Write-Host "IIS:          setup-iis.cmd -CertThumbprint $($cert.Thumbprint) -HostName $HostName"
   Write-Host "흑곰 자체 서버: settings.ps1 의 `$BB_PFX = '$(Join-Path $OutDir 'server.pfx')'"
   Write-Host "시험 PC: $(Join-Path $OutDir 'server.cer') 를 '신뢰할 수 있는 루트 인증 기관'에 넣어야 접속됩니다."
-  Write-Host '주의: 자체 서명 인증서는 시험용입니다. 운영에는 사내 CA 인증서를 쓰세요.' -ForegroundColor Yellow
+  Write-Host '주의: 자체 서명 인증서는 시험용입니다. 운영에는 사설 CA 인증서를 쓰세요.' -ForegroundColor Yellow
 } catch {
   Write-Host $_.Exception.Message -ForegroundColor Red
   exit 1

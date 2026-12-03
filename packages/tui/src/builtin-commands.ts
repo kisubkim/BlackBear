@@ -88,7 +88,7 @@ export function parseServerAdd(
 ): { ok: true; url: string; options: ServerAddOptions } | { ok: false; message: string } {
   const [url, ...rest] = tokens;
   if (url === undefined) {
-    return { ok: false, message: '주소가 필요합니다. 예: add http://10.0.0.5:8000 사내vllm' };
+    return { ok: false, message: '주소가 필요합니다. 예: add http://10.0.0.5:8000 local-vllm' };
   }
   const options: ServerAddOptions = {};
   for (const token of rest) {
@@ -651,7 +651,7 @@ const SERVER_USAGE = [
   '    context= 는 서버가 context 길이를 알려 주지 않을 때(Ollama: ollama ps의 CONTEXT, llama.cpp: -c 값)',
   '  /server <이름>                 저장된 연결로 전환 (다음 실행의 기본값이 됨)',
   '  /server remove <이름>          연결 삭제',
-  '  주소는 관리자 정책이 허용한 것만 등록됩니다. 예: /server add http://10.0.0.5:8000 사내vllm',
+  '  주소는 관리자 정책이 허용한 것만 등록됩니다. 예: /server add http://10.0.0.5:8000 local-vllm',
 ].join('\n');
 
 function describeServer(s: ServerEntry): string {

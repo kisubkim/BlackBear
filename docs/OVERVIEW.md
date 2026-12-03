@@ -8,7 +8,7 @@
 
 ## 1. 흑곰은 무엇인가
 
-- 개발자 PC의 **터미널에서 실행하는 코딩 에이전트**입니다. Claude Code와 비슷하지만, 모델은 **사내 LLM 서버**(vLLM, Ollama, llama.cpp)를 씁니다.
+- 개발자 PC의 **터미널에서 실행하는 코딩 에이전트**입니다. Claude Code와 비슷하지만, 모델은 **로컬 LLM 서버**(vLLM, Ollama, llama.cpp)를 씁니다.
 - 모델에게 파일 읽기·수정, 검색, 명령 실행 같은 **도구**를 주고, 위험한 일은 사용자 **승인**을 받습니다.
 - 회사가 **관리자 정책**으로 쓸 수 있는 서버·모델·도구·모드를 정합니다. 정책이 없으면 아무것도 허용하지 않습니다(**기본 거부**).
 
@@ -22,7 +22,7 @@ flowchart LR
     BB --> HOME["~/.blackbear<br/>(설정, 세션 DB, 로그)"]
     POL["관리자 정책<br/>C:\\ProgramData\\Blackbear\\policy.json<br/>/etc/blackbear/policy.json"] --> BB
   end
-  BB -- "OpenAI 호환 API (/v1/chat/completions)" --> LLM["사내 LLM 서버<br/>vLLM · Ollama · llama.cpp"]
+  BB -- "OpenAI 호환 API (/v1/chat/completions)" --> LLM["로컬 LLM 서버<br/>vLLM · Ollama · llama.cpp"]
   BB -. "/search on 일 때만" .-> SX["검색 서비스<br/>SearXNG(AIBridge) · Brave · Google"]
   BB -. "관리자가 켤 때만" .-> OT["OpenTelemetry 수집기<br/>(추적·지표·감사 로그)"]
   ADM["관리자"] -- "MSI / install-policy" --> POL
@@ -31,10 +31,10 @@ flowchart LR
 | 구성 요소   | 어디에                     | 하는 일                       | 필수                 |
 | ----------- | -------------------------- | ----------------------------- | -------------------- |
 | 흑곰        | 각 개발자 PC               | 대화, 도구 실행, 승인, 기록   | 예                   |
-| LLM 서버    | 사내 GPU 서버              | 모델 추론(OpenAI 호환 API)    | 예                   |
+| LLM 서버    | 내부 GPU 서버              | 모델 추론(OpenAI 호환 API)    | 예                   |
 | 관리자 정책 | 각 PC의 관리자 폴더        | 허용 서버·모델·도구·모드·한도 | 예(없으면 모두 거부) |
-| 검색 서비스 | 사내 SearXNG 또는 외부 API | 웹 검색                       | 아니요               |
-| 수집기      | 사내 OTel Collector        | 성능 지표·감사 로그 모으기    | 아니요               |
+| 검색 서비스 | 자체 SearXNG 또는 외부 API | 웹 검색                       | 아니요               |
+| 수집기      | 내부 OTel Collector        | 성능 지표·감사 로그 모으기    | 아니요               |
 
 ## 3. 한 번의 질문이 처리되는 흐름
 
@@ -126,7 +126,7 @@ shared ◄ telemetry ◄ policy ◄ providers ◄ tools ◄ session ◄ core ◄
 | 서버부터 PC까지 설치·설정 순서와 점검                        | [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)                                                                  |
 | 관리자 정책 항목·구성 예·서명, 네트워크로 정책·흑곰 업데이트 | [ADMIN_GUIDE.md](ADMIN_GUIDE.md)                                                                            |
 | 정책 배포를 처음부터 순서대로(키, 서명 자동화, PC에 넣기)    | [POLICY_DEPLOYMENT.md](POLICY_DEPLOYMENT.md)                                                                |
-| 사내 미러·정책 서버 띄우기(Windows·Linux, IIS·nginx, https)  | [SERVER_OPERATIONS.md](SERVER_OPERATIONS.md)                                                                |
+| 내부 미러·정책 서버 띄우기(Windows·Linux, IIS·nginx, https)  | [SERVER_OPERATIONS.md](SERVER_OPERATIONS.md)                                                                |
 | 사용법(화면, 명령, 단축키)                                   | [USER_GUIDE.md](USER_GUIDE.md)                                                                              |
 | 설정 항목 전체, 명령줄                                       | [README](../README.md)                                                                                      |
 | 모듈·인터페이스·이벤트 설계                                  | [ARCHITECTURE.md](ARCHITECTURE.md)                                                                          |
@@ -146,7 +146,7 @@ flowchart LR
   B --> C["main 병합"]
   C --> D["npm run package / package:msi<br/>zip · tar.gz · MSI · vsix · SHA256SUMS"]
   D --> E["npm run test:install<br/>설치→doctor→대화→제거"]
-  E --> F["GitHub 릴리스<br/>(또는 사내 미러)"]
+  E --> F["GitHub 릴리스<br/>(또는 내부 미러)"]
   F --> G["PC 설치: MSI · 한 줄 설치 · zip"]
 ```
 

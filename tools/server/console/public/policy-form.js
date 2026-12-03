@@ -61,7 +61,7 @@ export function renderPolicyForm(container, target, changed) {
             const description = rest.join(' | ');
             return description ? { url, description } : { url };
           }),
-        { placeholder: 'http://10.0.0.5:8000/v1 | 사내 vLLM' },
+        { placeholder: 'http://10.0.0.5:8000/v1 | 로컬 vLLM' },
         '한 줄에 "주소 | 설명". 여기 없는 서버로는 흑곰이 연결하지 않습니다.',
       ),
       f.lines('network.model.deny', '막을 도메인', { placeholder: 'openai.com' }),

@@ -126,7 +126,7 @@
 
 ## Phase 5c - 웹 검색 (2026-10-26, [ADR 0009](ADR/0009-web-search.md))
 
-- `web_search`(SearXNG, 관리자 지정 엔진), `web_fetch`(검색 결과·사용자 메시지의 주소만, 사내망 주소 거부), `/search on|off`, 상태줄 🌐
+- `web_search`(SearXNG, 관리자 지정 엔진), `web_fetch`(검색 결과·사용자 메시지의 주소만, 내부망 주소 거부), `/search on|off`, 상태줄 🌐
 
 ## Phase 5d - 대화 압축 (2026-10-26, [ADR 0010](ADR/0010-compact.md))
 
@@ -163,9 +163,9 @@
 
 구현(2026-10-27, [ADR 0013](ADR/0013-packaging.md)): 정책 배포 스크립트(`install-policy.cmd`·`.sh`, 관리자만 쓰기), 압축에 CycloneDX SBOM·설명서, 릴리스 `SHA256SUMS.txt`, `install.ps1 -NoPath`, 설치 시나리오 자동 테스트(`npm run test:install`: Windows 임시 프로필·WSL, `bb` 충돌 미등록 포함). 남은 것: 깨끗한 VM 확인, 관리자 권한 정책 배포 확인, 코드 서명(인증서 필요), SEA(보류).
 
-추가(2026-10-27, [ADR 0014](ADR/0014-msi-and-one-line-install.md)): MSI(WiX 5.0.2, 사용자 정의 동작 없음, PC 전체 설치, `POLICYDIR`로 관리형 정책 폴더), 한 줄 설치(`install/get.ps1`·`get.sh`, 체크섬 확인, 사내 미러).
+추가(2026-10-27, [ADR 0014](ADR/0014-msi-and-one-line-install.md)): MSI(WiX 5.0.2, 사용자 정의 동작 없음, PC 전체 설치, `POLICYDIR`로 관리형 정책 폴더), 한 줄 설치(`install/get.ps1`·`get.sh`, 체크섬 확인, 내부 미러).
 
-1차 구현(2026-10-24, Phase 7 전 사내 시험용):
+1차 구현(2026-10-24, Phase 7 전 시험 배포):
 
 - `npm run package`: esbuild 단일 번들 + Node.js 공식 런타임(체크섬 검증) + 실행·설치·제거 스크립트 → Windows x64 zip, Linux x64 tar.gz. 사용자 단위 설치(관리자 권한 없음), `bb` 충돌 시 미등록.
 - 확인: 개발 PC(Windows 11)에서 압축 풀기→설치→`doctor`→질문→제거(PATH 복원), WSL Ubuntu 24.04에서 같은 순서, 번들 TUI를 가상 터미널로 실행해 vLLM과 대화. 깨끗한 VM 검증과 `bb` 충돌 시나리오는 아직.
@@ -177,4 +177,4 @@
 - 엔진 패키지 분리와 `blackbear serve --stdio`(JSON-RPC 프로토콜).
 - VS Code 확장 골격: 대화 창, 승인 카드, 모드 바꾸기, "격리 없음" 표시. CLI와 같은 버전으로 같은 릴리스에 `.vsix`를 따로 올림.
 - 추가(2026-11-04): 답변 Markdown 표시, 편집기 diff 열기, 모델의 선택지 질문, 이전 대화 열기.
-- 남은 것: 원격(SSH·WSL) 환경 확인, 사내 PC에서 사람이 직접 하는 점검.
+- 남은 것: 원격(SSH·WSL) 환경 확인, 내부 PC에서 사람이 직접 하는 점검.

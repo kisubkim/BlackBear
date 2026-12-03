@@ -260,7 +260,7 @@ export async function prepare({
   const lines = [];
   const url = checkUrl(urlArg);
   if (url.startsWith('http://'))
-    lines.push('주의: 정책 서버가 http입니다. 사내 운영은 https를 쓰세요.');
+    lines.push('주의: 정책 서버가 http입니다. 실제 운영은 https를 쓰세요.');
   if (refreshMinutes !== undefined && (refreshMinutes < 5 || refreshMinutes > 1440)) {
     throw new Error('--refresh-minutes 는 5~1440 입니다');
   }
@@ -491,7 +491,7 @@ export async function prepare({
       '',
       '다음 단계 (docs/POLICY_DEPLOYMENT.md):',
       `  정책 서버: 배포 폴더를 서버로 옮겨 publish-policy <폴더>\\policy.json <폴더>\\${SIGNING}`,
-      '  처음 설치하는 PC: 사내 미러의 한 줄 설치(자동), MSI POLICYDIR=<배포 폴더>, 또는 install-policy',
+      '  처음 설치하는 PC: 내부 미러의 한 줄 설치(자동), MSI POLICYDIR=<배포 폴더>, 또는 install-policy',
       '  이미 정책이 있는 PC: 정책 서버에 올리면 다음 시작 때 받아 감(바로: blackbear policy pull)',
     );
   }

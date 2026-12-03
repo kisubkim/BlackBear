@@ -111,11 +111,11 @@ const saved = (): {
 
 describe('blackbear server', () => {
   it('adds a vLLM server: detects the kind, context window and tool calling, and makes it the default', async () => {
-    const r = await run(['server', 'add', VLLM, '사내vllm'], servers, policy);
+    const r = await run(['server', 'add', VLLM, 'local-vllm'], servers, policy);
     expect(r.code).toBe(0);
     expect(r.out).toContain('서버 종류: vllm');
     expect(r.out).toContain('context: 32,768');
-    expect(saved().connections['사내vllm']).toEqual({
+    expect(saved().connections['local-vllm']).toEqual({
       server: 'vllm',
       baseUrl: `${VLLM}/v1`,
       model: 'qwen-coder',
@@ -123,7 +123,7 @@ describe('blackbear server', () => {
       contextTokens: 32768,
     });
     expect(saved().provider).toMatchObject({
-      connection: '사내vllm',
+      connection: 'local-vllm',
       baseUrl: `${VLLM}/v1`,
       model: 'qwen-coder',
       server: 'vllm',

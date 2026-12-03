@@ -174,12 +174,12 @@ describe('main: allowlisted OpenAI-compatible server (fake vLLM)', () => {
     expect(list.out()).toContain('* test-model');
 
     const chat = capture();
-    expect(await main(['ask', '-c', config, '사내', '코드', '질문'], chat.io, deps)).toBe(0);
-    expect(chat.out()).toBe('vLLM says: 사내 코드 질문\n');
+    expect(await main(['ask', '-c', config, '비공개', '코드', '질문'], chat.io, deps)).toBe(0);
+    expect(chat.out()).toBe('vLLM says: 비공개 코드 질문\n');
 
     const log = logText();
     expect(log).toContain('security.endpoint.allowed');
-    expect(log).not.toContain('사내 코드 질문');
+    expect(log).not.toContain('비공개 코드 질문');
   });
 
   it('doctor passes against the allowlisted server', async () => {

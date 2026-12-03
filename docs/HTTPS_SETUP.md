@@ -12,17 +12,17 @@
 | **인증서**        | "이 서버가 files.corp.local이 맞다"는 증명서. 누구에게 보여 줘도 됩니다           | `server.crt`, `server.cer` |
 | **개인 키**       | 인증서와 짝인 비밀 열쇠. **서버 밖으로 내보내면 안 됩니다**                       | `server.key`               |
 | **PFX**           | 인증서 + 개인 키를 암호로 묶은 파일(Windows에서 흔함)                             | `server.pfx`               |
-| **CA(인증 기관)** | 인증서를 발급해 주는 곳. 회사에는 보통 **사내 CA**가 있습니다(IT·보안 담당 부서)  | -                          |
-| **신뢰**          | PC가 그 CA를 믿어야 인증서를 받아들입니다. 회사 PC는 보통 사내 CA를 이미 믿습니다 | -                          |
+| **CA(인증 기관)** | 인증서를 발급해 주는 곳. 회사에는 보통 **사설 CA**가 있습니다(IT·보안 담당 부서)  | -                          |
+| **신뢰**          | PC가 그 CA를 믿어야 인증서를 받아들입니다. 회사 PC는 보통 사설 CA를 이미 믿습니다 | -                          |
 
 ### 0.2 어떤 인증서를 쓸까
 
 | 경우            | 인증서                                | PC 쪽 할 일                                    |
 | --------------- | ------------------------------------- | ---------------------------------------------- |
-| **운영 (권장)** | 사내 CA가 서버 이름으로 발급한 인증서 | 보통 없음(회사 PC는 사내 CA를 이미 믿음)       |
+| **운영 (권장)** | 사설 CA가 서버 이름으로 발급한 인증서 | 보통 없음(회사 PC는 사설 CA를 이미 믿음)       |
 | 시험·작은 팀    | 키트가 만드는 **자체 서명 인증서**    | 접속하는 PC마다 그 인증서를 "신뢰"에 넣어야 함 |
 
-자체 서명 인증서는 **백신·보안 프록시가 https를 검사하는 PC에서 동작하지 않을 수 있습니다**([8.2](SERVER_OPERATIONS.md#82-자체-서명-인증서-시험용)). 운영에서는 사내 CA 인증서를 쓰세요.
+자체 서명 인증서는 **백신·보안 프록시가 https를 검사하는 PC에서 동작하지 않을 수 있습니다**([8.2](SERVER_OPERATIONS.md#82-자체-서명-인증서-시험용)). 운영에서는 사설 CA 인증서를 쓰세요.
 
 ### 0.3 https로 열 곳
 
@@ -39,7 +39,7 @@
    nslookup files.corp.local
    ```
 
-   서버의 IP 주소가 나오면 됩니다. 안 나오면 DNS 등록부터 합니다(IP 주소만으로는 사내 CA 인증서를 받기 어렵습니다).
+   서버의 IP 주소가 나오면 됩니다. 안 나오면 DNS 등록부터 합니다(IP 주소만으로는 사설 CA 인증서를 받기 어렵습니다).
 
 2. **방화벽에서 443(서버), 8090(콘솔)을 열어야 합니다.** 서버 자체 방화벽은 아래 단계에서 엽니다. 네트워크 방화벽은 IT에 요청합니다.
 3. 운영 서버 키트를 받아 두고 기본 설정을 마친 상태를 기준으로 합니다([운영 서버 가이드 3장](SERVER_OPERATIONS.md#3-10분-만에-시험하기-windows-http)).
@@ -50,7 +50,7 @@
 
 **관리자** 권한 PowerShell에서 합니다(시작 메뉴 → PowerShell → 마우스 오른쪽 → "관리자로 실행").
 
-### 1.1 사내 CA 인증서 (운영)
+### 1.1 사설 CA 인증서 (운영)
 
 회사 IT가 정한 방식이 있으면 그것을 따르세요. 없으면 아래처럼 "요청 파일"을 만들어 IT에 보냅니다.
 
@@ -96,9 +96,9 @@
    certreq -new request.inf request.csr
    ```
 
-   `request.csr`이 생깁니다. **이 파일만** IT(사내 CA 담당)에 보내고 "웹 서버 인증서(서버 인증)"로 발급을 요청합니다. 개인 키는 이 서버의 인증서 저장소에 남아 있고, 밖으로 나가지 않습니다.
+   `request.csr`이 생깁니다. **이 파일만** IT(사설 CA 담당)에 보내고 "웹 서버 인증서(서버 인증)"로 발급을 요청합니다. 개인 키는 이 서버의 인증서 저장소에 남아 있고, 밖으로 나가지 않습니다.
 
-   - 도메인에 가입된 서버이고 사내 CA에 바로 요청할 권한이 있으면 IT 대신 직접 할 수 있습니다: `certreq -submit -attrib "CertificateTemplate:WebServer" request.csr server.cer` (템플릿 이름은 IT에 확인).
+   - 도메인에 가입된 서버이고 사설 CA에 바로 요청할 권한이 있으면 IT 대신 직접 할 수 있습니다: `certreq -submit -attrib "CertificateTemplate:WebServer" request.csr server.cer` (템플릿 이름은 IT에 확인).
 
 4. 발급된 인증서 파일(`server.cer` 또는 `.crt`)을 받으면 같은 폴더에 두고 요청과 짝을 맞춥니다.
 
@@ -164,7 +164,7 @@ new-test-cert.cmd -HostName files.corp.local
 
 1. **PFX 준비**
    - 시험 인증서(1.2)라면 이미 `C:\BlackbearServer\certs\server.pfx`와 `BB_PFX_PASSWORD`가 있습니다.
-   - 사내 CA 인증서(1.1)라면 저장소에서 PFX로 내보냅니다.
+   - 사설 CA 인증서(1.1)라면 저장소에서 PFX로 내보냅니다.
 
      ```powershell
      $pw = Read-Host 'PFX 암호' -AsSecureString
@@ -213,16 +213,16 @@ make-mirror.cmd C:\BlackbearServer\release        :: get.ps1·get.sh 안의 주�
 prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys -Publish   :: 정책 서버 주소(remote.url)가 https로
 ```
 
-- 정책에서 https만 쓰게 하려면 정책 원본에 `"network": { "model": { "requireTls": true } }`를 넣습니다(LLM 서버·텔레메트리·MCP 주소도 https만 허용됩니다. http인 사내 LLM 서버가 있다면 넣지 마세요).
+- 정책에서 https만 쓰게 하려면 정책 원본에 `"network": { "model": { "requireTls": true } }`를 넣습니다(LLM 서버·텔레메트리·MCP 주소도 https만 허용됩니다. http인 로컬 LLM 서버가 있다면 넣지 마세요).
 - 이미 http 주소로 설치한 PC는 정책 서버에서 새 정책을 받으면 그 안의 https 주소를 따릅니다. 한 줄 설치를 새로 할 때는 https 주소를 씁니다: `irm https://files.corp.local/blackbear/mirror/get.ps1 | iex`.
 
 ### 2.6 운영 콘솔 https
 
-콘솔은 **기본으로 https**입니다(`BB_CONSOLE_AUTO_CERT = $true`). 처음 시작할 때 자체 서명 인증서를 콘솔 폴더에 만듭니다. 운영에서는 서버와 같은 사내 CA 인증서를 쓰는 것이 좋습니다.
+콘솔은 **기본으로 https**입니다(`BB_CONSOLE_AUTO_CERT = $true`). 처음 시작할 때 자체 서명 인증서를 콘솔 폴더에 만듭니다. 운영에서는 서버와 같은 사설 CA 인증서를 쓰는 것이 좋습니다.
 
-- **사내 CA 인증서를 쓰려면**: 2.3의 1~2단계로 PFX를 만들고 `settings.ps1`에 `$BB_PFX`·`$BB_PFX_PASSWORD_ENV`를 적습니다. 콘솔은 이 값이 있으면 그것을 씁니다(IIS를 쓰더라도 콘솔용으로 PFX를 만들어 둡니다).
+- **사설 CA 인증서를 쓰려면**: 2.3의 1~2단계로 PFX를 만들고 `settings.ps1`에 `$BB_PFX`·`$BB_PFX_PASSWORD_ENV`를 적습니다. 콘솔은 이 값이 있으면 그것을 씁니다(IIS를 쓰더라도 콘솔용으로 PFX를 만들어 둡니다).
 - **자체 서명을 쓰면**: 관리자 PC의 브라우저가 처음 한 번 경고합니다. "고급 → 계속"을 누르거나, `C:\BlackbearServer\console\https\console.cer`을 관리자 PC에 신뢰로 넣습니다(4.1).
-  - 콘솔로 텔레메트리를 받는다면([ADR 0036](ADR/0036-console-otlp.md)) **모든 PC가 그 인증서를 믿어야** 합니다. 이때는 사내 CA 인증서를 권합니다.
+  - 콘솔로 텔레메트리를 받는다면([ADR 0036](ADR/0036-console-otlp.md)) **모든 PC가 그 인증서를 믿어야** 합니다. 이때는 사설 CA 인증서를 권합니다.
 - 등록과 방화벽:
 
   ```bat
@@ -241,7 +241,7 @@ prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys -Publish
    check-server.cmd -Hash
    ```
 
-   미러와 정책 서버 모두 "OK"면 됩니다. 이 점검은 서버의 인증서 저장소로 확인하므로 사내 CA 인증서도 그대로 됩니다.
+   미러와 정책 서버 모두 "OK"면 됩니다. 이 점검은 서버의 인증서 저장소로 확인하므로 사설 CA 인증서도 그대로 됩니다.
 
 2. **회사 PC에서**(PowerShell):
 
@@ -278,9 +278,9 @@ prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys -Publish
 
 - 여러 대(도메인): IT에 요청해 **그룹 정책**으로 배포합니다. 그룹 정책 관리 → 컴퓨터 구성 → 정책 → Windows 설정 → 보안 설정 → 공개 키 정책 → **신뢰할 수 있는 루트 인증 기관** → 가져오기.
 
-### 4.2 사내 CA 인증서
+### 4.2 사설 CA 인증서
 
-도메인에 가입된 회사 PC는 보통 이미 믿습니다. 3장의 2번이 오류 없이 되면 됩니다. 안 되면 IT에 "사내 루트 CA 인증서 배포 여부"를 확인합니다. 흑곰(0.8.4 이상)은 Windows 인증서 저장소를 그대로 씁니다.
+도메인에 가입된 회사 PC는 보통 이미 믿습니다. 3장의 2번이 오류 없이 되면 됩니다. 안 되면 IT에 "내부 루트 CA 인증서 배포 여부"를 확인합니다. 흑곰(0.8.4 이상)은 Windows 인증서 저장소를 그대로 씁니다.
 
 ---
 
@@ -288,7 +288,7 @@ prepare-policy.cmd C:\BlackbearAdmin\policy.json C:\BlackbearAdmin\keys -Publish
 
 root 권한(`sudo`)으로 합니다. 키트는 `/opt/blackbear-server`, 인증서는 `/etc/blackbear-server`에 두는 것을 기준으로 합니다.
 
-### 5.1 사내 CA 인증서 (운영)
+### 5.1 사설 CA 인증서 (운영)
 
 1. 폴더를 만들고 권한을 막습니다.
 
@@ -310,7 +310,7 @@ root 권한(`sudo`)으로 합니다. 키트는 `/opt/blackbear-server`, 인증�
    ```
 
    - `server.key`(개인 키)는 **절대 밖으로 보내지 않습니다**.
-   - `request.csr`만 IT(사내 CA)에 보내 "웹 서버 인증서" 발급을 요청합니다.
+   - `request.csr`만 IT(사설 CA)에 보내 "웹 서버 인증서" 발급을 요청합니다.
    - 요청 내용 확인: `openssl req -in request.csr -noout -text | grep -A1 'Subject Alternative'`
 
 3. 받은 인증서를 둡니다. **중간 CA 인증서가 따로 왔다면 이어 붙입니다**(서버 인증서가 먼저).
@@ -442,7 +442,7 @@ sudo ./new-test-cert.sh files.corp.local /etc/blackbear-server
 
    마지막 명령은 서버가 내보내는 인증서의 이름·발급자·만료일을 보여 줍니다.
 
-2. Linux PC가 자체 서명 또는 사내 CA를 믿게 하기:
+2. Linux PC가 자체 서명 또는 사설 CA를 믿게 하기:
 
    ```sh
    # Ubuntu·Debian
@@ -479,7 +479,7 @@ sudo ./new-test-cert.sh files.corp.local /etc/blackbear-server
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PC에서 "인증서 이름이 맞지 않음"                           | PC가 쓴 주소의 이름이 인증서 SAN에 없음. 주소를 인증서의 이름으로 쓰거나, 그 이름을 넣어 다시 발급                                                   |
 | "신뢰할 수 없는 인증서", `UNABLE_TO_VERIFY_LEAF_SIGNATURE` | 중간 CA가 빠짐(Windows: `-ChainOption BuildChain`, Linux: `server.crt`에 중간 CA 이어 붙이기) 또는 PC가 CA를 믿지 않음(4장, 7장 2번)                 |
-| 자체 서명인데 PC에 넣어도 안 됨                            | 백신·보안 프록시의 https 검사. 사내 CA 인증서를 쓰거나 그 제품에서 서버 주소를 예외로                                                                |
+| 자체 서명인데 PC에 넣어도 안 됨                            | 백신·보안 프록시의 https 검사. 사설 CA 인증서를 쓰거나 그 제품에서 서버 주소를 예외로                                                                |
 | 서버가 시작하지 않음, 443 사용 중                          | IIS·다른 서버가 443을 씀. `netstat -ano \| findstr :443`(Windows), `sudo ss -ltnp \| grep :443`(Linux)로 확인하고 다른 포트(8443)를 쓰거나 하나만 씀 |
 | Windows 자체 서버: "PFX 암호가 틀림"                       | 시스템 환경 변수 `BB_PFX_PASSWORD` 확인. 바꾼 뒤 서버를 다시 시작(2.4)                                                                               |
 | Linux 자체 서버: 키를 읽을 수 없음                         | 6.3의 1번 권한. `sudo -u blackbear cat /etc/blackbear-server/server.key >/dev/null`로 확인                                                           |
