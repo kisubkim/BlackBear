@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 /**
  * Network bridge for isolated commands (ADR 0006 B), run with the python3 of

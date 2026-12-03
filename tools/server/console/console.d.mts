@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 // Types for console.mjs (used by its tests).
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';

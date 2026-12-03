@@ -40,4 +40,4 @@ SBOM: sbom.cdx.json (CycloneDX, 포함된 의존성 목록)
 
 사용 설명서: docs/USER_GUIDE.md (화면 예시는 docs/images, Markdown 미리보기에서 보기 좋음)
 
-저작권과 제3자 라이선스: COPYRIGHT, THIRD_PARTY_NOTICES.txt, node/LICENSE
+라이선스: LICENSE(MIT), 제3자 라이선스: THIRD_PARTY_NOTICES.txt, node/LICENSE

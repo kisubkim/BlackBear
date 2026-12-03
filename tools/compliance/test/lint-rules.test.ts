@@ -1,14 +1,12 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
 import { describe, expect, it } from 'vitest';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
-const HEADER =
-  '// Copyright (c) 2026 Kisub Kim. All Rights Reserved.\n' +
-  '// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary\n\n';
+const HEADER = '// Copyright (c) 2026 Kisub Kim\n' + '// SPDX-License-Identifier: MIT\n\n';
 
 const eslint = new ESLint({ cwd: ROOT });
 

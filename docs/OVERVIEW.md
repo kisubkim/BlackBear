@@ -151,4 +151,4 @@ flowchart LR
 ```
 
 - 버전은 `packages/cli/package.json`의 `version`입니다.
-- 원본 코드는 독점 라이선스(All Rights Reserved)입니다. 의존성은 MIT·Apache-2.0·BSD 계열만 씁니다(`npm run license:check`).
+- 원본 코드는 MIT 라이선스입니다([LICENSE](../LICENSE)). 의존성은 MIT·Apache-2.0·BSD 계열만 씁니다(`npm run license:check`).

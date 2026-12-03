@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';

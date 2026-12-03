@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Blackbear 에이전트 도구(파일·검색·Git·실행)와 도구 레지스트리",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

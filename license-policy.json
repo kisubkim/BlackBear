@@ -61,6 +61,6 @@
   ],
   "firstParty": {
     "scope": "@blackbear/",
-    "license": "UNLICENSED"
+    "license": "MIT"
   }
 }

@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 /**
  * The system prompt (ADR 0030): Blackbear's own, then the company's from the

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { processIo } from './io.js';
 import { trustSystemCertificates } from './trust.js';

@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 /**
  * Bounds two text caches in Ink 6.8.0 (MIT) that never shrink: every distinct

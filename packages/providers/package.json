@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Blackbear LLM 프로바이더 추상화와 OpenAI 호환·Mock 구현",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

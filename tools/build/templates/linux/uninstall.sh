@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # Removes Blackbear installed by install.sh. User data in ~/.blackbear is kept.
 set -eu
 

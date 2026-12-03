@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -141,7 +141,7 @@ describe('checkComponents', () => {
 });
 
 describe('checkFirstParty', () => {
-  it('requires private and UNLICENSED for every workspace package', () => {
+  it('requires private and the project license (MIT) for every workspace package', () => {
     expect(
       checkFirstParty(
         [

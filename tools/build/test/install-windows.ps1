@@ -1,4 +1,4 @@
-﻿# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+﻿# Copyright (c) 2026 Kisub Kim
 # Install scenario for the Windows package (ROADMAP Phase 8): install -> --version ->
 # doctor -> chat (mock) -> "bb" conflict -> uninstall, in a temporary folder and
 # a temporary profile. The user PATH is not changed (-NoPath).

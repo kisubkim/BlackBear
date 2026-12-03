@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # Run by the per-user MSI (ADR 0032) before it installs, only when a PC-wide
 # Blackbear (C:\Program Files\Blackbear, MSI 0.9.3 or older) is on the PC: that
 # one is in the system PATH and would keep running instead of the new one.

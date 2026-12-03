@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 /**
  * Portable release packages (ROADMAP Phase 8, option B): the release bundle
@@ -129,7 +129,7 @@ const windowsText = (s, bom = false) =>
 
 const common = [
   { path: 'blackbear.mjs', data: readFileSync(join(release, 'blackbear.mjs')) },
-  { path: 'COPYRIGHT', data: readFileSync(join(release, 'COPYRIGHT')) },
+  { path: 'LICENSE', data: readFileSync(join(release, 'LICENSE')) },
   { path: 'THIRD_PARTY_NOTICES.txt', data: readFileSync(join(release, 'THIRD_PARTY_NOTICES.txt')) },
   // Production dependencies only: what is inside the bundle.
   {
@@ -248,7 +248,7 @@ writeFileSync(join(release, `${linuxNameOut}.tar.gz`), tarGz(prefix(linux, linux
 const kitDir = join(root, 'tools', 'server');
 const kitFiles = (dir) => readdirSync(join(kitDir, dir)).filter((f) => !f.endsWith('.d.mts'));
 const serverKit = [
-  { path: 'COPYRIGHT', data: readFileSync(join(release, 'COPYRIGHT')) },
+  { path: 'LICENSE', data: readFileSync(join(release, 'LICENSE')) },
   { path: 'README.md', data: readFileSync(join(kitDir, 'README.md')) },
   { path: 'SERVER_OPERATIONS.md', data: readFileSync(join(root, 'docs', 'SERVER_OPERATIONS.md')) },
   { path: 'POLICY_DEPLOYMENT.md', data: readFileSync(join(root, 'docs', 'POLICY_DEPLOYMENT.md')) },

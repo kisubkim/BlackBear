@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # Deploys the admin policy for all users of this PC (ADR 0012). Run as administrator.
 #   install-policy.ps1 <policy.json> [policy-signing.json]
 #   - Creates C:\ProgramData\Blackbear (or -Dir) owned by Administrators.

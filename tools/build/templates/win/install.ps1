@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # Blackbear installer for Windows (per user, no administrator rights).
 #   - Copies the program to %LOCALAPPDATA%\Programs\Blackbear (or -Dir).
 #   - Adds that folder to the user PATH.
@@ -43,7 +43,7 @@ if (Test-Path $Dir) {
   New-Item -ItemType Directory -Force $Dir | Out-Null
 }
 
-$items = @('blackbear.mjs', 'blackbear.cmd', 'bb.cmd', 'node', 'examples', 'docs', 'assets', 'COPYRIGHT',
+$items = @('blackbear.mjs', 'blackbear.cmd', 'bb.cmd', 'node', 'examples', 'docs', 'assets', 'LICENSE',
   'THIRD_PARTY_NOTICES.txt', 'sbom.cdx.json', 'uninstall.ps1', 'uninstall.cmd', 'README-설치.txt')
 foreach ($item in $items) {
   Copy-Item -Recurse -Force (Join-Path $src $item) $Dir

@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 /**
  * Release bundle: the whole CLI (all workspace packages and dependencies) in
@@ -69,7 +69,7 @@ await build({
   logLevel: 'warning',
 }).finally(() => rmSync(stub, { force: true }));
 
-for (const file of ['COPYRIGHT', 'THIRD_PARTY_NOTICES.txt']) {
+for (const file of ['LICENSE', 'THIRD_PARTY_NOTICES.txt']) {
   const from = join(root, file);
   if (existsSync(from)) copyFileSync(from, join(out, file));
   else process.stderr.write(`경고: ${file}이 없습니다(npm run notices로 생성).\n`);

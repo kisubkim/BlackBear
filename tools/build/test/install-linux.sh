@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # Install scenario for the Linux package (ROADMAP Phase 8): install -> --version ->
 # doctor -> chat (mock) -> "bb" conflict -> uninstall, all inside a temporary HOME.
 # Usage: install-linux.sh <Blackbear-x.y.z-linux-x64.tar.gz>   (WSL or Linux)

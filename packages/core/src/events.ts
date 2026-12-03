@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import type { ErrorCode } from '@blackbear/shared';
 import type { AgentMode, ApprovalOutcome, ChangePreview, ToolDenyReason } from '@blackbear/policy';

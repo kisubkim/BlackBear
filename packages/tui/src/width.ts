@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 // Combining marks and zero-width characters take no column.
 const ZERO_WIDTH_RANGES: readonly (readonly [number, number])[] = [

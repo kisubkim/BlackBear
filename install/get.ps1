@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # One-line installer for Windows (per user, no administrator rights):
 #   irm https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.ps1 | iex
 #   irm https://files.corp.local/blackbear/get.ps1 | iex   (company mirror, see "npm run mirror")

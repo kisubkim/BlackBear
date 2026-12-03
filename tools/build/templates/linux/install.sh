@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # Blackbear installer for Linux (per user, no root).
 #   - Copies the program to ~/.local/share/blackbear (or $BLACKBEAR_INSTALL_DIR).
 #   - Links ~/.local/bin/blackbear (or $BLACKBEAR_BIN_DIR), and "bb" only when no other bb exists.
@@ -20,7 +20,7 @@ if [ -d "$DIR" ] && [ -n "$(ls -A "$DIR")" ] && [ ! -f "$DIR/blackbear.mjs" ]; t
 fi
 rm -rf "$DIR"
 mkdir -p "$DIR" "$BIN"
-for item in blackbear.mjs blackbear node examples docs assets COPYRIGHT THIRD_PARTY_NOTICES.txt sbom.cdx.json uninstall.sh README-설치.txt; do
+for item in blackbear.mjs blackbear node examples docs assets LICENSE THIRD_PARTY_NOTICES.txt sbom.cdx.json uninstall.sh README-설치.txt; do
   cp -R "$SRC/$item" "$DIR/"
 done
 chmod 755 "$DIR/blackbear" "$DIR/node/node" "$DIR/uninstall.sh"

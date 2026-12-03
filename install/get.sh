@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # One-line installer for Linux (per user, no root):
 #   curl -fsSL https://raw.githubusercontent.com/kisubkim/BlackBear/main/install/get.sh | sh
 #   curl -fsSL https://files.corp.local/blackbear/get.sh | sh   (company mirror, see "npm run mirror")

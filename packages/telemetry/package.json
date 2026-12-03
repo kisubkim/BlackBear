@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Blackbear 구조화 로그·감사 기록·추적과 지표(OTLP)",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 // Policy form, MCP servers (mcp.servers, ADR 0035, 0037): HTTP servers and
 // local programs (stdio) with their file hashes. Keys the form does not know

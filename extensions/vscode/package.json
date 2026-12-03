@@ -5,7 +5,7 @@
   "version": "0.10.7",
   "publisher": "blackbear",
   "private": true,
-  "license": "UNLICENSED",
+  "license": "MIT",
   "engines": {
     "vscode": "^1.90.0"
   },

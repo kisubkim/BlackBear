@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 // Admin page, "사용 현황" tab: totals of the telemetry the PCs sent to this
 // console (ADR 0036). Only names, counts and times arrive; no questions or code.

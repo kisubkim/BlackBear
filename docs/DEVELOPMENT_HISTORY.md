@@ -6,6 +6,14 @@ AI 보조 개발의 결정·범위·사람의 판단을 기록합니다. 새 항
 
 ---
 
+## 2026-12-04 · MIT License로 전환 (ADR 0044)
+
+- 수행: Claude Code (Claude Opus 5.5)
+- 사람의 결정: 개인 시간에 개인 용도로 만든 것이라 권리 문제 없음(권리자 확인). MIT로 바꿔 공개하고, 회사는 MIT로 가져가 고쳐 쓰고 이 저장소는 개인적으로 계속 업데이트.
+- 확인: 의존성 365개 금지·불명 0건(EPL-2.0 elkjs는 수정 없이 사용), 다른 도구 코드 복사 없음, Git 이력에 실제 비밀값 없음(테스트용 가짜 토큰만), 작성자 메일은 noreply.
+- 산출: LICENSE(MIT) 추가·COPYRIGHT 삭제, 소스 헤더 360개 파일(SPDX MIT, All Rights Reserved 삭제), package.json license MIT(private 유지), license-policy firstParty MIT, 배포물·VS Code 확장에 LICENSE, 문서(LICENSING_STRATEGY, README, OVERVIEW, CLAUDE.md, ADR 0044). 과거 기록은 그대로.
+- 의존성 변경: 없음.
+
 ## 2026-11-29 · 0.10.7 릴리스
 
 - 사람의 결정: 커밋·push하고 0.10.7로 릴리스(MSI, zip, tar.gz, 운영 서버 키트, VS Code 확장 vsix 두 개, SHA256SUMS).

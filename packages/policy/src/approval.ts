@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { MODE_TOOL_CATEGORIES, proceedsAutomatically } from './modes.js';
 import type { AgentMode, ToolCategory } from './modes.js';

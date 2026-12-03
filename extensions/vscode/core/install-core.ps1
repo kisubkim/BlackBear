@@ -1,4 +1,4 @@
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # Installs the Blackbear CLI shipped in the VS Code extension (ADR 0041): unpacks
 # the release zip next to this script into a temporary folder and runs its own
 # install.ps1 (per user, PATH, app list). ASCII only: Windows PowerShell 5 reads

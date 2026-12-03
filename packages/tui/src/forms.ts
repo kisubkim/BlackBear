@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { CONNECTION_NAME } from '@blackbear/policy';
 import type { ConfigPort, SandboxChange, SandboxPort, ServerPort } from './builtin-commands.js';

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-# SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+# Copyright (c) 2026 Kisub Kim
+# SPDX-License-Identifier: MIT
 """Read-only static file server for the Blackbear mirror and policy server.
 
 Same rules as serve.mjs (docs/SERVER_OPERATIONS.md), Python 3.8+ standard

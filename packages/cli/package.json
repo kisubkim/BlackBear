@@ -3,7 +3,7 @@
   "version": "0.10.7",
   "private": true,
   "description": "Blackbear 터미널 에이전트 CLI",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "bin": {
     "blackbear": "./dist/bin.js"

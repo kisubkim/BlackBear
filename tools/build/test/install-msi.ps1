@@ -1,4 +1,4 @@
-﻿# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+﻿# Copyright (c) 2026 Kisub Kim
 # MSI scenario (ADR 0014). Run in an ADMINISTRATOR PowerShell on a test PC or VM:
 #   powershell -ExecutionPolicy Bypass -File install-msi.ps1 <Blackbear-x.y.z-x64.msi>
 # Installs silently with a test policy, checks the program, PATH, "bb", the policy

@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -130,7 +130,7 @@ const HEADER = `Blackbear - THIRD PARTY NOTICES
 
 Blackbear는 아래 타사 소프트웨어를 포함합니다. 각 구성 요소는 해당 라이선스를 따르며,
 저작권 고지와 라이선스 원문을 아래에 보존합니다. 이 파일은 tools/compliance가 생성합니다.
-(Blackbear 원저작물의 권리 고지는 COPYRIGHT 파일을 보십시오.)`;
+(Blackbear 자체의 라이선스는 LICENSE 파일(MIT)을 보십시오.)`;
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const { values } = parseArgs({

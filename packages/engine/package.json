@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Blackbear 엔진 조립(정책·로그·모델 연결·세션)과 편집기 연동 프로토콜",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",

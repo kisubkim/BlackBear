@@ -1,15 +1,18 @@
 # Blackbear 라이선스 전략
 
-- 문서 상태: 초안 v0.1 (2026-10-23)
-- 이 문서는 개발 운영 지침이며 법률 자문이 아닙니다. 상용 배포 전에 법무 검토를 받아야 합니다.
+- 문서 상태: v0.2 (2026-12-04, MIT로 전환)
+- 이 문서는 개발 운영 지침이며 법률 자문이 아닙니다.
 
 ## 1. 원저작 코드
 
-- Blackbear 원저작 소스는 **독점(proprietary), All Rights Reserved**입니다. MIT·Apache-2.0 등 공개 라이선스를 부여하지 않습니다.
-- 저장소 루트 [`COPYRIGHT`](../COPYRIGHT) 파일에 권리 고지를 둡니다.
-- `package.json`의 `license`는 `UNLICENSED`(npm 규약상 "사용 허락 없음")이고 모든 패키지는 `"private": true`입니다.
-- 소스 파일 헤더(Phase 1.5부터 적용): `// Copyright (c) 2026 Kisub Kim. All Rights Reserved.` + `// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary`. ESLint 규칙 `blackbear/copyright-header`가 누락을 오류로 보고하고 `eslint --fix`로 삽입합니다.
+- Blackbear 원저작 소스는 **MIT License**입니다(2026-12-04부터, [ADR 0044](ADR/0044-mit-license.md)). 그 전에는 독점(All Rights Reserved)이었습니다.
+- 저장소 루트 [`LICENSE`](../LICENSE)에 MIT 전문과 저작권 고지(`Copyright (c) 2026 Kisub Kim`)를 둡니다. 배포물(zip, tar.gz, MSI, VS Code 확장)에도 같은 파일이 들어갑니다.
+- 개인 시간에 개인 용도로 만든 프로젝트이며, 권리자는 Kisub Kim입니다. 회사 등 다른 곳은 MIT 조건(저작권·허락 고지 유지)으로 가져가 고쳐 쓰고, 이 저장소는 권리자가 개인적으로 계속 업데이트합니다.
+- `package.json`의 `license`는 `MIT`입니다. npm에는 올리지 않으므로 모든 패키지는 그대로 `"private": true`입니다.
+- 소스 파일 헤더: `// Copyright (c) 2026 Kisub Kim` + `// SPDX-License-Identifier: MIT`. ESLint 규칙 `blackbear/copyright-header`가 누락을 오류로 보고하고 `eslint --fix`로 삽입합니다.
+- 공개한 버전의 MIT 허락은 되돌릴 수 없습니다. "Blackbear"라는 이름(상표)은 MIT에 포함되지 않습니다.
 - 저작권 고지만으로 법적 소유권이 성립하거나 증명되는 것은 아닙니다. 소유권은 저작 사실, 고용·용역 계약, 기여 기록 등으로 판단됩니다. 기여 기록은 Git 이력과 [DEVELOPMENT_HISTORY](DEVELOPMENT_HISTORY.md)로 남깁니다.
+- 의존성 정책(§4, GPL 계열 금지)은 그대로입니다. MIT로 계속 배포하려면 copyleft가 섞이지 않아야 합니다.
 
 ## 2. AI 보조 개발
 

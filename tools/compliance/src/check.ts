@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { classifyLicense, findException } from './policy.js';
 import type { LicensePolicy, Verdict } from './policy.js';
@@ -73,7 +73,7 @@ export interface FirstPartyPackage {
   private: unknown;
 }
 
-/** Every workspace package must be private and carry the proprietary license marker. */
+/** Every workspace package must be private (never published to npm) and carry the project license (MIT). */
 export function checkFirstParty(
   packages: readonly FirstPartyPackage[],
   policy: LicensePolicy,

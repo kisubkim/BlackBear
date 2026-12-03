@@ -1,12 +1,12 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export const COPYRIGHT_HEADER = [
-  '// Copyright (c) 2026 Kisub Kim. All Rights Reserved.',
-  '// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary',
+  '// Copyright (c) 2026 Kisub Kim',
+  '// SPDX-License-Identifier: MIT',
 ];
 
 /** Requires the proprietary copyright header at the top of every source file (after a shebang). */

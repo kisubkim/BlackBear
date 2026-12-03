@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (c) 2026 Kisub Kim. All Rights Reserved.
+# Copyright (c) 2026 Kisub Kim
 # Deploys the admin policy for all users of this machine (ADR 0012). Run as root.
 #   sudo ./install-policy.sh <policy.json> [policy-signing.json]
 #   - /etc/blackbear (or $BLACKBEAR_POLICY_DIR): root owned, 0755.

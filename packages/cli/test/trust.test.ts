@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 import { describe, expect, it } from 'vitest';
 import { SYSTEM_CA_ENV, trustSystemCertificates } from '../src/trust.js';

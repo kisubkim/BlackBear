@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Blackbear 라이선스 검사·고지 파일 생성 도구 (개발용, 배포물에 포함하지 않음)",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "type": "module",
   "files": [
     "dist"

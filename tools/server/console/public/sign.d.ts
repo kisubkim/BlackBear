@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 // Types for sign.js (used by the tests, which run it with Node's Web Crypto).
 export function importPrivateKey(pem: string): Promise<{ key: CryptoKey; publicKey: string }>;

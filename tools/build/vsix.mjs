@@ -1,5 +1,5 @@
-// Copyright (c) 2026 Kisub Kim. All Rights Reserved.
-// SPDX-License-Identifier: LicenseRef-Blackbear-Proprietary
+// Copyright (c) 2026 Kisub Kim
+// SPDX-License-Identifier: MIT
 
 /**
  * VS Code extension package (ADR 0018):
@@ -66,6 +66,7 @@ const vsixManifest = (target) => `<?xml version="1.0" encoding="utf-8"?>
     <DisplayName>${xml(manifest.displayName)}</DisplayName>
     <Description xml:space="preserve">${xml(manifest.description)}</Description>
     <Tags></Tags>
+    <License>extension/LICENSE.txt</License>
     <Categories>${xml(manifest.categories.join(','))}</Categories>
     <GalleryFlags>Public</GalleryFlags>
     <Properties>
@@ -84,6 +85,7 @@ const vsixManifest = (target) => `<?xml version="1.0" encoding="utf-8"?>
   <Assets>
     <Asset Type="Microsoft.VisualStudio.Code.Manifest" Path="extension/package.json" Addressable="true" />
     <Asset Type="Microsoft.VisualStudio.Services.Content.Details" Path="extension/README.md" Addressable="true" />
+    <Asset Type="Microsoft.VisualStudio.Services.Content.License" Path="extension/LICENSE.txt" Addressable="true" />
   </Assets>
 </PackageManifest>
 `;
@@ -108,7 +110,7 @@ const common = [
   { path: '[Content_Types].xml', data: Buffer.from(contentTypes, 'utf8') },
   { path: 'extension/package.json', data: readFileSync(join(ext, 'package.json')) },
   { path: 'extension/README.md', data: readFileSync(join(ext, 'README.md')) },
-  { path: 'extension/COPYRIGHT.txt', data: readFileSync(join(root, 'COPYRIGHT')) },
+  { path: 'extension/LICENSE.txt', data: readFileSync(join(root, 'LICENSE')) },
   { path: 'extension/dist/extension.js', data: Buffer.from(bundle) },
   ...readdirSync(join(ext, 'media')).map((f) => ({
     path: `extension/media/${f}`,
