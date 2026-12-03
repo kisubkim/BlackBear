@@ -2,7 +2,7 @@
   "name": "blackbear",
   "displayName": "Blackbear (흑곰)",
   "description": "로컬 LLM 코딩 에이전트 흑곰을 VS Code에서 씁니다. 흑곰 CLI가 들어 있어 처음 열 때 설치하고, 관리자 정책을 그대로 사용합니다.",
-  "version": "0.10.8",
+  "version": "0.10.9",
   "publisher": "blackbear",
   "private": true,
   "license": "MIT",
